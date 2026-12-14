@@ -53,6 +53,26 @@ const state = {
   examPrompts: [],
   examActiveModelTab: "polished",
   examLastFeedback: null,
+  speaking: {
+    active: false,
+    mode: "part1",
+    stage: "part1",
+    topicTitle: "",
+    badge: "",
+    cueCard: null,
+    vocabBoost: [],
+    history: [],
+    isRecording: false,
+    recognition: null,
+    mediaRecorder: null,
+    audioChunks: [],
+    lastAudioUrl: "",
+    recStartTs: 0,
+    recTimerId: null,
+    recElapsedSec: 0,
+    prepTimerId: null,
+    prepLeftSec: 60,
+  },
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -1107,9 +1127,12 @@ async function toggleExamStudio(open) {
       const res = await api("/api/exam-studio/prompts");
       state.examPrompts = res.prompts || [];
     }
-    populateExamPrompts();
+    syncExamSubWorkspace();
     await loadExamHistory();
     updateApiInlineHint();
+  } else {
+    stopSpeakingRecording();
+    clearInterval(state.speaking.prepTimerId);
   }
 }
 
@@ -1121,8 +1144,33 @@ function checkCloudCampusWarning() {
   }
 }
 
+function syncExamSubWorkspace() {
+  const isSpeaking = state.examMode === "ielts_speaking";
+  $("#examWritingWorkspace").classList.toggle("hidden", isSpeaking);
+  $("#speakingStudioPanel").classList.toggle("hidden", !isSpeaking);
+  if (isSpeaking) {
+    updateSpeakingBrowserSupport();
+  } else {
+    populateExamPrompts();
+  }
+}
+
+function updateSpeakingBrowserSupport() {
+  const el = $("#speakingBrowserSupport");
+  if (!el) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SR) {
+    el.textContent = "✓ 浏览器支持 Google/Edge 原生实时语音识别";
+    el.style.color = "var(--accent)";
+  } else {
+    el.textContent = "⚠ 当前浏览器不支持内置语音识别（推荐 Chrome / Edge，也可直接打字模拟对话）";
+    el.style.color = "var(--warm)";
+  }
+}
+
 function populateExamPrompts(selectId = null) {
   const mode = state.examMode;
+  if (mode === "ielts_speaking") return;
   const list = state.examPrompts.filter((p) => p.mode === mode);
   const sel = $("#examPromptSelect");
   sel.innerHTML =
@@ -1133,24 +1181,39 @@ function populateExamPrompts(selectId = null) {
   }
 
   const lenSel = $("#examAgentLengthSelect");
+  const chipsEl = $("#examAgentQuickChips");
+  let quickList = [];
   if (mode === "cet6_translation") {
-    $("#examPromptInputLabel").textContent = "六级翻译中文原文（可直接修改、粘贴真题，或点上方智能体自动出新题）";
+    $("#examPromptInputLabel").textContent = "六级翻译中文原文（可直接修改、粘贴真题，或点上方智能体指定年份寻真题）";
     $("#examAnswerLabel").textContent = "你的英文译文";
     lenSel.innerHTML = `
       <option value="standard">标准真题 (~180字)</option>
       <option value="extended">加长强化 (~240字)</option>
     `;
+    quickList = ["2025年12月六级翻译", "2024年12月六级翻译", "2024年6月六级翻译", "中国数字文博与文化遗产"];
   } else if (mode === "cet6_writing") {
-    $("#examPromptInputLabel").textContent = "六级写作题目（可直接修改、粘贴真题，或点上方智能体出新题）";
+    $("#examPromptInputLabel").textContent = "六级写作题目（可直接修改、粘贴真题，或点上方智能体指定年份寻真题）";
     $("#examAnswerLabel").textContent = "你的六级英文作文（建议 150+ 词）";
     lenSel.innerHTML = `<option value="standard">标准六级 (150+词)</option>`;
+    quickList = ["2025年12月六级写作", "2024年12月六级写作", "2024年6月六级写作", "AI时代大学生独立思考"];
   } else {
-    $("#examPromptInputLabel").textContent = "雅思写作题目（Task 1 / Task 2，或点上方智能体自动出新题）";
+    $("#examPromptInputLabel").textContent = "雅思写作题目（Task 1 / Task 2，支持指定剑桥真题或任意话题）";
     $("#examAnswerLabel").textContent = "你的雅思英文作文（Task 2 建议 250+ 词，也可先交单段精批）";
     lenSel.innerHTML = `
       <option value="standard">IELTS Task 2 议论文</option>
       <option value="task1">IELTS Task 1 图表描述</option>
     `;
+    quickList = ["剑桥雅思19 Test 2 Task 2", "剑桥雅思18 Test 1 Task 2", "AI replacing entry-level jobs", "Urban green spaces"];
+  }
+  if (chipsEl) {
+    chipsEl.innerHTML = quickList
+      .map((q) => `<button type="button" class="chip exam-quick-chip" data-q="${esc(q)}">${esc(q)}</button>`)
+      .join("");
+    $$(".exam-quick-chip").forEach((c) => {
+      c.addEventListener("click", () => {
+        $("#examAgentTopicInput").value = c.dataset.q;
+      });
+    });
   }
   applySelectedExamPrompt();
 }
@@ -1301,6 +1364,11 @@ async function loadExamHistory() {
   $$(".exam-view-hist-btn").forEach((b) =>
     b.addEventListener("click", () => {
       const r = recs[Number(b.dataset.hidx)];
+      if (r.mode === "ielts_speaking") {
+        renderSpeakingReport(r.feedback, r.prompt_title);
+        $("#speakingReportBox").scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
       $("#examPromptInput").value = r.mode === "cet6_translation" ? r.source_zh || r.prompt_text : r.prompt_text;
       $("#examAnswerInput").value = r.user_text;
       $("#examAnswerInput").dispatchEvent(new Event("input"));
@@ -1313,6 +1381,341 @@ async function loadExamHistory() {
       await api(`/api/exam-studio/history/${b.dataset.rid}`, { method: "DELETE" });
       showToast("已删除该条批改记录");
       await loadExamHistory();
+    })
+  );
+}
+
+/* ==================== IELTS Speaking Mock Examiner ==================== */
+
+function formatSecClock(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const mm = String(Math.floor(s / 60)).padStart(2, "0");
+  const ss = String(s % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+}
+
+function updateSpeakingStageBadge() {
+  const map = {
+    part1: "Part 1 · 日常问答",
+    part2: "Part 2 · Cue Card 独白",
+    part3: "Part 3 · 深度追问",
+    finished: "面试已结束 · 可生成成绩单",
+  };
+  $("#speakingStageBadge").textContent = map[state.speaking.stage] || state.speaking.badge || "IELTS Speaking";
+}
+
+function renderSpeakingCueCard() {
+  const box = $("#speakingCueCardBox");
+  const cc = state.speaking.cueCard;
+  if (!cc || !cc.prompt) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+  $("#cueCardPrompt").textContent = cc.prompt;
+  $("#cueCardBullets").innerHTML = (cc.bullets || []).map((b) => `<li>${esc(b)}</li>`).join("");
+}
+
+function renderSpeakingVocab() {
+  const drawer = $("#speakingVocabDrawer");
+  const list = state.speaking.vocabBoost || [];
+  if (!list.length) {
+    drawer.innerHTML = `<div class="hint-note">本场暂无额外考前词条。</div>`;
+    return;
+  }
+  drawer.innerHTML = `
+    <div style="font-size:12.5px;font-weight:600;color:var(--accent);margin-bottom:6px;">考前可选瞄一眼的地道口语表达（自然带出 1~2 个即可）</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;">
+      ${list.map((v) => `<span class="badge"><strong>${esc(v.phrase)}</strong> · ${esc(v.zh)}</span>`).join("")}
+    </div>`;
+}
+
+function renderSpeakingFeed() {
+  const feed = $("#speakingChatFeed");
+  const blind = $("#speakingBlindMode").checked;
+  feed.innerHTML = state.speaking.history
+    .map((item, idx) => {
+      if (item.role === "nudge") {
+        return `<div class="sp-nudge">💡 ${esc(item.text)}</div>`;
+      }
+      if (item.role === "examiner") {
+        const maskedClass = blind && !item.revealed ? "blind-masked" : "";
+        return `
+          <div class="sp-bubble examiner">
+            <div class="sp-bubble-head">
+              <strong>🎙 Examiner 考官</strong>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-xs btn-subtle sp-play-btn" data-spidx="${idx}">🔊 重听</button>
+                <button class="btn btn-xs btn-subtle sp-zh-btn" data-spidx="${idx}">${item.showZh ? "收起译文" : "中文意译"}</button>
+              </div>
+            </div>
+            <div class="sp-bubble-text ${maskedClass}" data-spreveal="${idx}" title="${blind ? "单击切换显示/隐藏原文" : ""}">${esc(item.text)}</div>
+            ${item.showZh && item.zh ? `<div class="sp-bubble-zh">${esc(item.zh)}</div>` : ""}
+          </div>`;
+      }
+      const words = item.text.trim() ? item.text.trim().split(/\s+/).length : 0;
+      const metaStr = item.duration_sec > 0 ? `${words} 词 · ${Math.round(item.duration_sec)} 秒` : `${words} 词`;
+      return `
+        <div class="sp-bubble candidate">
+          <div class="sp-bubble-head">
+            <strong>🧑 你（Candidate）</strong>
+            <span>${metaStr}</span>
+          </div>
+          <div class="sp-bubble-text">${esc(item.text)}</div>
+          ${item.audioUrl ? `<audio controls src="${item.audioUrl}" style="height:30px;margin-top:8px;width:100%;max-width:300px;"></audio>` : ""}
+        </div>`;
+    })
+    .join("");
+
+  $$(".sp-play-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      const it = state.speaking.history[Number(b.dataset.spidx)];
+      if (it && it.text) speakText(it.text);
+    })
+  );
+  $$(".sp-zh-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      const it = state.speaking.history[Number(b.dataset.spidx)];
+      if (it) {
+        it.showZh = !it.showZh;
+        renderSpeakingFeed();
+      }
+    })
+  );
+  $$("[data-spreveal]").forEach((el) =>
+    el.addEventListener("click", () => {
+      if (!$("#speakingBlindMode").checked) return;
+      const it = state.speaking.history[Number(el.dataset.spreveal)];
+      if (it) {
+        it.revealed = !it.revealed;
+        renderSpeakingFeed();
+      }
+    })
+  );
+}
+
+function updateSpeakingWordCount() {
+  const val = $("#speakingAnswerInput").value.trim();
+  const words = val ? val.split(/\s+/).length : 0;
+  $("#speakingTurnWords").textContent = `${words} 词`;
+}
+
+function stopSpeakingRecording() {
+  const sp = state.speaking;
+  if (!sp.isRecording) return;
+  sp.isRecording = false;
+  clearInterval(sp.recTimerId);
+  sp.recTimerId = null;
+
+  if (sp.recognition) {
+    try {
+      sp.recognition.onend = null;
+      sp.recognition.stop();
+    } catch (_) {}
+    sp.recognition = null;
+  }
+  if (sp.mediaRecorder && sp.mediaRecorder.state !== "inactive") {
+    try {
+      sp.mediaRecorder.stop();
+    } catch (_) {}
+  }
+
+  $("#speakingMicBtn").classList.remove("btn-recording");
+  $("#speakingMicBtn").textContent = "🎙 继续 / 重新开口作答";
+  $("#speakingRecTimer").classList.remove("recording");
+  $("#speakingInterimLine").classList.add("hidden");
+  $("#speakingInterimLine").textContent = "";
+  $("#speakingAsrStatus").textContent = `录音已停止（本轮累计 ${Math.round(sp.recElapsedSec)} 秒），可直接修改文字或点击右侧「提交回答」。`;
+}
+
+async function startSpeakingRecording() {
+  const sp = state.speaking;
+  if (sp.isRecording) {
+    stopSpeakingRecording();
+    return;
+  }
+  stopAudio();
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    showToast("当前浏览器不支持原生英文语音识别，建议使用 Chrome / Edge，或直接打字作答", 4500);
+    return;
+  }
+
+  sp.isRecording = true;
+  sp.recStartTs = Date.now();
+  sp.audioChunks = [];
+  $("#speakingMicBtn").classList.add("btn-recording");
+  $("#speakingMicBtn").textContent = "⏹ 停止录音";
+  $("#speakingRecTimer").classList.add("recording");
+  $("#speakingAsrStatus").textContent = "🎙 正在通过浏览器语音引擎实时聆听英语…";
+  $("#speakingInterimLine").classList.remove("hidden");
+  $("#speakingInterimLine").textContent = "Listening…";
+
+  clearInterval(sp.recTimerId);
+  const baseElapsed = sp.recElapsedSec || 0;
+  sp.recTimerId = setInterval(() => {
+    sp.recElapsedSec = baseElapsed + (Date.now() - sp.recStartTs) / 1000;
+    $("#speakingRecTimer").textContent = formatSecClock(sp.recElapsedSec);
+  }, 250);
+
+  // Optional parallel local audio capture so candidate can replay their own pronunciation
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      sp.mediaRecorder = mr;
+      mr.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) sp.audioChunks.push(e.data);
+      };
+      mr.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (sp.audioChunks.length) {
+          const blob = new Blob(sp.audioChunks, { type: "audio/webm" });
+          sp.lastAudioUrl = URL.createObjectURL(blob);
+          $("#speakingSelfAudio").src = sp.lastAudioUrl;
+          $("#speakingSelfAudioWrap").classList.remove("hidden");
+        }
+      };
+      mr.start();
+    } catch (_) {
+      // Microphone stream failed or declined; SpeechRecognition will report status cleanly
+    }
+  }
+
+  const startRecInstance = () => {
+    const rec = new SR();
+    rec.lang = $("#speakingAsrLang").value || "en-GB";
+    rec.continuous = true;
+    rec.interimResults = true;
+    sp.recognition = rec;
+
+    rec.onresult = (ev) => {
+      let interim = "";
+      let finalAdded = "";
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const transcript = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) {
+          finalAdded += transcript + " ";
+        } else {
+          interim += transcript;
+        }
+      }
+      if (finalAdded.trim()) {
+        const box = $("#speakingAnswerInput");
+        box.value = (box.value.trim() ? box.value.trim() + " " : "") + finalAdded.trim();
+        updateSpeakingWordCount();
+      }
+      $("#speakingInterimLine").textContent = interim ? `正在识别：${interim}` : "Listening…";
+    };
+
+    rec.onerror = (ev) => {
+      if (ev.error === "no-speech") return;
+      const map = {
+        network: "浏览器未能连上 Google 语音识别服务器（Chrome 国内直连易受限，可开启网络代理或换用 Edge，也可直接手动输入回答）",
+        "not-allowed": "麦克风权限被拒绝，请在浏览器地址栏允许麦克风权限",
+        "audio-capture": "未检测到可用麦克风设备",
+      };
+      $("#speakingAsrStatus").textContent = "⚠ " + (map[ev.error] || `语音识别提示：${ev.error}`);
+      showToast(map[ev.error] || `语音识别出错：${ev.error}`, 5000);
+      stopSpeakingRecording();
+    };
+
+    rec.onend = () => {
+      // Auto-restart continuous session if browser silently pauses mid-speech (common in Part 2)
+      if (state.speaking.isRecording) {
+        try {
+          startRecInstance();
+        } catch (_) {
+          stopSpeakingRecording();
+        }
+      }
+    };
+
+    try {
+      rec.start();
+    } catch (err) {
+      showToast("启动语音识别失败：" + err.message, 4000);
+      stopSpeakingRecording();
+    }
+  };
+
+  startRecInstance();
+}
+
+function renderSpeakingReport(report, titleOverride = "") {
+  const box = $("#speakingReportBox");
+  box.classList.remove("hidden");
+
+  const subscoresHtml = (report.subscores || [])
+    .map(
+      (s) => `
+      <div class="subscore-card">
+        <div class="subscore-top">
+          <span>${esc(s.name)}</span>
+          <span class="subscore-val">${esc(s.score)}</span>
+        </div>
+        <div class="hint-note">${esc(s.comment)}</div>
+      </div>`
+    )
+    .join("");
+
+  const upgradesHtml = (report.turn_upgrades || [])
+    .map(
+      (u, idx) => `
+      <div class="fix-item">
+        <div style="margin-bottom:4px;"><span class="label-muted">原话：</span><span class="fix-orig">${esc(u.original)}</span></div>
+        <div class="hint-note" style="margin-bottom:5px;">考官诊断：${esc(u.issue)}</div>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <div><span class="label-muted">Band 7.5+ 地道口语：</span><span class="fix-new" style="font-family:var(--serif);">${esc(u.improved)}</span></div>
+          <button class="btn btn-xs btn-subtle sp-upgrade-speak-btn" data-uidx="${idx}">🔊 跟读</button>
+        </div>
+      </div>`
+    )
+    .join("");
+
+  const recCardsHtml = (report.recommended_cards || [])
+    .map(
+      (c, i) => `
+      <div class="lib-card-row" style="margin-top:8px;">
+        <div>
+          <strong style="font-family:var(--serif);">${esc(c.front)}</strong>
+          <div class="hint-note">${esc(c.back)}</div>
+        </div>
+        <button class="btn btn-xs btn-warm sp-rec-save-btn" data-sridx="${i}">＋ 入卡</button>
+      </div>`
+    )
+    .join("");
+
+  box.innerHTML = `
+    <div class="card-surface">
+      <div class="band-banner">
+        <div class="band-score">${esc(report.score_badge || "已评分")}</div>
+        <div>
+          <div style="font-weight:600;margin-bottom:4px;">雅思口语考官总评 ${titleOverride ? `· ${esc(titleOverride)}` : ""}</div>
+          <div style="font-size:14px;color:var(--ink-secondary);">${esc(report.overall_comment || "")}</div>
+        </div>
+      </div>
+      ${subscoresHtml ? `<div class="subscore-grid">${subscoresHtml}</div>` : ""}
+      ${upgradesHtml ? `<div style="margin-top:16px;"><strong>逐轮地道口语升级对照（Band 7.5+ 自然口语示范）</strong>${upgradesHtml}</div>` : ""}
+      ${recCardsHtml ? `<div style="margin-top:16px;"><strong>推荐收入 SM-2 记忆卡的口语高分表达</strong>${recCardsHtml}</div>` : ""}
+    </div>`;
+
+  $$(".sp-upgrade-speak-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      const u = (report.turn_upgrades || [])[Number(b.dataset.uidx)];
+      if (u && u.improved) speakText(u.improved);
+    })
+  );
+  $$(".sp-rec-save-btn").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const c = (report.recommended_cards || [])[Number(b.dataset.sridx)];
+      await quickAddCard({
+        front: c.front,
+        back: c.back,
+        context_sentence: c.context_sentence || "",
+        tag: "IELTS Speaking",
+      });
     })
   );
 }
@@ -1617,13 +2020,225 @@ function bindEvents() {
 
   $$("#examModeSwitch .seg-btn").forEach((b) => {
     b.addEventListener("click", async () => {
+      stopSpeakingRecording();
       $$("#examModeSwitch .seg-btn").forEach((x) => x.classList.remove("active"));
       b.classList.add("active");
       state.examMode = b.dataset.emode;
       $("#examGradingResult").classList.add("hidden");
-      populateExamPrompts();
+      syncExamSubWorkspace();
       await loadExamHistory();
     });
+  });
+
+  // IELTS Speaking Mock Examiner bindings
+  $("#startSpeakingBtn").addEventListener("click", async () => {
+    stopSpeakingRecording();
+    clearInterval(state.speaking.prepTimerId);
+    const btn = $("#startSpeakingBtn");
+    const part = $("#speakingPartSelect").value;
+    const topicHint = $("#speakingTopicInput").value.trim();
+    btn.disabled = true;
+    btn.textContent = "🎙 考官正在入场准备题目…";
+    try {
+      const res = await api("/api/speaking/start", {
+        method: "POST",
+        body: JSON.stringify({ part, topic_hint: topicHint }),
+      });
+      const sess = res.session || {};
+      const sp = state.speaking;
+      sp.active = true;
+      sp.mode = part;
+      sp.stage = sess.stage || (part === "full" ? "part1" : part);
+      sp.topicTitle = sess.topic_title || topicHint || "IELTS Speaking Mock";
+      sp.badge = sess.badge || "IELTS Speaking";
+      sp.cueCard = sess.cue_card && sess.cue_card.prompt ? sess.cue_card : null;
+      sp.vocabBoost = sess.vocab_boost || [];
+      sp.recElapsedSec = 0;
+      sp.lastAudioUrl = "";
+      sp.history = [
+        {
+          role: "examiner",
+          text: sess.examiner_opening || "Good afternoon. Let us begin the speaking test.",
+          zh: sess.examiner_opening_zh || "",
+          revealed: false,
+          showZh: false,
+        },
+      ];
+
+      $("#speakingActiveRoom").classList.remove("hidden");
+      $("#speakingReportBox").classList.add("hidden");
+      $("#speakingVocabDrawer").classList.add("hidden");
+      $("#speakingTopicTitle").textContent = sp.topicTitle;
+      $("#speakingAnswerInput").value = "";
+      $("#speakingRecTimer").textContent = "00:00";
+      $("#speakingSelfAudioWrap").classList.add("hidden");
+      $("#cueCardNotes").value = "";
+      $("#prepTimerDisplay").textContent = "准备计时 01:00";
+      updateSpeakingWordCount();
+      updateSpeakingStageBadge();
+      renderSpeakingCueCard();
+      renderSpeakingVocab();
+      renderSpeakingFeed();
+
+      if ($("#speakingAutoVoice").checked && sess.examiner_opening) {
+        speakText(sess.examiner_opening);
+      }
+      showToast("🎙 模拟考场已开启，请听考官提问后点击开口作答");
+    } catch (err) {
+      showToast(err.message, 5000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "🎙 开启模拟考场";
+    }
+  });
+
+  $("#toggleSpeakingVocabBtn").addEventListener("click", () => {
+    $("#speakingVocabDrawer").classList.toggle("hidden");
+  });
+
+  $("#speakingBlindMode").addEventListener("change", () => {
+    renderSpeakingFeed();
+  });
+
+  $("#startPrepTimerBtn").addEventListener("click", () => {
+    const sp = state.speaking;
+    clearInterval(sp.prepTimerId);
+    sp.prepLeftSec = 60;
+    $("#prepTimerDisplay").textContent = `准备计时 ${formatSecClock(sp.prepLeftSec)}`;
+    sp.prepTimerId = setInterval(() => {
+      sp.prepLeftSec -= 1;
+      $("#prepTimerDisplay").textContent = `准备计时 ${formatSecClock(sp.prepLeftSec)}`;
+      if (sp.prepLeftSec <= 0) {
+        clearInterval(sp.prepTimerId);
+        $("#prepTimerDisplay").textContent = "准备时间到 · 请开始 1~2 分钟独白";
+        showToast("⏱ 1 分钟准备时间到，请点击「点击开口作答」开始陈述！", 4000);
+      }
+    }, 1000);
+  });
+
+  $("#speakingMicBtn").addEventListener("click", startSpeakingRecording);
+  $("#speakingAnswerInput").addEventListener("input", updateSpeakingWordCount);
+  $("#clearSpeakingInputBtn").addEventListener("click", () => {
+    stopSpeakingRecording();
+    state.speaking.recElapsedSec = 0;
+    state.speaking.lastAudioUrl = "";
+    $("#speakingAnswerInput").value = "";
+    $("#speakingRecTimer").textContent = "00:00";
+    $("#speakingSelfAudioWrap").classList.add("hidden");
+    updateSpeakingWordCount();
+  });
+
+  $("#sendSpeakingTurnBtn").addEventListener("click", async () => {
+    stopSpeakingRecording();
+    const sp = state.speaking;
+    if (!sp.active) {
+      showToast("请先点击上方「开启模拟考场」");
+      return;
+    }
+    const answer = $("#speakingAnswerInput").value.trim();
+    if (answer.split(/\s+/).length < 2) {
+      showToast("请先开口作答或输入英文回答后再提交给考官");
+      return;
+    }
+
+    const duration = sp.recElapsedSec || 0;
+    const audioUrl = sp.lastAudioUrl || "";
+    const apiHistory = sp.history
+      .filter((h) => h.role === "examiner" || h.role === "candidate")
+      .map((h) => ({ role: h.role, text: h.text, duration_sec: h.duration_sec || 0 }));
+
+    sp.history.push({ role: "candidate", text: answer, duration_sec: duration, audioUrl });
+    sp.recElapsedSec = 0;
+    sp.lastAudioUrl = "";
+    $("#speakingAnswerInput").value = "";
+    $("#speakingRecTimer").textContent = "00:00";
+    $("#speakingSelfAudioWrap").classList.add("hidden");
+    updateSpeakingWordCount();
+    renderSpeakingFeed();
+
+    const btn = $("#sendSpeakingTurnBtn");
+    btn.disabled = true;
+    btn.textContent = "考官正在听题并思考追问…";
+    try {
+      const res = await api("/api/speaking/turn", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: sp.mode,
+          stage: sp.stage,
+          topic_title: sp.topicTitle,
+          transcript_history: apiHistory,
+          user_answer: answer,
+          duration_sec: duration,
+        }),
+      });
+      const turn = res.turn || {};
+      if (turn.quick_nudge) {
+        sp.history.push({ role: "nudge", text: turn.quick_nudge });
+      }
+      sp.stage = turn.next_stage || sp.stage;
+      if (turn.cue_card && turn.cue_card.prompt) {
+        sp.cueCard = turn.cue_card;
+        renderSpeakingCueCard();
+      }
+      if (turn.examiner_reply) {
+        sp.history.push({
+          role: "examiner",
+          text: turn.examiner_reply,
+          zh: turn.examiner_reply_zh || "",
+          revealed: false,
+          showZh: false,
+        });
+      }
+      updateSpeakingStageBadge();
+      renderSpeakingFeed();
+      if ($("#speakingAutoVoice").checked && turn.examiner_reply) {
+        speakText(turn.examiner_reply);
+      }
+      if (sp.stage === "finished") {
+        showToast("本场考官提问已完成，请点击右上角「结束并生成四维成绩单」查看得分！", 4500);
+      }
+    } catch (err) {
+      showToast(err.message, 5000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "提交回答 → 考官追问";
+    }
+  });
+
+  $("#finishSpeakingBtn").addEventListener("click", async () => {
+    stopSpeakingRecording();
+    const sp = state.speaking;
+    const cleanHistory = sp.history
+      .filter((h) => h.role === "examiner" || h.role === "candidate")
+      .map((h) => ({ role: h.role, text: h.text, duration_sec: h.duration_sec || 0 }));
+    const hasCandidate = cleanHistory.some((h) => h.role === "candidate");
+    if (!hasCandidate) {
+      showToast("请先至少完成 1 轮口语作答再生成考官成绩单");
+      return;
+    }
+
+    const btn = $("#finishSpeakingBtn");
+    btn.disabled = true;
+    btn.textContent = "考官正在按四维标准打分…";
+    try {
+      const res = await api("/api/speaking/evaluate", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: sp.mode,
+          topic_title: sp.topicTitle,
+          transcript_history: cleanHistory,
+        }),
+      });
+      renderSpeakingReport(res.record.feedback, res.record.prompt_title);
+      await loadExamHistory();
+      $("#speakingReportBox").scrollIntoView({ behavior: "smooth", block: "start" });
+      showToast("雅思口语四维成绩单已生成！");
+    } catch (err) {
+      showToast(err.message, 5000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "📊 结束并生成四维成绩单";
+    }
   });
 
   $("#examPromptSelect").addEventListener("change", applySelectedExamPrompt);
@@ -1841,6 +2456,7 @@ function bindEvents() {
       if (preset.default_model) $("#setModel").value = preset.default_model;
     }
     refreshProviderHint();
+    checkCloudCampusWarning();
   });
 
   $("#saveSettingsBtn").addEventListener("click", async () => {

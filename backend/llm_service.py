@@ -34,15 +34,26 @@ def _repair_json_quotes(text: str) -> str:
                 in_string = True
                 out.append(ch)
             else:
-                # Look ahead to next non-whitespace char: valid closing quote is followed by : , } ] or end
                 j = i + 1
                 while j < n and text[j] in " \t\r\n":
                     j += 1
-                if j >= n or text[j] in ":,}]":
+                is_closing = False
+                if j >= n or text[j] in ":}]":
+                    is_closing = True
+                elif text[j] == ",":
+                    # Only treat `",` as closing if followed by newline or valid next JSON structure/key
+                    k = j + 1
+                    has_nl = False
+                    while k < n and text[k] in " \t\r\n":
+                        if text[k] == "\n":
+                            has_nl = True
+                        k += 1
+                    if has_nl or k >= n or text[k] in "{[]}" or (text[k] == '"' and re.match(r'"[^"\n]{1,40}"\s*:', text[k : k + 50])):
+                        is_closing = True
+                if is_closing:
                     in_string = False
                     out.append(ch)
                 else:
-                    # Unescaped internal quote inside a JSON string value
                     out.append('\\"')
             i += 1
             continue
@@ -56,6 +67,52 @@ def _repair_json_quotes(text: str) -> str:
         out.append(ch)
         i += 1
     return "".join(out)
+
+
+async def _chat_json(
+    client: AsyncOpenAI,
+    model: str,
+    messages: list[dict[str, str]],
+    temperature: float = 0.35,
+    max_tokens: int | None = None,
+) -> dict[str, Any]:
+    """Call LLM preferring native JSON mode when supported, with resilient fallback & quote repair."""
+    kwargs: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+    }
+    if max_tokens is not None:
+        kwargs["max_tokens"] = max_tokens
+
+    raw = ""
+    try:
+        resp = await client.chat.completions.create(
+            **kwargs, response_format={"type": "json_object"}
+        )
+        raw = resp.choices[0].message.content or "{}"
+    except (APIConnectionError, APITimeoutError, httpx.TimeoutException):
+        raise
+    except Exception:
+        # Provider does not support response_format=json_object; fall back cleanly
+        resp = await client.chat.completions.create(**kwargs)
+        raw = resp.choices[0].message.content or "{}"
+
+    try:
+        return _extract_json(raw)
+    except json.JSONDecodeError:
+        # One fast repair pass via LLM if output was severely malformed
+        fix_resp = await client.chat.completions.create(
+            model=model,
+            messages=[
+                {
+                    "role": "user",
+                    "content": f"下面是一段格式有轻微语法错误的 JSON，请原封不动保留所有内容，只修复为严格合法的 JSON 并直接输出：\n{raw}",
+                }
+            ],
+            temperature=0,
+        )
+        return _extract_json(fix_resp.choices[0].message.content or "{}")
 
 
 def _extract_json(raw: str) -> dict[str, Any]:
@@ -469,17 +526,29 @@ async def grade_exam_submission(
         user_msg = f"【六级写作题目】\n{prompt_text}\n\n【考生作文】\n\"\"\"{user_text}\"\"\"\n\n请严格返回合法 JSON，结构如下：\n{rubric_spec}"
 
     try:
-        resp = await client.chat.completions.create(
-            model=model,
+        return await _chat_json(
+            client,
+            model,
             messages=[
                 {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": user_msg},
             ],
             temperature=0.3,
         )
-        return _extract_json(resp.choices[0].message.content or "{}")
     except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
         raise _format_llm_network_error(exc, base_url) from exc
+
+
+def _is_past_exam_request(text: str) -> bool:
+    s = (text or "").strip().lower()
+    if not s:
+        return False
+    patterns = [
+        r"(20\d{2}|\b[12]\d\s*年)",
+        r"(真题|原题|历年|套卷|第[一二三123]套|6月|12月|六月|十二月)",
+        r"(剑桥|剑\s*\d+|cambridge|c\d{2}|test\s*\d)",
+    ]
+    return any(re.search(p, s) for p in patterns)
 
 
 async def generate_exam_prompt_via_agent(
@@ -490,66 +559,277 @@ async def generate_exam_prompt_via_agent(
     llm_override: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """
-    AI Exam Prompt Agent: generates fresh, non-repetitive, exam-authentic IELTS Writing,
-    CET-6 Writing, or full-length CET-6 Translation prompts on demand.
+    AI Exam Prompt Agent:
+    - Supports specific past-exam requests (e.g. '2025年12月六级翻译', '2024年6月六级写作', '剑桥雅思18 Test 2')
+      with strict honesty about exact recall vs. high-fidelity simulation.
+    - Also supports free-form topic/instruction generation with anti-duplication.
     """
     client, model, base_url = _get_client_and_model(llm_override)
     avoid_list = "、".join((existing_titles or [])[-12:]) or "无"
-    topic_clause = f"用户指定主题方向：{topic_hint.strip()}" if topic_hint.strip() else "请自主挑选近三年真实考场高频、有思辨度且未重复的新话题"
+    user_req = topic_hint.strip()
+    is_past_exam = _is_past_exam_request(user_req)
+
+    if is_past_exam:
+        past_exam_rule = (
+            f"【指定真题寻题指令】：用户明确希望练习「{user_req}」。\n"
+            f"1. 请优先从你确切掌握的历年官方真题记忆中，精准还原该场次/套卷的真实考题（若有三套卷，可避开已有题目「{avoid_list}」挑选其中一套完整还原，并在 badge 注明「真题还原 · 具体年份/套别」）。\n"
+            f"2. 【绝对诚实原则】：若该年份/场次已超出你的知识库边界或你无法 100% 确认逐字官方原题，严禁伪造冒充官方逐字原题！请如实在 badge 标注「高仿真还原 · {user_req}参考」，按该年份真实命题风格与难度生成同等质量练手题，并在 tip 开头诚实说明「模型暂未核实该场次逐字官方原题，以下为同风格高仿真练手题；如需批改逐字原题可直接粘贴到题目框」。"
+        )
+    elif user_req:
+        past_exam_rule = f"用户指定需求或话题方向：{user_req}\n严禁重复以下已有题目：{avoid_list}"
+    else:
+        past_exam_rule = f"请自主挑选近三年真实考场高频、有思辨度且未重复的新话题或经典历年真题方向。\n严禁重复以下已有题目：{avoid_list}"
 
     if mode == "cet6_translation":
         char_target = "220~270 个汉字（加长强化训练篇幅，5~6 个层次丰富的长短句）" if length_style == "extended" else "165~200 个汉字（严格对标大学英语六级真题段落翻译标准篇幅，4~5 句）"
-        prompt = f"""你是大学英语六级（CET-6）资深命题专家与智能寻题助手。请为考生命制一道高度还原真实六级考场风格的中文段落翻译题。
-{topic_clause}
-篇幅要求：{char_target}
-严禁重复以下已有题目：{avoid_list}
-命题要求：涵盖中国当代社会、科技发展、生态环保、传统文化、高等教育或公共基础设施等六级经典领域，自然埋入 4~6 个典型汉译英难点（无主句、四字格、长定语、专有文化/科技词汇）。
+        prompt = f"""你是大学英语六级（CET-6）资深命题专家与智能寻题助手。请根据用户需求提供一道高度贴合六级考场标准的中文段落翻译题。
+{past_exam_rule}
+篇幅要求：{char_target}（若为确切真题还原，以完整真实段落篇幅为准，不要截断删减）。
+命题/考点要求：自然覆盖中国当代社会、科技发展、生态环保、传统文化、高等教育或公共基础设施等经典六级领域，突出无主句、四字格、长定语与专有词汇难点。
 
 严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，中文引号请用「」或“”）：
 {{
-  "badge": "AI 寻题 · 六级翻译（如：文化/科技/生态）",
-  "title": "简练中文标题（8~14字）",
+  "badge": "例如：真题还原 · 2024年12月六级 / 高仿真参考 · 2025年12月 / AI 寻题 · 六级翻译",
+  "title": "简练中文标题（含年份或核心主题，8~16字）",
   "prompt": "请将以下中文段落翻译为地道、准确的英文（六级段落翻译标准）：",
-  "source_zh": "完整的中文翻译原文段落（严格达到要求字数，不要偷工减料）",
-  "tip": "3~4 个核心难点词提示与断句重构建议（40~70字）"
+  "source_zh": "完整的中文翻译原文段落（达到完整真题篇幅，不要偷工减料）",
+  "tip": "诚实说明出处/还原度 + 3~4 个核心难点词提示与断句重构建议（50~90字）"
 }}"""
     elif mode == "cet6_writing":
-        prompt = f"""你是大学英语六级（CET-6）资深命题专家。请为考生命制一道高度还原近年真实六级考场风格的英文写作题（观点论证、名言阐释或社会现象评述）。
-{topic_clause}
-严禁重复以下已有题目：{avoid_list}
+        prompt = f"""你是大学英语六级（CET-6）资深命题专家与智能寻题助手。请根据用户需求提供一道六级英文写作题（观点论证、名言阐释或社会现象评述）。
+{past_exam_rule}
 
 严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号或「」）：
 {{
-  "badge": "AI 寻题 · 六级写作",
-  "title": "简练英文标题（4~8词）",
-  "prompt": "完整的英文六级作文 Directions 题干（要求 at least 150 words）",
+  "badge": "例如：真题还原 · 2024年6月六级 / 高仿真参考 · 2025年12月 / AI 寻题 · 六级写作",
+  "title": "简练标题（含年份或主题，6~12词/字）",
+  "prompt": "完整的英文六级作文 Directions 题干（包含 30 minutes 和 at least 150 words 规范要求）",
   "source_zh": "",
-  "tip": "审题立意与三段式展开建议（40~70字）"
+  "tip": "诚实说明出处/还原度 + 审题立意与三段式展开建议（50~90字）"
 }}"""
     else:
-        sub_type = "IELTS Academic Task 1 数据图表/流程描述题（给出清晰具体数值以便纯文本练习）" if length_style == "task1" else "IELTS Academic Task 2 大作文议论文（Discuss both views / To what extent do you agree / Do advantages outweigh disadvantages / Problem & Solution 四选一）"
-        prompt = f"""你是资深雅思写作命题专家。请为考生命制一道高度还原剑桥雅思真题风格的英文写作题。
+        sub_type = "IELTS Academic Task 1 数据图表/流程描述题（给出清晰具体数值以便纯文本练习）" if length_style == "task1" else "IELTS Academic Task 2 大作文议论文（Discuss both views / To what extent do you agree / Do advantages outweigh disadvantages / Problem & Solution）"
+        prompt = f"""你是资深雅思写作命题专家与智能寻题助手。请根据用户需求提供一道雅思学术写作题。
 题型定位：{sub_type}
-{topic_clause}
-严禁重复以下已有题目：{avoid_list}
+{past_exam_rule}
 
 严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号或「」）：
 {{
-  "badge": "AI 寻题 · IELTS {'Task 1' if length_style == 'task1' else 'Task 2'}",
-  "title": "简练英文标题（4~8词）",
+  "badge": "例如：真题还原 · 剑桥雅思 / 高仿真参考 / AI 寻题 · IELTS {'Task 1' if length_style == 'task1' else 'Task 2'}",
+  "title": "简练英文标题（4~10词）",
   "prompt": "地道、严谨的完整雅思英文题干",
   "source_zh": "",
-  "tip": "考官视角的审题破题点与扣分避坑提示（40~70字）"
+  "tip": "诚实说明出处/还原度 + 考官视角的审题破题点与扣分避坑提示（50~90字）"
 }}"""
 
     try:
-        resp = await client.chat.completions.create(
-            model=model,
+        return await _chat_json(
+            client,
+            model,
             messages=[{"role": "user", "content": prompt}],
-            temperature=0.7,
+            temperature=0.35 if is_past_exam else 0.7,
         )
-        raw_out = resp.choices[0].message.content or "{}"
-        return _extract_json(raw_out)
+    except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+        raise _format_llm_network_error(exc, base_url) from exc
+
+
+async def start_speaking_mock(
+    part: str = "part1",
+    topic_hint: str = "",
+    llm_override: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Start an authentic IELTS Speaking mock interview (Part 1 / Part 2 / Part 3 / Full 3-Part)."""
+    client, model, base_url = _get_client_and_model(llm_override)
+    hint_clause = (
+        f"考生指定练习话题或题库方向：{topic_hint.strip()}（若指定了某季度新题或真题话题请紧扣该话题）"
+        if topic_hint.strip()
+        else "请从剑桥雅思与近年真实雅思口语高频题库中自主挑选一个有话可说且贴近大学生/青年视角的真实话题"
+    )
+    part_map = {
+        "part1": "IELTS Speaking Part 1（日常寒暄与熟悉话题快问快答，总计约 4 轮互动）",
+        "part2": "IELTS Speaking Part 2（Cue Card 个人长独白：给出完整话题卡和 4 条提示点，考生准备 1 分钟后陈述 1~2 分钟，随后考官追问 1~2 个收尾问题）",
+        "part3": "IELTS Speaking Part 3（抽象深度思辨追问，总计约 4 轮深度讨论，考验逻辑展开与学术口语词汇）",
+        "full": "IELTS Speaking 全真三段联考（从 Part 1 开始问 2 轮，再自然过渡到 Part 2 Cue Card，最后进入 Part 3 深度追问 2 轮）",
+    }
+    part_desc = part_map.get(part, part_map["part1"])
+
+    prompt = f"""你是一位专业、温和但评分严谨的英国文化教育协会（British Council）雅思口语考官。
+现在即将开启一场线上模拟雅思口语考试：
+- 考试模式：{part_desc}
+- {hint_clause}
+
+请生成考官的自然开场白与第一道真实口语提问。
+严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号）：
+{{
+  "badge": "例如：IELTS Speaking · Part 1 / Part 2 Cue Card / Part 3 / 全真联考",
+  "topic_title": "英文主题短标题（3~8词）",
+  "stage": "当前起始阶段：part1 / part2 / part3",
+  "examiner_opening": "考官自然地道的英文开场白 + 第一个明确问题（如果是 Part 2，请自然引出话题卡并告知考生有 1 分钟准备时间；控制在 35~65 词，适合语音朗读）",
+  "examiner_opening_zh": "考官开场白的简明中文意译（供考生点击查看核对）",
+  "cue_card": {{
+    "prompt": "仅当 stage 为 part2 时填写完整 Cue Card 主题句（如 Describe a ...），否则留空字符串",
+    "bullets": ["仅当 stage 为 part2 时给 4 条 You should say 提示点，否则返回空数组"]
+  }},
+  "vocab_boost": [
+    {{"phrase": "考前可参考的自然口语地道表达", "zh": "简明中文意思"}}
+  ]
+}}"""
+    try:
+        return await _chat_json(
+            client,
+            model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.65,
+        )
+    except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+        raise _format_llm_network_error(exc, base_url) from exc
+
+
+async def continue_speaking_mock(
+    mode: str,
+    stage: str,
+    topic_title: str,
+    transcript_history: list[dict[str, Any]],
+    user_answer: str,
+    duration_sec: float = 0.0,
+    llm_override: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Generate a dynamic IELTS examiner follow-up question grounded in what the candidate actually said."""
+    client, model, base_url = _get_client_and_model(llm_override)
+    candidate_turns = [t for t in transcript_history if t.get("role") == "candidate"]
+    turn_count = len(candidate_turns) + 1
+    words = len([w for w in user_answer.strip().split() if w])
+    wpm = round((words / duration_sec) * 60) if duration_sec >= 3.0 and words > 0 else 0
+
+    history_lines = []
+    for item in transcript_history[-8:]:
+        speaker = "Examiner" if item.get("role") == "examiner" else "Candidate"
+        history_lines.append(f"{speaker}: {item.get('text', '')}")
+    history_lines.append(f"Candidate (latest, {words} words, {duration_sec:.1f}s): {user_answer.strip()}")
+    dialogue_text = "\n".join(history_lines)
+
+    pacing_rule = ""
+    if mode == "full":
+        pacing_rule = (
+            f"当前为全真三段联考，已完成到第 {turn_count} 轮考生回答，当前阶段 {stage}。"
+            "节奏规则：Part 1 满 2 轮回答后，请自然过渡到 stage='part2' 并给出与主题相关的 Cue Card；"
+            "Part 2 考生完成长独白后，请自然过渡到 stage='part3' 提出第一个抽象追问；"
+            "Part 3 满 2 轮回答（总计约 5 轮）后，设置 stage='finished' 并礼貌结束考试邀请考生查看成绩单。"
+        )
+    elif mode == "part2":
+        pacing_rule = (
+            f"当前为 Part 2 专项，已完成第 {turn_count} 轮回答。"
+            "第 1 轮长独白后请提出 1~2 个紧扣考生刚才讲述细节的简短收尾追问（rounding-off question）；第 2 轮或第 3 轮后可设置 stage='finished' 结束本场。"
+        )
+    else:
+        pacing_rule = (
+            f"当前为 {mode.upper()} 专项，已完成第 {turn_count} 轮回答。"
+            "前 3 轮请紧扣考生刚才回答里的具体细节自然追问（或切入同主题下一问题）；满 4 轮后请礼貌收尾并设置 stage='finished'。"
+        )
+
+    prompt = f"""你是真实严谨的雅思口语考官。请阅读以下本场模拟口语对话记录，基于考生刚刚说出的具体内容，给出简短自然的考官承接 + 下一轮真实追问。
+主题：{topic_title}
+{pacing_rule}
+
+【对话记录】
+{dialogue_text}
+
+严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号）：
+{{
+  "next_stage": "part1 / part2 / part3 / finished",
+  "examiner_reply": "考官自然口语回应 + 下一道紧扣细节的英文问题（若 next_stage 为 finished，则礼貌告知面试结束并请考生生成成绩单；控制在 25~60 词，适合朗读）",
+  "examiner_reply_zh": "考官本句回应与提问的简明中文意译",
+  "cue_card": {{
+    "prompt": "仅当刚切换到 next_stage='part2' 时填写完整 Cue Card 主题句，否则留空字符串",
+    "bullets": ["仅当刚切换到 next_stage='part2' 时给 4 条提示点，否则空数组"]
+  }},
+  "quick_nudge": "用 1 句温和简洁的中文给考生本轮即时微提示（指出 1 处最明显的口语语法/搭配小改进或流利度提示，25~50字，结合实际语速 {wpm} WPM 若有效）"
+}}"""
+    try:
+        return await _chat_json(
+            client,
+            model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.55,
+        )
+    except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+        raise _format_llm_network_error(exc, base_url) from exc
+
+
+async def evaluate_speaking_mock(
+    mode: str,
+    topic_title: str,
+    transcript_history: list[dict[str, Any]],
+    llm_override: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Generate official 4-criterion IELTS Speaking band score report + Band 7.5+ natural spoken upgrades."""
+    client, model, base_url = _get_client_and_model(llm_override)
+
+    candidate_turns = [t for t in transcript_history if t.get("role") == "candidate"]
+    total_words = sum(len([w for w in (t.get("text") or "").split() if w]) for t in candidate_turns)
+    total_sec = sum(float(t.get("duration_sec") or 0) for t in candidate_turns)
+    avg_wpm = round((total_words / total_sec) * 60) if total_sec >= 3.0 and total_words > 0 else 0
+
+    lines = []
+    for idx, t in enumerate(transcript_history, 1):
+        role = "Examiner" if t.get("role") == "examiner" else "Candidate"
+        meta = ""
+        if role == "Candidate":
+            w_cnt = len([w for w in (t.get("text") or "").split() if w])
+            dur = float(t.get("duration_sec") or 0)
+            meta = f" ({w_cnt} words, {dur:.1f}s)" if dur > 0 else f" ({w_cnt} words)"
+        lines.append(f"[{idx}] {role}{meta}: {t.get('text', '')}")
+    transcript_block = "\n".join(lines)
+
+    sys_prompt = (
+        "你是一位严苛、诚实、拒绝商业互吹的资深雅思口语前考官。"
+        "你必须严格按雅思口语官方四维评分标准评估考生表现，一针见血揪出中式口语直译（Chinglish）、展开单薄、时态飘移与高频重复词，"
+        "同时你的高分示范必须是自然、地道、像母语青年聊天一样的口语（绝不能写成书面论文腔！）。"
+        "特别要求：由于本次评估基于语音识别转写文本，在 Pronunciation（发音）维度必须诚实说明这只是基于转写清晰度与易错重音的参考提示，不能假装听到了真实声学细节。"
+    )
+
+    user_prompt = f"""【模拟考试模式】：{mode}
+【主题】：{topic_title}
+【客观语音统计】：考生共作答 {len(candidate_turns)} 轮，累计 {total_words} 词，有效开口时长 {total_sec:.1f} 秒（平均语速约 {avg_wpm} WPM，若为 0 则表示纯文本作答）。
+
+【完整对话实录】
+{transcript_block}
+
+请严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号或「」）：
+{{
+  "score_badge": "Band 6.5（请给出真实客观的 0.5 档分，如 Band 5.5 / Band 6.0 / Band 6.5 / Band 7.0）",
+  "subscores": [
+    {{"name": "流利度与连贯性 (FC)", "score": "6.5", "comment": "结合展开深度、连接词与实际语速给出直白点评（25~45字）"}},
+    {{"name": "词汇多样性 (LR)", "score": "6.0", "comment": "指出词汇重复或地道搭配亮点/短板（25~45字）"}},
+    {{"name": "语法广度准确 (GRA)", "score": "6.5", "comment": "指出时态、从句多样性与具体错句倾向（25~45字）"}},
+    {{"name": "发音清晰度参考 (PR)", "score": "参考", "comment": "诚实注明纯转写仅作易错音/重音提示，并挑出本场回答里 2~3 个中国人常读错重音或连读的词提醒结合录音回听"}}
+  ],
+  "overall_comment": "2~3 句考官总评：先肯定 1 个真实亮点，再直言最制约你冲刺 Band 7.0+ 的 1~2 个核心问题",
+  "turn_upgrades": [
+    {{
+      "original": "考生某轮原话（完整或关键句）",
+      "issue": "中式口语/展开太短/语法或搭配问题简评",
+      "improved": "Band 7.5+ 地道自然口语升级版（保留考生原意，口语化自然有节奏，不要论文腔）"
+    }}
+  ],
+  "recommended_cards": [
+    {{
+      "front": "本场话题最值得背诵的 1 个地道雅思口语短语/习语",
+      "back": "精准中文意思｜雅思口语地道用法与场景",
+      "context_sentence": "一句自然口语例句"
+    }}
+  ]
+}}"""
+    try:
+        return await _chat_json(
+            client,
+            model,
+            messages=[
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=0.35,
+        )
     except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
         raise _format_llm_network_error(exc, base_url) from exc
 

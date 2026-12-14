@@ -811,6 +811,180 @@ html, body {
   color: #fcfaf4;
 }
 
+/* IELTS Speaking Mock Examiner Studio */
+.speaking-config-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 12px;
+  margin-top: 10px;
+}
+
+.speaking-toggles-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.speaking-room-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+}
+
+.cue-card-box {
+  border-left: 3px solid var(--warm);
+  background: var(--warm-soft);
+}
+
+.cue-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cue-card-prompt {
+  font-family: var(--serif);
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+
+.cue-card-bullets {
+  margin: 0 0 4px 18px;
+  padding: 0;
+  font-size: 14px;
+  color: var(--ink-secondary);
+  line-height: 1.75;
+}
+
+.timer-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+
+.timer-pill.recording {
+  background: rgba(181, 67, 52, 0.14);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.speaking-chat-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.sp-bubble {
+  padding: 13px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  max-width: 92%;
+}
+
+.sp-bubble.examiner {
+  align-self: flex-start;
+  background: var(--surface);
+  border-left: 3px solid var(--accent);
+}
+
+.sp-bubble.candidate {
+  align-self: flex-end;
+  background: var(--accent-soft);
+  border-color: rgba(44, 91, 79, 0.25);
+}
+
+.sp-bubble-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.sp-bubble-text {
+  font-family: var(--serif);
+  font-size: 15.5px;
+  line-height: 1.7;
+  color: var(--ink);
+}
+
+.sp-bubble-text.blind-masked {
+  filter: blur(5px);
+  user-select: none;
+  cursor: pointer;
+  transition: filter 0.2s ease;
+}
+
+.sp-bubble-text.blind-masked:hover {
+  filter: blur(3px);
+}
+
+.sp-bubble-zh {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.sp-nudge {
+  align-self: center;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  background: var(--bg-soft);
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  padding: 4px 12px;
+  max-width: 95%;
+}
+
+.speaking-rec-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.speaking-interim {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--bg-soft);
+  border: 1px dashed var(--accent);
+  font-size: 13.5px;
+  font-style: italic;
+  color: var(--ink-secondary);
+}
+
+.btn-recording {
+  background: var(--danger) !important;
+  border-color: var(--danger) !important;
+  color: #fff !important;
+}
+
 /* Toast */
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 18px; border-radius: 999px; font-size: 13.5px; z-index: 95; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); max-width: 90vw; text-align: center; }
 
@@ -861,6 +1035,10 @@ html, body {
   .studio { padding: 14px 12px calc(56px + env(safe-area-inset-bottom, 0px)); }
   .difficulty-strip { padding: 9px 12px; gap: 6px 12px; font-size: 12px; }
   .subscore-grid { grid-template-columns: 1fr; }
+  .speaking-config-grid { grid-template-columns: 1fr; }
+  .exam-mode-bar { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+  .exam-mode-bar .seg-btn { font-size: 12.5px; padding: 7px 4px; text-align: center; }
+  .sp-bubble { max-width: 100%; }
   .audio-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .audio-row #voiceSelect { grid-column: 1 / -1; width: 100%; }
   .audio-row .speed-group { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); width: 100%; gap: 5px; }

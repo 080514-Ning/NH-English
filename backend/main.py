@@ -22,13 +22,16 @@ from .config import (
 from .difficulty_utils import LEVEL_META
 from .exam_writing_prompts import EXAM_STUDIO_PROMPTS
 from .llm_service import (
+    continue_speaking_mock,
     deconstruct_sentence,
     discover_and_build_topic_passage,
+    evaluate_speaking_mock,
     explain_selected_expression,
     generate_exam_prompt_via_agent,
     grade_exam_submission,
     grade_writing,
     parse_custom_text,
+    start_speaking_mock,
     test_connection,
 )
 from .seed_data import BUILTIN_PASSAGES
@@ -163,6 +166,26 @@ class ExamAgentPromptPayload(BaseModel):
     mode: str = Field(..., pattern="^(ielts_writing|cet6_writing|cet6_translation)$")
     topic_hint: str = ""
     length_style: str = "standard"
+
+
+class SpeakingStartPayload(BaseModel):
+    part: str = Field(default="part1", pattern="^(part1|part2|part3|full)$")
+    topic_hint: str = ""
+
+
+class SpeakingTurnPayload(BaseModel):
+    mode: str = Field(default="part1", pattern="^(part1|part2|part3|full)$")
+    stage: str = "part1"
+    topic_title: str = ""
+    transcript_history: list[dict[str, Any]] = Field(default_factory=list)
+    user_answer: str = Field(..., min_length=2)
+    duration_sec: float = 0.0
+
+
+class SpeakingEvaluatePayload(BaseModel):
+    mode: str = Field(default="part1", pattern="^(part1|part2|part3|full)$")
+    topic_title: str = "IELTS Speaking Mock"
+    transcript_history: list[dict[str, Any]] = Field(..., min_length=2)
 
 
 @app.get("/api/bootstrap")
@@ -665,6 +688,83 @@ def api_delete_exam_record(
     if not ok:
         raise HTTPException(status_code=404, detail="Record not found")
     return {"deleted": True}
+
+
+@app.post("/api/speaking/start")
+async def api_speaking_start(
+    payload: SpeakingStartPayload,
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        session = await start_speaking_mock(
+            part=payload.part,
+            topic_hint=payload.topic_hint,
+            llm_override=override,
+        )
+        return {"session": session}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/speaking/turn")
+async def api_speaking_turn(
+    payload: SpeakingTurnPayload,
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        turn = await continue_speaking_mock(
+            mode=payload.mode,
+            stage=payload.stage,
+            topic_title=payload.topic_title,
+            transcript_history=payload.transcript_history,
+            user_answer=payload.user_answer,
+            duration_sec=payload.duration_sec,
+            llm_override=override,
+        )
+        return {"turn": turn}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/speaking/evaluate")
+async def api_speaking_evaluate(
+    payload: SpeakingEvaluatePayload,
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        report = await evaluate_speaking_mock(
+            mode=payload.mode,
+            topic_title=payload.topic_title,
+            transcript_history=payload.transcript_history,
+            llm_override=override,
+        )
+        transcript_summary = "\n".join(
+            f"{'考官' if t.get('role') == 'examiner' else '考生'}: {t.get('text', '')}"
+            for t in payload.transcript_history
+        )
+        record = db.save_exam_practice_record(
+            mode="ielts_speaking",
+            prompt_title=f"[{payload.mode.upper()}] {payload.topic_title}",
+            prompt_text=f"IELTS Speaking Mock ({payload.mode})",
+            source_zh="",
+            user_text=transcript_summary,
+            feedback=report,
+            user_space=space,
+        )
+        return {"record": record}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 if FRONTEND_DIR.exists():

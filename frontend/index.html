@@ -33,7 +33,7 @@
     </div>
 
     <div class="topbar-actions">
-      <button class="btn btn-warm" id="toggleExamStudioBtn"><span class="btn-icon">✎</span><span class="btn-label-full"> 写译精批</span><span class="btn-label-short"> 写译</span></button>
+      <button class="btn btn-warm" id="toggleExamStudioBtn"><span class="btn-icon">✎</span><span class="btn-label-full"> 应试考场</span><span class="btn-label-short"> 考场</span></button>
       <button class="btn btn-primary" id="openImportBtn"><span class="btn-icon">✦</span><span class="btn-label-full"> AI 话题寻源</span><span class="btn-label-short"> 寻源</span></button>
       <button class="btn btn-subtle" id="openSpaceBtn" title="多用户书房口令登录与跨端同步">👤 <span id="spaceBtnLabel" class="space-label-text">书房</span></button>
       <button class="btn btn-subtle hide-xs" id="openGuideBtn">能力地图</button>
@@ -257,62 +257,176 @@
         <div id="cardLibraryList" class="card-library-list"></div>
       </section>
 
-      <!-- DEDICATED VIEW: IELTS & CET-6 Writing / Translation Grading Studio -->
+      <!-- DEDICATED VIEW: IELTS & CET-6 Exam Studio (Writing / Translation / IELTS Speaking Mock) -->
       <section class="exam-studio-view hidden" id="examStudioView">
         <div class="exam-studio-head">
           <div>
-            <span class="badge badge-warm">专项应试精批 · 雅思 / 六级</span>
-            <h2 class="hero-title" style="margin-top:6px;">写作 &amp; 翻译考官精批台</h2>
-            <p class="hero-subtitle">聚焦雅思写作四维评分、六级写作 15 分制与六级段落翻译，支持内置真题风练手或直接粘贴任意原题。</p>
+            <span class="badge badge-warm">专项应试考场 · 雅思 / 六级</span>
+            <h2 class="hero-title" style="margin-top:6px;">写译精批 &amp; 雅思口语模拟考场</h2>
+            <p class="hero-subtitle">支持按年份/套卷智能寻真题、雅思与六级写译考官打分，以及接入谷歌语音识别的雅思全真口语模拟考官。</p>
           </div>
           <button class="btn btn-subtle" id="backToReadingStudioBtn">← 返回精读四步书房</button>
         </div>
 
-        <div class="segmented full-width" id="examModeSwitch" style="margin: 16px 0;">
-          <button class="seg-btn active" data-emode="ielts_writing">雅思写作 (Task 1/2)</button>
-          <button class="seg-btn" data-emode="cet6_writing">六级写作 (15分制)</button>
-          <button class="seg-btn" data-emode="cet6_translation">六级段落翻译 (15分制)</button>
+        <div class="segmented full-width exam-mode-bar" id="examModeSwitch" style="margin: 16px 0;">
+          <button class="seg-btn active" data-emode="ielts_writing">雅思写作</button>
+          <button class="seg-btn" data-emode="cet6_writing">六级写作</button>
+          <button class="seg-btn" data-emode="cet6_translation">六级翻译</button>
+          <button class="seg-btn" data-emode="ielts_speaking">🎙 雅思口语模拟</button>
         </div>
 
-        <div class="card-surface" style="margin-bottom: 14px;">
-          <div class="agent-prompt-bar">
-            <div class="agent-bar-title">🤖 智能体无限出题 / 寻题（自动避开已做题目）</div>
-            <div class="agent-bar-controls">
-              <input id="examAgentTopicInput" class="input-field" placeholder="可选：输入想练的话题（如：量子计算 / 传统节日），留空则随机高频考点" />
-              <select id="examAgentLengthSelect" class="select-compact"></select>
-              <button class="btn btn-primary" id="examAgentGenBtn">🤖 智能体出新题</button>
+        <!-- Panel A: Writing & Translation Studio -->
+        <div id="examWritingWorkspace">
+          <div class="card-surface" style="margin-bottom: 14px;">
+            <div class="agent-prompt-bar">
+              <div class="agent-bar-title">🤖 智能体无限出题 / 指定年份寻真题（自动避重，支持具体年份与任意话题）</div>
+              <div class="agent-bar-controls">
+                <input id="examAgentTopicInput" class="input-field" placeholder="可指定真题如：2025年12月六级翻译 / 2024年6月六级写作 / 剑桥雅思19 Test 2，或任意话题，留空随机" />
+                <select id="examAgentLengthSelect" class="select-compact"></select>
+                <button class="btn btn-primary" id="examAgentGenBtn">🤖 智能体寻题</button>
+              </div>
+              <div class="quick-topic-chips" id="examAgentQuickChips" style="margin-top:8px;"></div>
+            </div>
+
+            <div class="exam-prompt-toolbar" style="margin-top: 12px;">
+              <label for="examPromptSelect" class="label-muted" style="font-weight:600;">已有题库 / 贴题：</label>
+              <select id="examPromptSelect" class="input-field" style="flex:1;"></select>
+            </div>
+
+            <div class="field" style="margin-top:12px;">
+              <label id="examPromptInputLabel">写作题目（可直接修改或粘贴你正在刷的雅思/六级真题）</label>
+              <textarea id="examPromptInput" class="input-field" rows="4" placeholder="粘贴任意雅思写作题目、六级写作题目，或六级翻译中文段落…"></textarea>
+              <p class="hint-note" id="examPromptTip"></p>
             </div>
           </div>
 
-          <div class="exam-prompt-toolbar" style="margin-top: 12px;">
-            <label for="examPromptSelect" class="label-muted" style="font-weight:600;">已有题库 / 贴题：</label>
-            <select id="examPromptSelect" class="input-field" style="flex:1;"></select>
+          <div class="card-surface editor-card">
+            <div class="editor-head">
+              <span id="examAnswerLabel">你的英文作文 / 译文</span>
+              <span class="word-counter" id="examWordCounter">0 词</span>
+            </div>
+            <textarea
+              id="examAnswerInput"
+              rows="9"
+              placeholder="在这里写下你的英文作文或英文译文，提交后 AI 将按雅思官方四维或六级 15 分制逐项打分、揪出中式表达并给出双档高分改写…"
+            ></textarea>
+            <div class="editor-actions">
+              <span class="label-muted" id="examApiHint"></span>
+              <button class="btn btn-primary" id="submitExamGradeBtn">提交考官级 AI 精批</button>
+            </div>
           </div>
 
-          <div class="field" style="margin-top:12px;">
-            <label id="examPromptInputLabel">写作题目（可直接修改或粘贴你正在刷的雅思/六级真题）</label>
-            <textarea id="examPromptInput" class="input-field" rows="4" placeholder="粘贴任意雅思写作题目、六级写作题目，或六级翻译中文段落…"></textarea>
-            <p class="hint-note" id="examPromptTip"></p>
-          </div>
+          <div id="examGradingResult" class="grading-result hidden"></div>
         </div>
 
-        <div class="card-surface editor-card">
-          <div class="editor-head">
-            <span id="examAnswerLabel">你的英文作文 / 译文</span>
-            <span class="word-counter" id="examWordCounter">0 词</span>
+        <!-- Panel B: IELTS Speaking Mock Examiner (Web Speech API + Neural TTS + LLM Examiner) -->
+        <div id="speakingStudioPanel" class="hidden">
+          <div class="card-surface speaking-setup-card">
+            <div class="agent-bar-title">🎙 雅思全真口语模拟考官（谷歌语音识别 + 神经网络英音考官 + 官方四维评分）</div>
+            <div class="speaking-config-grid">
+              <div class="field" style="margin:0;">
+                <label>模拟模式</label>
+                <select id="speakingPartSelect" class="input-field">
+                  <option value="part1">Part 1 · 日常高频问答（约 4 轮）</option>
+                  <option value="part2">Part 2 · Cue Card 话题卡独白（1分钟准备 + 2分钟陈述）</option>
+                  <option value="part3">Part 3 · 深度思辨追问（约 4 轮）</option>
+                  <option value="full">全真三段联考（Part 1 → Part 2 → Part 3）</option>
+                </select>
+              </div>
+              <div class="field" style="margin:0;">
+                <label>语音识别口音（Chrome / Edge 谷歌语音引擎）</label>
+                <select id="speakingAsrLang" class="input-field">
+                  <option value="en-GB">English (UK 英音识别)</option>
+                  <option value="en-US">English (US 美音识别)</option>
+                </select>
+              </div>
+              <div class="field" style="margin:0; grid-column: 1 / -1;">
+                <label>可选：指定练习话题或当季新题（留空则由考官按官方高频题库抽题）</label>
+                <div class="agent-bar-controls">
+                  <input id="speakingTopicInput" class="input-field" placeholder="例如：Work &amp; Study / 2025年9-12月口语新题 / Describe a book you recently read / AI and Future Jobs" />
+                  <button class="btn btn-primary" id="startSpeakingBtn">🎙 开启模拟考场</button>
+                </div>
+              </div>
+            </div>
+            <div class="speaking-toggles-row">
+              <label class="checkbox-row" style="margin:0;">
+                <input type="checkbox" id="speakingAutoVoice" checked />
+                <span>考官提问后自动英音朗读</span>
+              </label>
+              <label class="checkbox-row" style="margin:0;">
+                <input type="checkbox" id="speakingBlindMode" />
+                <span>考场盲听（默认隐藏考官文字，单击气泡可显字）</span>
+              </label>
+              <span class="label-muted" id="speakingBrowserSupport"></span>
+            </div>
           </div>
-          <textarea
-            id="examAnswerInput"
-            rows="9"
-            placeholder="在这里写下你的英文作文或英文译文，提交后 AI 将按雅思官方四维或六级 15 分制逐项打分、揪出中式表达并给出双档高分改写…"
-          ></textarea>
-          <div class="editor-actions">
-            <span class="label-muted" id="examApiHint"></span>
-            <button class="btn btn-primary" id="submitExamGradeBtn">提交考官级 AI 精批</button>
+
+          <!-- Active Speaking Interview Room -->
+          <div id="speakingActiveRoom" class="hidden" style="margin-top: 14px;">
+            <div class="speaking-room-bar card-surface">
+              <div>
+                <span class="badge badge-accent" id="speakingStageBadge">Part 1</span>
+                <strong id="speakingTopicTitle" style="margin-left:8px;font-family:var(--serif);"></strong>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-xs btn-subtle" id="toggleSpeakingVocabBtn">💡 考前急救表达</button>
+                <button class="btn btn-xs btn-warm" id="finishSpeakingBtn">📊 结束并生成四维成绩单</button>
+              </div>
+            </div>
+
+            <div id="speakingVocabDrawer" class="card-surface hidden" style="margin-top:10px;padding:12px 16px;"></div>
+
+            <!-- Part 2 Cue Card & 60s Prep Timer -->
+            <div id="speakingCueCardBox" class="card-surface cue-card-box hidden" style="margin-top:12px;">
+              <div class="cue-card-head">
+                <span class="badge badge-warm">Part 2 · Cue Card 话题卡</span>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span class="timer-pill" id="prepTimerDisplay">准备计时 01:00</span>
+                  <button class="btn btn-xs btn-subtle" id="startPrepTimerBtn">⏱ 开始 1 分钟准备</button>
+                </div>
+              </div>
+              <div class="cue-card-prompt" id="cueCardPrompt"></div>
+              <ul class="cue-card-bullets" id="cueCardBullets"></ul>
+              <textarea id="cueCardNotes" class="input-field" rows="2" placeholder="考场草稿纸：记下 3~5 个关键词提纲（不会提交给考官）…" style="margin-top:10px;"></textarea>
+            </div>
+
+            <!-- Examiner & Candidate Dialogue Feed -->
+            <div id="speakingChatFeed" class="speaking-chat-feed"></div>
+
+            <!-- Candidate Speech Recognition & Answer Console -->
+            <div class="card-surface speaking-console" id="speakingRecorderBox">
+              <div class="speaking-rec-head">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <button class="btn btn-primary" id="speakingMicBtn">🎙 点击开口作答</button>
+                  <span class="timer-pill" id="speakingRecTimer">00:00</span>
+                  <span class="label-muted" id="speakingAsrStatus">点击左侧按钮直接说英语，实时转写（也可手动微调或直接输入）</span>
+                </div>
+                <span class="word-counter" id="speakingTurnWords">0 词</span>
+              </div>
+              <div id="speakingInterimLine" class="speaking-interim hidden"></div>
+              <textarea
+                id="speakingAnswerInput"
+                rows="4"
+                class="input-field"
+                placeholder="你的英文口语识别结果会实时显示在这里；说完可点「发送给考官」进入动态追问，或先微调个别识别误差词…"
+                style="margin-top:10px;"
+              ></textarea>
+              <div id="speakingSelfAudioWrap" class="hidden" style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="label-muted">本轮录音回放（自查重音与连读）：</span>
+                <audio id="speakingSelfAudio" controls style="height:32px;"></audio>
+              </div>
+              <div class="editor-actions" style="margin-top:10px;">
+                <button class="btn btn-xs btn-subtle" id="clearSpeakingInputBtn">清空重说</button>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button class="btn btn-warm" id="sendSpeakingTurnBtn">提交回答 → 考官追问</button>
+                </div>
+              </div>
+            </div>
           </div>
+
+          <div id="speakingReportBox" class="grading-result hidden" style="margin-top:16px;"></div>
         </div>
 
-        <div id="examGradingResult" class="grading-result hidden"></div>
         <div id="examHistoryList" class="submission-history"></div>
       </section>
     </main>
