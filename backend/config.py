@@ -36,6 +36,13 @@ PROVIDER_PRESETS = {
         "models": ["deepseek-chat", "deepseek-reasoner"],
         "hint": "性价比极高，新账号通常含免费体验额度；前往 platform.deepseek.com 申请 Key。",
     },
+    "gemini": {
+        "name": "Google Gemini API（推荐 Flash，OpenAI 兼容）",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "default_model": "gemini-2.5-flash",
+        "models": ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
+        "hint": "前往 aistudio.google.com/apikey 获取免费或付费 Key；英文地道度与响应速度俱佳（需海外云端如 Render 或代理环境）。",
+    },
     "siliconflow": {
         "name": "硅基流动 SiliconFlow（含永久免费开源模型）",
         "base_url": "https://api.siliconflow.cn/v1",

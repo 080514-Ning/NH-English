@@ -14,42 +14,67 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- Top Quiet Header -->
-  <header class="topbar">
+  <!-- Top Quiet Header (Streamlined Plan B: 3 Primary Destinations + Unified Menu) -->
+  <header class="topbar topbar-slim">
     <div class="brand-area">
       <button id="toggleSidebarBtn" class="icon-btn" title="收起 / 展开左侧书架目录" aria-label="收起或展开书架目录">◧</button>
       <div class="brand-title">
         <span class="brand-mark">NH</span>
         <div>
           <h1>NH English</h1>
-          <p class="brand-sub">CET-6 · IELTS · Academic Studio</p>
+          <p class="brand-sub">CET-6 · IELTS · Academic</p>
         </div>
       </div>
     </div>
 
-    <div class="topbar-stats" id="topStats">
-      <span class="stat-pill" id="statDue">待复习 0 卡</span>
-      <span class="stat-pill muted" id="statDone">已闭环 0 篇</span>
-    </div>
+    <nav class="center-nav-pill" aria-label="主功能导航">
+      <button class="nav-pill-item active" id="navReadingBtn"><span class="btn-icon">📖</span><span class="btn-label-full"> 精读</span><span class="btn-label-short">精读</span></button>
+      <button class="nav-pill-item" id="toggleExamStudioBtn"><span class="btn-icon">✎</span><span class="btn-label-full"> 应试考场</span><span class="btn-label-short">考场</span></button>
+      <button class="nav-pill-item" id="openImportBtn"><span class="btn-icon">✦</span><span class="btn-label-full"> AI 寻源</span><span class="btn-label-short">寻源</span></button>
+    </nav>
 
-    <div class="topbar-actions">
-      <button class="btn btn-warm" id="toggleExamStudioBtn"><span class="btn-icon">✎</span><span class="btn-label-full"> 应试考场</span><span class="btn-label-short"> 考场</span></button>
-      <button class="btn btn-primary" id="openImportBtn"><span class="btn-icon">✦</span><span class="btn-label-full"> AI 话题寻源</span><span class="btn-label-short"> 寻源</span></button>
-      <button class="btn btn-subtle" id="openSpaceBtn" title="多用户书房口令登录与跨端同步">👤 <span id="spaceBtnLabel" class="space-label-text">书房</span></button>
-      <button class="btn btn-subtle hide-xs" id="openGuideBtn">能力地图</button>
-      <button class="btn btn-subtle" id="openSettingsBtn">设置</button>
-      <div class="palette-picker-wrap">
-        <button class="palette-dot-btn" id="paletteMenuBtn" title="切换书房配色（松绿 / 暗紫 / 靛青 / 赤陶）" aria-label="切换书房配色">
-          <span class="palette-dot-inner"></span>
-        </button>
-        <div class="palette-popover hidden" id="palettePopover">
-          <button type="button" class="palette-opt" data-palette-pick="forest"><span class="palette-swatch" style="background:#2c5b4f;"></span>松烟墨绿（默认）</button>
-          <button type="button" class="palette-opt" data-palette-pick="plum"><span class="palette-swatch" style="background:#4c2e6f;"></span>暮影暗紫</button>
-          <button type="button" class="palette-opt" data-palette-pick="indigo"><span class="palette-swatch" style="background:#2b4c7e;"></span>靛青书卷</button>
-          <button type="button" class="palette-opt" data-palette-pick="terracotta"><span class="palette-swatch" style="background:#8c4a32;"></span>赤陶暖棕</button>
-        </div>
-      </div>
+    <div class="topbar-actions right-min-actions">
+      <button class="stat-pill stat-pill-btn hide-md" id="statDue" title="点击进入今日卡片复习">待复习 0 卡</button>
+      <span class="hidden" id="statDone">已闭环 0 篇</span>
       <button class="icon-btn" id="themeToggleBtn" title="切换浅色纸面 / 深色暗夜" aria-label="切换明暗主题">◐</button>
+      <div class="unified-menu-wrap">
+        <button class="icon-btn" id="unifiedMenuBtn" title="书房配色、口令、AI 设置与指南" aria-label="打开更多菜单">⚙</button>
+        <div class="unified-menu hidden" id="unifiedMenuPopover">
+          <div class="um-section">
+            <div class="um-head-row">
+              <span class="um-label">书房主题配色</span>
+              <span class="um-cur-palette" id="umCurPaletteLabel">松烟墨绿</span>
+            </div>
+            <div class="um-swatches">
+              <button type="button" class="um-dot" data-palette-pick="forest" style="background:#2c5b4f;" title="松烟墨绿（默认）"></button>
+              <button type="button" class="um-dot" data-palette-pick="plum" style="background:#4c2e6f;" title="暮影暗紫"></button>
+              <button type="button" class="um-dot" data-palette-pick="indigo" style="background:#2b4c7e;" title="靛青书卷"></button>
+              <button type="button" class="um-dot" data-palette-pick="terracotta" style="background:#8c4a32;" title="赤陶暖棕"></button>
+            </div>
+          </div>
+          <div class="um-section">
+            <button type="button" class="um-row" id="openSpaceBtn">
+              <span>👤 个人书房口令</span>
+              <span class="um-meta" id="spaceBtnLabel">本地书房</span>
+            </button>
+            <button type="button" class="um-row" id="openSettingsBtn">
+              <span>🔑 AI 模型与密钥</span>
+              <span class="um-pill-ok" id="umAiStatusBadge">设置</span>
+            </button>
+            <button type="button" class="um-row" id="openGuideBtn">
+              <span>🗺 能力提升地图</span>
+              <span class="um-meta">说明 →</span>
+            </button>
+            <button type="button" class="um-row" id="reopenWelcomeBtn">
+              <span>✨ 新手 3 秒导览</span>
+              <span class="um-meta">打开 →</span>
+            </button>
+          </div>
+          <div class="um-section um-foot-stats">
+            <span id="umStatsSummary">已闭环 0 篇 · 待复习 0 卡</span>
+          </div>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -703,6 +728,55 @@
           <button class="btn btn-subtle" id="randomSpaceBtn">随机生成独立口令</button>
           <button class="btn btn-primary" id="switchSpaceBtn">切换 / 登录该书房</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 6: Plan A First-Time 3-Second Goal Guide -->
+  <div class="modal-backdrop hidden" id="welcomeModal">
+    <div class="welcome-card">
+      <div class="welcome-top">
+        <span class="brand-mark" style="width:30px;height:30px;font-size:13px;">NH</span>
+        <span class="welcome-tag" id="welcomeFreeTag">🆓 已开启免费开源 AI · 无需填写任何密钥</span>
+      </div>
+      <h2 class="welcome-title">欢迎来到 NH English，你今天想练什么？</h2>
+      <p class="welcome-sub">不用研究复杂菜单，选一个最贴合你当下目标的入口，3 秒直接开练：</p>
+
+      <div class="goal-stack">
+        <button type="button" class="goal-card featured" data-welcome-goal="reading">
+          <div class="goal-icon">🎧</div>
+          <div class="goal-main">
+            <div class="goal-name">每日 15 分钟精听精读（新手推荐）</div>
+            <div class="goal-desc">盲听跟读 + AI 发音评分 + 正文划词即译入卡，稳打六级、雅思与学术英语底子</div>
+          </div>
+          <span class="goal-arrow">→</span>
+        </button>
+
+        <button type="button" class="goal-card warm" data-welcome-goal="exam_writing">
+          <div class="goal-icon">✍️</div>
+          <div class="goal-main">
+            <div class="goal-name">刷六级 / 雅思写作与翻译真题</div>
+            <div class="goal-desc">支持按年份智能寻真题（如 25 年 12 月六级），考官级四维 / 15 分制逐句精批</div>
+          </div>
+          <span class="goal-arrow">→</span>
+        </button>
+
+        <button type="button" class="goal-card plum" data-welcome-goal="speaking">
+          <div class="goal-icon">🎙</div>
+          <div class="goal-main">
+            <div class="goal-name">来一场 5 分钟雅思全真口语模拟</div>
+            <div class="goal-desc">英音考官真人发声 + 谷歌语音识别实时对话 + Part 1~3 动态追问与四维打分</div>
+          </div>
+          <span class="goal-arrow">→</span>
+        </button>
+      </div>
+
+      <div class="welcome-foot">
+        <label class="checkbox-row" style="margin:0;">
+          <input type="checkbox" id="welcomeDontShowCheck" checked />
+          <span>下次进入直接记住我的习惯，不再弹出</span>
+        </label>
+        <button type="button" class="welcome-skip-btn" id="skipWelcomeBtn">跳过导览，自由浏览书房 →</button>
       </div>
     </div>
   </div>

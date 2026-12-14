@@ -189,6 +189,7 @@ async function init() {
     if (state.passages.length > 0) {
       await selectPassage(state.passages[0].id);
     }
+    maybeShowWelcomeGuide();
   } catch (err) {
     showToast("初始化失败：" + err.message, 4000);
   }
@@ -219,15 +220,44 @@ function applyTheme(theme, persist = true) {
 function applyPalette(palette, notify = false) {
   const allowed = ["forest", "plum", "indigo", "terracotta"];
   const p = allowed.includes(palette) ? palette : "forest";
+  const names = { forest: "松烟墨绿", plum: "暮影暗紫", indigo: "靛青书卷", terracotta: "赤陶暖棕" };
   document.documentElement.setAttribute("data-palette", p);
   localStorage.setItem("nh_palette", p);
   $$("[data-palette-pick]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.palettePick === p);
   });
+  if ($("#umCurPaletteLabel")) $("#umCurPaletteLabel").textContent = names[p];
   if (notify) {
-    const names = { forest: "松烟墨绿", plum: "暮影暗紫", indigo: "靛青书卷", terracotta: "赤陶暖棕" };
     showToast(`已切换书房配色：${names[p]}`);
   }
+}
+
+function closeUnifiedMenu() {
+  if ($("#unifiedMenuPopover")) $("#unifiedMenuPopover").classList.add("hidden");
+  if ($("#unifiedMenuBtn")) $("#unifiedMenuBtn").classList.remove("menu-open");
+}
+
+function maybeShowWelcomeGuide(force = false) {
+  const modal = $("#welcomeModal");
+  if (!modal) return;
+  const pf = state.bootstrap && state.bootstrap.public_free;
+  const tag = $("#welcomeFreeTag");
+  if (tag) {
+    tag.textContent =
+      pf && pf.enabled
+        ? `🆓 已开启免费开源 AI（每日 ${pf.daily_limit} 次）· 无需填写任何密钥`
+        : "NH English · 六级 / 雅思 / 学术英语工作台";
+  }
+  if (force || !localStorage.getItem("nh_welcome_seen")) {
+    modal.classList.remove("hidden");
+  }
+}
+
+function dismissWelcomeGuide() {
+  if ($("#welcomeDontShowCheck") && $("#welcomeDontShowCheck").checked) {
+    localStorage.setItem("nh_welcome_seen", "1");
+  }
+  if ($("#welcomeModal")) $("#welcomeModal").classList.add("hidden");
 }
 
 function populateDropdowns() {
@@ -330,20 +360,33 @@ function updateKeyStatusText() {
       "当前未配置 API Key：内置 43 篇素材的精听、精读、划词手动入卡与刷卡均可免费使用；填入个人 API Key（仅存本机浏览器）可解锁 AI 划词即译、寻源与精批。";
   }
   $("#discoverKeyWarn").classList.toggle("hidden", effectiveHasApiKey());
+  const umBadge = $("#umAiStatusBadge");
+  if (umBadge) {
+    if (pf.enabled && (!localKey || state.localLlm.provider === "public_free")) {
+      umBadge.textContent = `免费通道 ${pf.daily_limit}次`;
+    } else if (localKey || s.server_has_api_key) {
+      umBadge.textContent = "已配置 Key";
+    } else {
+      umBadge.textContent = "去配置 →";
+    }
+  }
 }
 
 function updateApiInlineHint() {
   const hint = effectiveHasApiKey()
     ? `当前批改引擎：${effectiveModelName()}`
-    : "提示：尚未配置 API Key，点击右上角【设置】填入即可解锁 AI 精批";
+    : "提示：尚未配置 API Key，点击右上角 ⚙ → AI 模型与密钥 填入即可解锁 AI 精批";
   $("#apiHintInline").textContent = hint;
   if ($("#examApiHint")) $("#examApiHint").textContent = hint;
 }
 
 function updateTopStats(stats) {
   if (!stats) return;
-  $("#statDue").textContent = `待复习 ${stats.due_cards} 卡 · 今日已刷 ${stats.today_cards_reviewed}`;
+  $("#statDue").textContent = `待复习 ${stats.due_cards} 卡`;
   $("#statDone").textContent = `已闭环 ${stats.completed_passages} / ${stats.total_passages} 篇`;
+  if ($("#umStatsSummary")) {
+    $("#umStatsSummary").textContent = `已闭环 ${stats.completed_passages}/${stats.total_passages} 篇 · 待复习 ${stats.due_cards} 卡`;
+  }
 }
 
 /* ==================== Bookshelf & Passage Loading ==================== */
@@ -1368,8 +1411,10 @@ function renderCardLibrary(allCards) {
 
 async function toggleExamStudio(open) {
   hideSelectionPopover();
+  closeUnifiedMenu();
   state.examStudioOpen = open;
-  $("#toggleExamStudioBtn").classList.toggle("active-nav", open);
+  if ($("#navReadingBtn")) $("#navReadingBtn").classList.toggle("active", !open);
+  $("#toggleExamStudioBtn").classList.toggle("active", open);
   $("#passageHero").classList.toggle("hidden", open);
   $("#stepper").classList.toggle("hidden", open);
   ["listen", "read", "write", "review"].forEach((s) => {
@@ -1996,21 +2041,64 @@ function bindEvents() {
     applyTheme(cur === "ink" ? "paper" : "ink", true);
   });
 
-  // Palette color switcher (top quick popover + settings inline grid)
-  $("#paletteMenuBtn").addEventListener("click", (e) => {
+  // Plan B: Unified Menu Popover + Palette Switcher + Topbar Quick Nav
+  $("#navReadingBtn").addEventListener("click", () => {
+    closeUnifiedMenu();
+    if (state.examStudioOpen) toggleExamStudio(false);
+  });
+  $("#statDue").addEventListener("click", () => {
+    closeUnifiedMenu();
+    if (state.examStudioOpen) toggleExamStudio(false);
+    switchStep("review");
+  });
+  $("#unifiedMenuBtn").addEventListener("click", (e) => {
     e.stopPropagation();
-    $("#palettePopover").classList.toggle("hidden");
+    const pop = $("#unifiedMenuPopover");
+    const willOpen = pop.classList.contains("hidden");
+    pop.classList.toggle("hidden", !willOpen);
+    $("#unifiedMenuBtn").classList.toggle("menu-open", willOpen);
   });
   document.addEventListener("click", (e) => {
-    const pop = $("#palettePopover");
-    if (pop && !pop.classList.contains("hidden") && !pop.contains(e.target) && e.target !== $("#paletteMenuBtn")) {
-      pop.classList.add("hidden");
+    const pop = $("#unifiedMenuPopover");
+    if (pop && !pop.classList.contains("hidden") && !pop.contains(e.target) && e.target !== $("#unifiedMenuBtn")) {
+      closeUnifiedMenu();
     }
   });
   $$("[data-palette-pick]").forEach((btn) => {
     btn.addEventListener("click", () => {
       applyPalette(btn.dataset.palettePick, true);
-      $("#palettePopover").classList.add("hidden");
+    });
+  });
+
+  // Plan A: First-Time 3-Second Goal Guide Modal
+  $("#reopenWelcomeBtn").addEventListener("click", () => {
+    closeUnifiedMenu();
+    maybeShowWelcomeGuide(true);
+  });
+  $("#skipWelcomeBtn").addEventListener("click", dismissWelcomeGuide);
+  $$("[data-welcome-goal]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const goal = btn.dataset.welcomeGoal;
+      dismissWelcomeGuide();
+      if (goal === "reading") {
+        if (state.examStudioOpen) await toggleExamStudio(false);
+        switchStep("listen");
+        showToast("🎧 已进入精听跟读，点击「朗读全文」开始 15 分钟学习吧！");
+      } else if (goal === "exam_writing") {
+        state.examMode = "cet6_translation";
+        $$("#examModeSwitch .seg-btn").forEach((x) =>
+          x.classList.toggle("active", x.dataset.emode === state.examMode)
+        );
+        await toggleExamStudio(true);
+        showToast("✍️ 已直达写译精批台，上方可按年份智能寻真题或切换雅思/六级写作！");
+      } else if (goal === "speaking") {
+        state.examMode = "ielts_speaking";
+        $$("#examModeSwitch .seg-btn").forEach((x) =>
+          x.classList.toggle("active", x.dataset.emode === "ielts_speaking")
+        );
+        await toggleExamStudio(true);
+        showToast("🎙 已进入雅思全真口语模拟考场，点击「开启模拟考场」直接对话！");
+      }
     });
   });
 
@@ -2286,10 +2374,14 @@ function bindEvents() {
   $$(".modal-backdrop").forEach((bg) => bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.add("hidden"); }));
 
   $("#openImportBtn").addEventListener("click", () => {
+    closeUnifiedMenu();
     updateKeyStatusText();
     $("#importModal").classList.remove("hidden");
   });
-  $("#openGuideBtn").addEventListener("click", () => $("#guideModal").classList.remove("hidden"));
+  $("#openGuideBtn").addEventListener("click", () => {
+    closeUnifiedMenu();
+    $("#guideModal").classList.remove("hidden");
+  });
   $("#openNewCardBtn").addEventListener("click", () => {
     $("#newCardFront").value = "";
     $("#newCardBack").value = "";
@@ -2600,6 +2692,7 @@ function bindEvents() {
   });
 
   $("#openSpaceBtn").addEventListener("click", () => {
+    closeUnifiedMenu();
     $("#spaceCodeInput").value = state.userSpace;
     $("#spaceModal").classList.remove("hidden");
   });
@@ -2628,6 +2721,7 @@ function bindEvents() {
   });
 
   $("#openSettingsBtn").addEventListener("click", () => {
+    closeUnifiedMenu();
     $("#settingsFeedback").textContent = "";
     $("#setApiKey").value = "";
     checkCloudCampusWarning();
