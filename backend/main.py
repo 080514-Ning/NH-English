@@ -20,6 +20,7 @@ from .config import (
     TTS_VOICES,
 )
 from .difficulty_utils import LEVEL_META
+from .exam_drill_bank import BUILTIN_DRILL_SETS
 from .exam_writing_prompts import EXAM_STUDIO_PROMPTS
 from .llm_service import (
     continue_speaking_mock,
@@ -27,6 +28,7 @@ from .llm_service import (
     discover_and_build_topic_passage,
     evaluate_speaking_mock,
     explain_selected_expression,
+    generate_drill_set_via_agent,
     generate_exam_prompt_via_agent,
     get_public_free_status,
     grade_exam_submission,
@@ -168,6 +170,12 @@ class ExamAgentPromptPayload(BaseModel):
     mode: str = Field(..., pattern="^(ielts_writing|cet6_writing|cet6_translation)$")
     topic_hint: str = ""
     length_style: str = "standard"
+
+
+class ExamAgentDrillPayload(BaseModel):
+    exam: str = Field(default="cet6", pattern="^(cet6|ielts)$")
+    skill: str = Field(default="listening", pattern="^(listening|reading)$")
+    topic_hint: str = ""
 
 
 class SpeakingStartPayload(BaseModel):
@@ -645,6 +653,64 @@ async def api_exam_agent_prompt(
             user_space=space,
         )
         return {"prompt": saved}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/exam-studio/drills")
+def api_exam_studio_drills(
+    exam: str = Query(default="all"),
+    skill: str = Query(default="all"),
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    custom = db.list_custom_drills(user_space=space, exam=exam, skill=skill)
+    builtin = [
+        d
+        for d in BUILTIN_DRILL_SETS
+        if (exam in ("", "all") or d["exam"] == exam)
+        and (skill in ("", "all") or d["skill"] == skill)
+    ]
+    return {"drills": custom + builtin}
+
+
+@app.post("/api/exam-studio/agent-drill")
+async def api_exam_agent_drill(
+    payload: ExamAgentDrillPayload,
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    existing = [d["title"] for d in db.list_custom_drills(user_space=space, exam=payload.exam)] + [
+        d["title"] for d in BUILTIN_DRILL_SETS if d["exam"] == payload.exam
+    ]
+    try:
+        generated = await generate_drill_set_via_agent(
+            exam=payload.exam,
+            skill=payload.skill,
+            topic_hint=payload.topic_hint,
+            existing_titles=existing,
+            llm_override=override,
+            user_space=space,
+        )
+        new_id = f"drill_{uuid.uuid4().hex[:8]}"
+        saved = db.save_custom_drill(
+            drill_id=new_id,
+            exam=payload.exam,
+            skill=payload.skill,
+            year_group=generated.get("year_group", "AI 专项"),
+            badge=generated.get("badge", "AI 寻题套卷"),
+            title=generated.get("title", payload.topic_hint or "AI 真题套卷"),
+            passage_text=generated.get("passage_text", ""),
+            questions=generated.get("questions", []),
+            voice=generated.get("voice", "en-GB-RyanNeural" if payload.exam == "ielts" else "en-US-AriaNeural"),
+            source_note=generated.get("source_note", ""),
+            user_space=space,
+        )
+        return {"drill": saved}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

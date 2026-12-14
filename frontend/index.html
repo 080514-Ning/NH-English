@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261215v4" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261215v5" />
 </head>
 <body>
   <!-- Top Quiet Header (Streamlined Plan B: 3 Primary Destinations + Unified Menu) -->
@@ -36,8 +36,8 @@
     </div>
 
     <nav class="center-nav-pill" aria-label="主功能导航">
-      <button class="nav-pill-item active" id="navReadingBtn"><span class="btn-icon">📖</span><span class="btn-label-full"> 精读</span><span class="btn-label-short">精读</span></button>
-      <button class="nav-pill-item" id="toggleExamStudioBtn"><span class="btn-icon">✎</span><span class="btn-label-full"> 应试考场</span><span class="btn-label-short">考场</span></button>
+      <button class="nav-pill-item active" id="navReadingBtn"><span class="btn-icon">🎧</span><span class="btn-label-full"> 日常精听精读</span><span class="btn-label-short">精听读</span></button>
+      <button class="nav-pill-item" id="toggleExamStudioBtn"><span class="btn-icon">📝</span><span class="btn-label-full"> 真题刷题考场</span><span class="btn-label-short">刷题</span></button>
       <button class="nav-pill-item" id="openImportBtn"><span class="btn-icon">✦</span><span class="btn-label-full"> AI 寻源</span><span class="btn-label-short">寻源</span></button>
     </nav>
 
@@ -315,29 +315,105 @@
         <div id="cardLibraryList" class="card-library-list"></div>
       </section>
 
-      <!-- DEDICATED VIEW: IELTS & CET-6 Exam Studio (Writing / Translation / IELTS Speaking Mock) -->
+      <!-- DEDICATED VIEW: IELTS & CET-6 Exam & Practice Drill Studio -->
       <section class="exam-studio-view hidden" id="examStudioView">
         <div class="exam-studio-head">
           <div>
-            <span class="badge badge-warm">专项应试考场 · 雅思 / 六级</span>
-            <h2 class="hero-title" style="margin-top:6px;">写译精批 &amp; 雅思口语模拟考场</h2>
-            <p class="hero-subtitle">支持按年份/套卷智能寻真题、雅思与六级写译考官打分，以及接入谷歌语音识别的雅思全真口语模拟考官。</p>
+            <span class="badge badge-warm">专项刷题模块 · 六级 / 雅思</span>
+            <h2 class="hero-title" style="margin-top:6px;">六级 &amp; 雅思真题刷题考场</h2>
+            <p class="hero-subtitle">按年份与套卷有序刷听读选择题（自动判分与原句解析），一键刷写译精批与雅思全真模拟口语。</p>
           </div>
-          <button class="btn btn-subtle" id="backToReadingStudioBtn">← 返回精读四步书房</button>
+          <button class="btn btn-subtle" id="backToReadingStudioBtn">← 返回日常精听精读</button>
         </div>
 
-        <div class="segmented full-width exam-mode-bar" id="examModeSwitch" style="margin: 16px 0;">
-          <button class="seg-btn active" data-emode="ielts_writing">雅思写作</button>
+        <div class="segmented full-width exam-mode-bar exam-mode-5" id="examModeSwitch" style="margin: 16px 0;">
+          <button class="seg-btn active" data-emode="exam_drill">🎧 听读刷题</button>
+          <button class="seg-btn" data-emode="ielts_writing">雅思写作</button>
           <button class="seg-btn" data-emode="cet6_writing">六级写作</button>
           <button class="seg-btn" data-emode="cet6_translation">六级翻译</button>
-          <button class="seg-btn" data-emode="ielts_speaking">🎙 雅思口语模拟</button>
+          <button class="seg-btn" data-emode="ielts_speaking">🎙 雅思口语</button>
+        </div>
+
+        <!-- Panel 0: Chronological CET-6 & IELTS Listening / Reading MCQ Drill Bank -->
+        <div id="examDrillWorkspace">
+          <div class="card-surface" style="margin-bottom: 14px;">
+            <div class="agent-prompt-bar">
+              <div class="agent-bar-head-row">
+                <div class="agent-bar-title">🤖 智能体按年份 / 话题一键生成听读刷题套卷</div>
+                <button type="button" class="btn btn-xs btn-subtle" id="refreshDrillChipsBtn">↻ 换一批推荐</button>
+              </div>
+              <div class="agent-bar-controls">
+                <select id="drillAgentExam" class="select-compact">
+                  <option value="cet6">六级 CET-6</option>
+                  <option value="ielts">雅思 IELTS</option>
+                </select>
+                <select id="drillAgentSkill" class="select-compact">
+                  <option value="listening">听力选择题</option>
+                  <option value="reading">阅读选择题</option>
+                </select>
+                <input id="drillAgentTopicInput" class="input-field" placeholder="可选：输入年份或话题（如 2025年12月六级听力 / 剑桥19阅读）" />
+                <button class="btn btn-primary" id="drillAgentGenBtn">🤖 生成新套题</button>
+              </div>
+              <div class="quick-topic-chips" id="drillAgentQuickChips" style="margin-top:8px;"></div>
+            </div>
+
+            <div class="drill-filter-row" style="margin-top:12px;">
+              <div class="segmented" id="drillExamFilter">
+                <button class="seg-btn active" data-dexam="all">全部考试</button>
+                <button class="seg-btn" data-dexam="cet6">六级（按年份）</button>
+                <button class="seg-btn" data-dexam="ielts">雅思（剑桥风）</button>
+              </div>
+              <div class="segmented" id="drillSkillFilter">
+                <button class="seg-btn active" data-dskill="all">听+读</button>
+                <button class="seg-btn" data-dskill="listening">🎧 听力</button>
+                <button class="seg-btn" data-dskill="reading">📖 阅读</button>
+              </div>
+            </div>
+
+            <div id="drillSetCatalog" class="drill-catalog-grid" style="margin-top:12px;"></div>
+          </div>
+
+          <div id="activeDrillStage" class="card-surface hidden">
+            <div class="drill-stage-head">
+              <div>
+                <span class="badge badge-accent" id="drillActiveBadge"></span>
+                <h3 id="drillActiveTitle" style="margin:6px 0 2px;font-family:var(--serif);font-size:20px;"></h3>
+                <div class="hint-note" id="drillActiveNote"></div>
+              </div>
+              <div id="drillScorePill" class="hidden"></div>
+            </div>
+
+            <!-- Listening Audio Bar (shown for listening drills) -->
+            <div id="drillAudioBox" class="drill-audio-box hidden">
+              <div class="audio-row">
+                <button class="btn btn-primary" id="drillPlayAudioBtn">▶ 播放本套听力原声</button>
+                <button class="btn btn-subtle" id="drillStopAudioBtn">■ 停止</button>
+                <button class="btn btn-xs btn-subtle" id="drillToggleScriptBtn">👁 查看听力原文</button>
+              </div>
+              <div class="hint-note" style="margin-top:6px;">建议先不看原文直接听音作答，交卷后自动展开完整原文对照出题句。</div>
+            </div>
+
+            <!-- Passage / Transcript Box -->
+            <div id="drillPassageBox" class="drill-passage-box"></div>
+
+            <!-- Questions Stack -->
+            <div id="drillQuestionsList" class="drill-questions-list"></div>
+
+            <div class="editor-actions" style="margin-top:16px;">
+              <button class="btn btn-subtle" id="drillResetBtn">↺ 清空重做本套</button>
+              <button class="btn btn-primary" id="drillSubmitBtn">✅ 交卷自动判分与解析</button>
+            </div>
+          </div>
         </div>
 
         <!-- Panel A: Writing & Translation Studio -->
-        <div id="examWritingWorkspace">
+        <div id="examWritingWorkspace" class="hidden">
           <div class="card-surface" style="margin-bottom: 14px;">
             <div class="agent-prompt-bar">
-              <div class="agent-bar-title">🤖 智能体无限出题 / 指定年份寻真题（自动避重，支持具体年份与任意话题）</div>
+              <div class="agent-bar-head-row">
+                <div class="agent-bar-title">🤖 智能体无限出题 / 指定年份寻真题（点击下方按钮直接出题）</div>
+                <button type="button" class="btn btn-xs btn-subtle" id="refreshExamChipsBtn">↻ 换一批推荐</button>
+              </div>
               <div class="agent-bar-controls">
                 <input id="examAgentTopicInput" class="input-field" placeholder="可指定真题如：2025年12月六级翻译 / 2024年6月六级写作 / 剑桥雅思19 Test 2，或任意话题，留空随机" />
                 <select id="examAgentLengthSelect" class="select-compact"></select>
@@ -830,6 +906,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261215v4"></script>
+  <script src="/static/app.js?v=20261215v5"></script>
 </body>
 </html>

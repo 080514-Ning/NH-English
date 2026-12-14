@@ -1258,3 +1258,86 @@ async def score_shadowing_pronunciation(
         return {"metrics": base_metrics, "ai_used": True, "feedback": fb}
     except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
         raise _format_llm_network_error(exc, base_url) from exc
+
+
+async def generate_drill_set_via_agent(
+    exam: str = "cet6",
+    skill: str = "listening",
+    topic_hint: str = "",
+    existing_titles: list[str] | None = None,
+    llm_override: dict[str, str] | None = None,
+    user_space: str = "default",
+) -> dict[str, Any]:
+    """Generate a full CET-6 or IELTS Listening/Reading MCQ practice drill set via AI agent."""
+    client, model, base_url = _get_client_and_model(llm_override, user_space=user_space)
+    avoid = "、".join((existing_titles or [])[-12:]) or "无"
+    hint = topic_hint.strip()
+    is_past = _is_past_exam_request(hint)
+    exam_name = "大学英语六级 (CET-6)" if exam == "cet6" else "雅思学术类 (IELTS Academic)"
+    skill_desc = (
+        "听力学术讲座 / 长独白（适合直接朗读的 180~230 词自然口语化英文稿 + 3~4 道标准听力选择题）"
+        if skill == "listening"
+        else (
+            "学术深度阅读短文（220~270 词分 2~3 段 + 3~4 道含 TRUE/FALSE/NOT GIVEN 与单选的雅思阅读题）"
+            if exam == "ielts"
+            else "六级仔细阅读短文（220~260 词分 2~3 段 + 3~4 道标准六级深度阅读四选一题目）"
+        )
+    )
+    req_clause = (
+        f"用户指定考次或话题方向：「{hint}」（若指定了具体年份考次且无法 100% 核实逐字官方原题，请在 source_note 如实标注「高仿真同源考点精编」，绝不冒充逐字原题）"
+        if hint
+        else "请自主挑选近三年高频热点话题命题"
+    )
+
+    prompt = f"""你是资深{exam_name}命题专家。请为考生编制一套高质量、可直接在线刷题判分的客观练习套题。
+- 考试与题型：{exam_name} · {skill_desc}
+- {req_clause}
+- 严禁重复以下已有题目：{avoid}
+
+严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号或「」）：
+{{
+  "year_group": "简短归类标签，如：2025年12月 · 六级 / 2024年6月 · 六级 / 雅思 · AI 专项",
+  "badge": "例如：AI 寻题 · 六级听力 / AI 寻题 · 雅思阅读",
+  "title": "英文主标题（中文副标题）",
+  "source_note": "简明出处或同源考点说明（35字以内）",
+  "passage_text": "完整的英文听力原文或阅读文章（达到要求词数，逻辑严密、无中式英文，阅读文章可用换行分段）",
+  "questions": [
+    {{
+      "q": "1. 清晰的英文题干",
+      "options": ["A) 选项一", "B) 选项二", "C) 选项三", "D) 选项四"],
+      "answer": 1,
+      "explanation": "精准中文解析：明确指出原文定位句与正确/干扰项排除理由（35~70字）"
+    }}
+  ]
+}}"""
+    try:
+        data = await _chat_json(
+            client,
+            model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.45 if is_past else 0.65,
+        )
+        # Sanitize questions list defensively
+        qs = []
+        for idx, item in enumerate(data.get("questions") or [], 1):
+            opts = item.get("options") or []
+            if len(opts) < 2:
+                continue
+            ans = int(item.get("answer", 0))
+            if ans < 0 or ans >= len(opts):
+                ans = 0
+            qs.append(
+                {
+                    "q": str(item.get("q") or f"{idx}. Question {idx}"),
+                    "options": [str(o) for o in opts],
+                    "answer": ans,
+                    "explanation": str(item.get("explanation") or ""),
+                }
+            )
+        if not qs:
+            raise RuntimeError("AI 未能生成有效选择题，请重试一次。")
+        data["questions"] = qs
+        data["voice"] = "en-GB-RyanNeural" if exam == "ielts" else "en-US-AriaNeural"
+        return data
+    except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+        raise _format_llm_network_error(exc, base_url) from exc

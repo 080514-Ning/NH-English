@@ -208,6 +208,25 @@ def init_db() -> None:
         """
     )
 
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS exam_custom_drills (
+            id TEXT PRIMARY KEY,
+            user_space TEXT NOT NULL DEFAULT 'default',
+            exam TEXT NOT NULL,
+            skill TEXT NOT NULL,
+            year_group TEXT NOT NULL,
+            badge TEXT NOT NULL,
+            title TEXT NOT NULL,
+            voice TEXT NOT NULL DEFAULT 'en-GB-SoniaNeural',
+            source_note TEXT DEFAULT '',
+            passage_text TEXT NOT NULL,
+            questions_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
     for key, value in DEFAULT_SETTINGS.items():
         cur.execute(
             "INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)",
@@ -887,6 +906,96 @@ def list_custom_exam_prompts(user_space: str = "default", mode: str | None = Non
             "prompt": r["prompt"],
             "source_zh": r["source_zh"],
             "tip": r["tip"],
+            "is_agent": True,
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def save_custom_drill(
+    drill_id: str,
+    exam: str,
+    skill: str,
+    year_group: str,
+    badge: str,
+    title: str,
+    passage_text: str,
+    questions: list[dict[str, Any]],
+    voice: str = "en-GB-SoniaNeural",
+    source_note: str = "",
+    user_space: str = "default",
+) -> dict[str, Any]:
+    space = sanitize_space(user_space)
+    now = datetime.now().isoformat(timespec="seconds")
+    conn = get_conn()
+    conn.execute(
+        """
+        INSERT INTO exam_custom_drills
+            (id, user_space, exam, skill, year_group, badge, title, voice, source_note, passage_text, questions_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            drill_id,
+            space,
+            exam,
+            skill,
+            year_group,
+            badge,
+            title,
+            voice,
+            source_note,
+            passage_text,
+            json.dumps(questions, ensure_ascii=False),
+            now,
+        ),
+    )
+    conn.commit()
+    conn.close()
+    return {
+        "id": drill_id,
+        "exam": exam,
+        "skill": skill,
+        "year_group": year_group,
+        "badge": badge,
+        "title": title,
+        "voice": voice,
+        "source_note": source_note,
+        "passage_text": passage_text,
+        "questions": questions,
+        "is_agent": True,
+        "created_at": now,
+    }
+
+
+def list_custom_drills(
+    user_space: str = "default", exam: str = "all", skill: str = "all"
+) -> list[dict[str, Any]]:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    query = "SELECT * FROM exam_custom_drills WHERE user_space = ?"
+    params: list[Any] = [space]
+    if exam and exam != "all":
+        query += " AND exam = ?"
+        params.append(exam)
+    if skill and skill != "all":
+        query += " AND skill = ?"
+        params.append(skill)
+    query += " ORDER BY created_at DESC"
+    rows = conn.execute(query, params).fetchall()
+    conn.close()
+    return [
+        {
+            "id": r["id"],
+            "exam": r["exam"],
+            "skill": r["skill"],
+            "year_group": r["year_group"],
+            "badge": r["badge"],
+            "title": r["title"],
+            "voice": r["voice"],
+            "source_note": r["source_note"],
+            "passage_text": r["passage_text"],
+            "questions": json.loads(r["questions_json"]),
             "is_agent": True,
             "created_at": r["created_at"],
         }

@@ -52,10 +52,21 @@ const state = {
   activeRewriteTab: "ielts",
   lastGrading: null,
   examStudioOpen: false,
-  examMode: "ielts_writing",
+  examMode: "exam_drill",
   examPrompts: [],
   examActiveModelTab: "polished",
   examLastFeedback: null,
+  examChipBatch: 0,
+  drill: {
+    sets: [],
+    examFilter: "all",
+    skillFilter: "all",
+    activeId: null,
+    answers: {},
+    submitted: false,
+    showScript: false,
+    chipBatch: 0,
+  },
   speaking: {
     active: false,
     mode: "part1",
@@ -1503,10 +1514,17 @@ async function toggleExamStudio(open) {
       const res = await api("/api/exam-studio/prompts");
       state.examPrompts = res.prompts || [];
     }
+    if (!state.drill.sets.length) {
+      await loadExamDrills();
+    }
+    $$("#examModeSwitch .seg-btn").forEach((x) =>
+      x.classList.toggle("active", x.dataset.emode === state.examMode)
+    );
     syncExamSubWorkspace();
     await loadExamHistory();
     updateApiInlineHint();
   } else {
+    stopAudio();
     stopSpeakingRecording();
     clearInterval(state.speaking.prepTimerId);
   }
@@ -1520,14 +1538,272 @@ function checkCloudCampusWarning() {
   }
 }
 
+const EXAM_CHIP_POOLS = {
+  cet6_translation: [
+    "2025年12月六级翻译", "2025年6月六级翻译", "2024年12月六级翻译", "2024年6月六级翻译",
+    "2023年12月六级翻译", "2023年6月六级翻译", "2022年12月六级翻译", "2021年12月六级翻译",
+    "中国数字文博与文化遗产", "新能源汽车与绿色出行", "中国高铁与区域协同", "中医药传承与现代创新",
+  ],
+  cet6_writing: [
+    "2025年12月六级写作", "2025年6月六级写作", "2024年12月六级写作", "2024年6月六级写作",
+    "2023年12月六级写作", "2023年6月六级写作", "2022年12月六级写作", "2021年12月六级写作",
+    "AI时代大学生独立思考", "终身学习与职业转型", "团队协作与个人创新", "信息过载与深度阅读",
+  ],
+  ielts_writing: [
+    "剑桥雅思19 Test 2 Task 2", "剑桥雅思19 Test 1 Task 2", "剑桥雅思18 Test 4 Task 2", "剑桥雅思18 Test 1 Task 2",
+    "剑桥雅思17 Test 3 Task 2", "剑桥雅思16 Test 2 Task 2", "AI replacing entry-level jobs", "Urban green spaces & public health",
+    "Public funding for space exploration", "Remote work vs office culture", "University tuition & social mobility", "Digital privacy regulation",
+  ],
+};
+
+const DRILL_CHIP_POOLS = [
+  { label: "2025年12月六级听力", exam: "cet6", skill: "listening", topic: "2025年12月六级听力讲座" },
+  { label: "2024年12月六级阅读", exam: "cet6", skill: "reading", topic: "2024年12月六级仔细阅读" },
+  { label: "剑桥雅思19 Section 4", exam: "ielts", skill: "listening", topic: "剑桥雅思19 Section 4 学术听力讲座" },
+  { label: "雅思 Reading TFNG 专项", exam: "ielts", skill: "reading", topic: "剑桥雅思 Academic Reading TFNG 判断题" },
+  { label: "2025年6月六级听力", exam: "cet6", skill: "listening", topic: "2025年6月六级听力长独白" },
+  { label: "2023年12月六级阅读", exam: "cet6", skill: "reading", topic: "2023年12月六级深度阅读" },
+  { label: "雅思科技与AI阅读", exam: "ielts", skill: "reading", topic: "Artificial Intelligence Ethics IELTS Reading" },
+  { label: "雅思环境生态听力", exam: "ielts", skill: "listening", topic: "Marine Conservation IELTS Listening Section 4" },
+];
+
 function syncExamSubWorkspace() {
-  const isSpeaking = state.examMode === "ielts_speaking";
-  $("#examWritingWorkspace").classList.toggle("hidden", isSpeaking);
+  const mode = state.examMode;
+  const isDrill = mode === "exam_drill";
+  const isSpeaking = mode === "ielts_speaking";
+  $("#examDrillWorkspace").classList.toggle("hidden", !isDrill);
+  $("#examWritingWorkspace").classList.toggle("hidden", isDrill || isSpeaking);
   $("#speakingStudioPanel").classList.toggle("hidden", !isSpeaking);
-  if (isSpeaking) {
+  $("#examHistoryList").classList.toggle("hidden", isDrill);
+  if (isDrill) {
+    renderDrillQuickChips();
+    renderDrillCatalog();
+  } else if (isSpeaking) {
     updateSpeakingBrowserSupport();
   } else {
     populateExamPrompts();
+  }
+}
+
+async function loadExamDrills() {
+  try {
+    const res = await api("/api/exam-studio/drills");
+    state.drill.sets = res.drills || [];
+    if (!state.drill.activeId && state.drill.sets.length) {
+      selectDrillSet(state.drill.sets[0].id, false);
+    }
+    renderDrillCatalog();
+  } catch (err) {
+    showToast("加载刷题库失败：" + err.message);
+  }
+}
+
+function renderDrillQuickChips() {
+  const el = $("#drillAgentQuickChips");
+  if (!el) return;
+  const start = (state.drill.chipBatch * 4) % DRILL_CHIP_POOLS.length;
+  const batch = [];
+  for (let i = 0; i < 4; i++) {
+    batch.push(DRILL_CHIP_POOLS[(start + i) % DRILL_CHIP_POOLS.length]);
+  }
+  el.innerHTML = batch
+    .map(
+      (item, idx) =>
+        `<button type="button" class="quick-action-btn drill-quick-btn" data-dqidx="${idx}">✦ ${esc(item.label)}</button>`
+    )
+    .join("");
+  $$(".drill-quick-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      const item = batch[Number(b.dataset.dqidx)];
+      $("#drillAgentExam").value = item.exam;
+      $("#drillAgentSkill").value = item.skill;
+      $("#drillAgentTopicInput").value = item.topic;
+      triggerDrillAgent(b);
+    });
+  });
+}
+
+async function triggerDrillAgent(triggerBtn = null) {
+  const mainBtn = $("#drillAgentGenBtn");
+  const origMain = mainBtn.textContent;
+  mainBtn.disabled = true;
+  mainBtn.textContent = "🤖 正在生成整套听读题…";
+  if (triggerBtn && triggerBtn !== mainBtn) triggerBtn.disabled = true;
+  try {
+    const res = await api("/api/exam-studio/agent-drill", {
+      method: "POST",
+      body: JSON.stringify({
+        exam: $("#drillAgentExam").value || "cet6",
+        skill: $("#drillAgentSkill").value || "listening",
+        topic_hint: $("#drillAgentTopicInput").value.trim(),
+      }),
+    });
+    const created = res.drill;
+    state.drill.sets = [created, ...state.drill.sets];
+    state.drill.examFilter = "all";
+    state.drill.skillFilter = "all";
+    $$("#drillExamFilter .seg-btn").forEach((x) => x.classList.toggle("active", x.dataset.dexam === "all"));
+    $$("#drillSkillFilter .seg-btn").forEach((x) => x.classList.toggle("active", x.dataset.dskill === "all"));
+    $("#drillAgentTopicInput").value = "";
+    selectDrillSet(created.id, true);
+    renderDrillCatalog();
+    showToast(`🤖 已生成新套题：${created.title}`);
+  } catch (err) {
+    showToast(err.message, 5000);
+  } finally {
+    mainBtn.disabled = false;
+    mainBtn.textContent = origMain;
+    if (triggerBtn && triggerBtn !== mainBtn) triggerBtn.disabled = false;
+  }
+}
+
+function renderDrillCatalog() {
+  const el = $("#drillSetCatalog");
+  if (!el) return;
+  const list = state.drill.sets.filter((d) => {
+    const okExam = state.drill.examFilter === "all" || d.exam === state.drill.examFilter;
+    const okSkill = state.drill.skillFilter === "all" || d.skill === state.drill.skillFilter;
+    return okExam && okSkill;
+  });
+  if (!list.length) {
+    el.innerHTML = `<div class="hint-note">该筛选条件下暂无套题，点击上方「🤖 生成新套题」立刻定制一套！</div>`;
+    return;
+  }
+  el.innerHTML = list
+    .map(
+      (d) => `
+      <button type="button" class="drill-card-item ${d.id === state.drill.activeId ? "active" : ""}" data-drill-id="${esc(d.id)}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <span class="badge ${d.skill === "listening" ? "badge-accent" : "badge-warm"}">${esc(d.year_group)} · ${d.skill === "listening" ? "🎧 听力" : "📖 阅读"}</span>
+          <span class="label-muted">${(d.questions || []).length} 题</span>
+        </div>
+        <div class="drill-card-title">${esc(d.title)}</div>
+      </button>`
+    )
+    .join("");
+  $$(".drill-card-item").forEach((b) => {
+    b.addEventListener("click", () => {
+      selectDrillSet(b.dataset.drillId, true);
+      renderDrillCatalog();
+    });
+  });
+}
+
+function selectDrillSet(drillId, scrollIntoView = false) {
+  stopAudio();
+  const item = state.drill.sets.find((d) => d.id === drillId);
+  if (!item) return;
+  state.drill.activeId = item.id;
+  state.drill.answers = {};
+  state.drill.submitted = false;
+  state.drill.showScript = item.skill !== "listening";
+  renderActiveDrill();
+  if (scrollIntoView && $("#activeDrillStage")) {
+    $("#activeDrillStage").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+function renderActiveDrill() {
+  const stage = $("#activeDrillStage");
+  const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
+  if (!item) {
+    stage.classList.add("hidden");
+    return;
+  }
+  stage.classList.remove("hidden");
+  $("#drillActiveBadge").textContent = `${item.badge} · ${item.year_group}`;
+  $("#drillActiveTitle").textContent = item.title;
+  $("#drillActiveNote").textContent = item.source_note || "";
+
+  const isListening = item.skill === "listening";
+  $("#drillAudioBox").classList.toggle("hidden", !isListening);
+  $("#drillToggleScriptBtn").textContent = state.drill.showScript ? "🙈 隐藏听力原文" : "👁 查看听力原文";
+
+  const pBox = $("#drillPassageBox");
+  pBox.classList.toggle("hidden", isListening && !state.drill.showScript);
+  pBox.textContent = item.passage_text || "";
+
+  const qs = item.questions || [];
+  let correctCnt = 0;
+  if (state.drill.submitted) {
+    qs.forEach((q, qi) => {
+      if (state.drill.answers[qi] === q.answer) correctCnt += 1;
+    });
+    const pct = qs.length ? Math.round((correctCnt / qs.length) * 100) : 0;
+    $("#drillScorePill").classList.remove("hidden");
+    $("#drillScorePill").innerHTML = `<span class="band-score" style="padding:8px 16px;font-size:18px;">${correctCnt} / ${qs.length}（${pct}%）</span>`;
+  } else {
+    $("#drillScorePill").classList.add("hidden");
+  }
+
+  $("#drillQuestionsList").innerHTML = qs
+    .map((q, qi) => {
+      const picked = state.drill.answers[qi];
+      const optsHtml = (q.options || [])
+        .map((opt, oi) => {
+          let cls = "";
+          if (state.drill.submitted) {
+            if (oi === q.answer) cls = "correct";
+            else if (picked === oi && oi !== q.answer) cls = "wrong";
+          } else if (picked === oi) {
+            cls = "selected";
+          }
+          return `<button type="button" class="drill-opt-btn ${cls}" data-qi="${qi}" data-oi="${oi}">${esc(opt)}</button>`;
+        })
+        .join("");
+      const expHtml = state.drill.submitted
+        ? `<div class="drill-explain-box"><strong>${picked === q.answer ? "✓ 回答正确" : "✗ 正确答案：" + esc((q.options || [])[q.answer] || "")}</strong><br/>${esc(q.explanation || "")}</div>`
+        : "";
+      return `
+        <div class="drill-q-card">
+          <div class="drill-q-stem">${esc(q.q)}</div>
+          <div class="drill-opt-stack">${optsHtml}</div>
+          ${expHtml}
+        </div>`;
+    })
+    .join("");
+
+  $$(".drill-opt-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (state.drill.submitted) return;
+      state.drill.answers[Number(btn.dataset.qi)] = Number(btn.dataset.oi);
+      renderActiveDrill();
+    });
+  });
+}
+
+async function triggerExamAgentPrompt(forcedTopic = null, triggerBtn = null) {
+  const btn = $("#examAgentGenBtn");
+  const topic = forcedTopic !== null ? forcedTopic : $("#examAgentTopicInput").value.trim();
+  if (forcedTopic !== null) {
+    $("#examAgentTopicInput").value = forcedTopic;
+  }
+  btn.disabled = true;
+  btn.textContent = "🤖 智能体正在出新题…";
+  if (triggerBtn && triggerBtn !== btn) triggerBtn.disabled = true;
+  try {
+    const res = await api("/api/exam-studio/agent-prompt", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: state.examMode,
+        topic_hint: topic,
+        length_style: $("#examAgentLengthSelect").value || "standard",
+      }),
+    });
+    const created = res.prompt;
+    state.examPrompts = [created, ...state.examPrompts];
+    $("#examAgentTopicInput").value = "";
+    populateExamPrompts(created.id);
+    $("#examAnswerInput").value = "";
+    $("#examWordCounter").textContent = "0 词";
+    $("#examGradingResult").classList.add("hidden");
+    showToast(`🤖 已生成新题：${created.title}`);
+  } catch (err) {
+    showToast(err.message, 5000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🤖 智能体寻题";
+    if (triggerBtn && triggerBtn !== btn) triggerBtn.disabled = false;
   }
 }
 
@@ -1546,7 +1822,7 @@ function updateSpeakingBrowserSupport() {
 
 function populateExamPrompts(selectId = null) {
   const mode = state.examMode;
-  if (mode === "ielts_speaking") return;
+  if (mode === "ielts_speaking" || mode === "exam_drill") return;
   const list = state.examPrompts.filter((p) => p.mode === mode);
   const sel = $("#examPromptSelect");
   sel.innerHTML =
@@ -1557,8 +1833,6 @@ function populateExamPrompts(selectId = null) {
   }
 
   const lenSel = $("#examAgentLengthSelect");
-  const chipsEl = $("#examAgentQuickChips");
-  let quickList = [];
   if (mode === "cet6_translation") {
     $("#examPromptInputLabel").textContent = "六级翻译中文原文（可直接修改、粘贴真题，或点上方智能体指定年份寻真题）";
     $("#examAnswerLabel").textContent = "你的英文译文";
@@ -1566,12 +1840,10 @@ function populateExamPrompts(selectId = null) {
       <option value="standard">标准真题 (~180字)</option>
       <option value="extended">加长强化 (~240字)</option>
     `;
-    quickList = ["2025年12月六级翻译", "2024年12月六级翻译", "2024年6月六级翻译", "中国数字文博与文化遗产"];
   } else if (mode === "cet6_writing") {
     $("#examPromptInputLabel").textContent = "六级写作题目（可直接修改、粘贴真题，或点上方智能体指定年份寻真题）";
     $("#examAnswerLabel").textContent = "你的六级英文作文（建议 150+ 词）";
     lenSel.innerHTML = `<option value="standard">标准六级 (150+词)</option>`;
-    quickList = ["2025年12月六级写作", "2024年12月六级写作", "2024年6月六级写作", "AI时代大学生独立思考"];
   } else {
     $("#examPromptInputLabel").textContent = "雅思写作题目（Task 1 / Task 2，支持指定剑桥真题或任意话题）";
     $("#examAnswerLabel").textContent = "你的雅思英文作文（Task 2 建议 250+ 词，也可先交单段精批）";
@@ -1579,19 +1851,31 @@ function populateExamPrompts(selectId = null) {
       <option value="standard">IELTS Task 2 议论文</option>
       <option value="task1">IELTS Task 1 图表描述</option>
     `;
-    quickList = ["剑桥雅思19 Test 2 Task 2", "剑桥雅思18 Test 1 Task 2", "AI replacing entry-level jobs", "Urban green spaces"];
   }
-  if (chipsEl) {
-    chipsEl.innerHTML = quickList
-      .map((q) => `<button type="button" class="chip exam-quick-chip" data-q="${esc(q)}">${esc(q)}</button>`)
-      .join("");
-    $$(".exam-quick-chip").forEach((c) => {
-      c.addEventListener("click", () => {
-        $("#examAgentTopicInput").value = c.dataset.q;
-      });
-    });
-  }
+  renderExamQuickChips();
   applySelectedExamPrompt();
+}
+
+function renderExamQuickChips() {
+  const chipsEl = $("#examAgentQuickChips");
+  if (!chipsEl) return;
+  const pool = EXAM_CHIP_POOLS[state.examMode] || EXAM_CHIP_POOLS.ielts_writing;
+  const start = (state.examChipBatch * 4) % pool.length;
+  const batch = [];
+  for (let i = 0; i < 4; i++) {
+    batch.push(pool[(start + i) % pool.length]);
+  }
+  chipsEl.innerHTML = batch
+    .map(
+      (q) =>
+        `<button type="button" class="quick-action-btn exam-quick-chip" data-q="${esc(q)}">✦ ${esc(q)}</button>`
+    )
+    .join("");
+  $$(".exam-quick-chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      triggerExamAgentPrompt(c.dataset.q, c);
+    });
+  });
 }
 
 function applySelectedExamPrompt() {
@@ -1708,6 +1992,10 @@ function renderExamGradingResult(feedback) {
 }
 
 async function loadExamHistory() {
+  if (state.examMode === "exam_drill") {
+    $("#examHistoryList").innerHTML = "";
+    return;
+  }
   const res = await api(`/api/exam-studio/history?mode=${state.examMode}`);
   const recs = res.records || [];
   const el = $("#examHistoryList");
@@ -2193,12 +2481,12 @@ function bindEvents() {
         switchStep("listen");
         showToast("🎧 已收起边栏进入专注精听模式！点「▶ 朗读全文」开始，换文章点左上角 ◧", 4200);
       } else if (goal === "exam_writing") {
-        state.examMode = "cet6_translation";
+        state.examMode = "exam_drill";
         $$("#examModeSwitch .seg-btn").forEach((x) =>
           x.classList.toggle("active", x.dataset.emode === state.examMode)
         );
         await toggleExamStudio(true);
-        showToast("✍️ 已直达写译精批台，上方可按年份智能寻真题或切换雅思/六级写作！");
+        showToast("📝 已进入真题刷题考场！可按年份刷六级/雅思听读选择题，或切换写译精批！");
       } else if (goal === "speaking") {
         state.examMode = "ielts_speaking";
         $$("#examModeSwitch .seg-btn").forEach((x) =>
@@ -2724,34 +3012,68 @@ function bindEvents() {
   });
 
   $("#examPromptSelect").addEventListener("change", applySelectedExamPrompt);
+  $("#refreshExamChipsBtn").addEventListener("click", () => {
+    state.examChipBatch += 1;
+    renderExamQuickChips();
+  });
+  $("#examAgentGenBtn").addEventListener("click", () => triggerExamAgentPrompt(null, $("#examAgentGenBtn")));
 
-  $("#examAgentGenBtn").addEventListener("click", async () => {
-    const btn = $("#examAgentGenBtn");
-    btn.disabled = true;
-    btn.textContent = "🤖 智能体正在出新题…";
-    try {
-      const res = await api("/api/exam-studio/agent-prompt", {
-        method: "POST",
-        body: JSON.stringify({
-          mode: state.examMode,
-          topic_hint: $("#examAgentTopicInput").value.trim(),
-          length_style: $("#examAgentLengthSelect").value || "standard",
-        }),
-      });
-      const created = res.prompt;
-      state.examPrompts = [created, ...state.examPrompts];
-      $("#examAgentTopicInput").value = "";
-      populateExamPrompts(created.id);
-      $("#examAnswerInput").value = "";
-      $("#examWordCounter").textContent = "0 词";
-      $("#examGradingResult").classList.add("hidden");
-      showToast(`🤖 已生成新题：${created.title}`);
-    } catch (err) {
-      showToast(err.message, 5000);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "🤖 智能体出新题";
+  // Dedicated Listening & Reading Drill Bank bindings
+  $("#refreshDrillChipsBtn").addEventListener("click", () => {
+    state.drill.chipBatch += 1;
+    renderDrillQuickChips();
+  });
+  $("#drillAgentGenBtn").addEventListener("click", () => triggerDrillAgent($("#drillAgentGenBtn")));
+  $$("#drillExamFilter .seg-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      $$("#drillExamFilter .seg-btn").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      state.drill.examFilter = b.dataset.dexam;
+      renderDrillCatalog();
+    })
+  );
+  $$("#drillSkillFilter .seg-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      $$("#drillSkillFilter .seg-btn").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      state.drill.skillFilter = b.dataset.dskill;
+      renderDrillCatalog();
+    })
+  );
+  $("#drillPlayAudioBtn").addEventListener("click", () => {
+    const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
+    if (!item || !item.passage_text) return;
+    const prevVoice = state.voice;
+    if (item.voice) state.voice = item.voice;
+    speakText(item.passage_text);
+    state.voice = prevVoice;
+  });
+  $("#drillStopAudioBtn").addEventListener("click", stopAudio);
+  $("#drillToggleScriptBtn").addEventListener("click", () => {
+    state.drill.showScript = !state.drill.showScript;
+    renderActiveDrill();
+  });
+  $("#drillResetBtn").addEventListener("click", () => {
+    state.drill.answers = {};
+    state.drill.submitted = false;
+    const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
+    state.drill.showScript = item ? item.skill !== "listening" : true;
+    renderActiveDrill();
+    showToast("已清空作答，可重新刷本套题");
+  });
+  $("#drillSubmitBtn").addEventListener("click", () => {
+    const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
+    if (!item) return;
+    const total = (item.questions || []).length;
+    const answered = Object.keys(state.drill.answers).length;
+    if (answered < total) {
+      showToast(`还有 ${total - answered} 题未选择，请全部作答后再交卷！`);
+      return;
     }
+    state.drill.submitted = true;
+    state.drill.showScript = true;
+    renderActiveDrill();
+    showToast("✅ 已完成自动判分，下方已展开逐题原文解析！");
   });
   $("#examAnswerInput").addEventListener("input", (e) => {
     const words = e.target.value.trim() ? e.target.value.trim().split(/\s+/).length : 0;

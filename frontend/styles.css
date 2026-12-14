@@ -1691,6 +1691,192 @@ html, body {
   background: var(--accent);
 }
 
+/* ==================== Dedicated Exam Drill Bank (Listening & Reading MCQ) ==================== */
+.agent-bar-head-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.quick-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.quick-action-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.quick-action-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.drill-filter-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.drill-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.drill-card-item {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+  transition: all 0.16s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.drill-card-item:hover {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.drill-card-item.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.drill-card-title {
+  font-family: var(--serif);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.drill-stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.drill-audio-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+
+.drill-passage-box {
+  padding: 16px 18px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-family: var(--serif);
+  font-size: 15.5px;
+  line-height: 1.82;
+  color: var(--ink);
+  margin-bottom: 16px;
+  white-space: pre-line;
+}
+
+.drill-questions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.drill-q-card {
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+
+.drill-q-stem {
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 10px;
+}
+
+.drill-opt-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.drill-opt-btn {
+  text-align: left;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13.8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.drill-opt-btn:hover {
+  border-color: var(--accent);
+}
+
+.drill-opt-btn.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.drill-opt-btn.correct {
+  border-color: #2e7d57;
+  background: rgba(46, 125, 87, 0.14);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.drill-opt-btn.wrong {
+  border-color: var(--danger);
+  background: rgba(166, 59, 76, 0.14);
+  color: var(--danger);
+}
+
+.drill-explain-box {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  border-left: 3px solid var(--accent);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+
 /* Toast */
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 18px; border-radius: 999px; font-size: 13.5px; z-index: 95; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); max-width: 90vw; text-align: center; }
 
@@ -1763,7 +1949,9 @@ html, body {
   .subscore-grid { grid-template-columns: 1fr; }
   .speaking-config-grid { grid-template-columns: 1fr; }
   .exam-mode-bar { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
-  .exam-mode-bar .seg-btn { font-size: 12.5px; padding: 7px 4px; text-align: center; }
+  .exam-mode-bar.exam-mode-5 { grid-template-columns: repeat(3, 1fr); }
+  .exam-mode-bar .seg-btn { font-size: 12px; padding: 7px 3px; text-align: center; }
+  .drill-catalog-grid { grid-template-columns: 1fr; }
   .sp-bubble { max-width: 100%; }
   .audio-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .audio-row #voiceSelect { grid-column: 1 / -1; width: 100%; }
