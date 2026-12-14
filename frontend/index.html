@@ -65,14 +65,18 @@
               <span>🗺 能力提升地图</span>
               <span class="um-meta">说明 →</span>
             </button>
-            <button type="button" class="um-row" id="reopenWelcomeBtn">
-              <span>✨ 新手 3 秒导览</span>
-              <span class="um-meta">打开 →</span>
-            </button>
             <button type="button" class="um-row" id="reopenTourBtn">
-              <span>🖼 精听精读图文教程</span>
-              <span class="um-meta">3 张图 →</span>
+              <span>🖼 4 图功能全景导览</span>
+              <span class="um-meta">4 张图 →</span>
             </button>
+            <button type="button" class="um-row" id="reopenWelcomeBtn">
+              <span>🎯 快捷选择今日目标</span>
+              <span class="um-meta">3 选 1 →</span>
+            </button>
+            <a class="um-row" href="https://github.com/080514-Ning/NH-English/archive/refs/heads/main.zip" target="_blank" rel="noopener" style="text-decoration:none;">
+              <span>💻 下载本地部署整合包</span>
+              <span class="um-meta">高校免费直连 ↓</span>
+            </a>
           </div>
           <div class="um-section um-foot-stats">
             <span id="umStatsSummary">已闭环 0 篇 · 待复习 0 卡</span>
@@ -785,30 +789,31 @@
     </div>
   </div>
 
-  <!-- MODAL 7: 3-Slide Visual Beginner Tour (Auto-opens after picking 15-min Reading) -->
+  <!-- MODAL 7: 4-Slide Full Feature Visual Overview (Shown FIRST to new users, then transitions to 3-Goal Picker) -->
   <div class="modal-backdrop hidden" id="tourModal">
     <div class="tour-card">
       <div class="tour-head">
         <div>
-          <span class="badge badge-accent" id="tourStepBadge">新手教程 · 第 1 / 3 步</span>
-          <h3 class="tour-title" id="tourTitle">🎧 先盲听再跟读，AI 秒出逐词发音热力图</h3>
+          <span class="badge badge-accent" id="tourStepBadge">功能导览 · 1 / 4</span>
+          <h3 class="tour-title" id="tourTitle">📚 43 篇精选书架 + AI 学术文献寻源</h3>
         </div>
-        <button class="icon-btn" id="closeTourBtn" title="跳过教程">✕</button>
+        <button class="icon-btn" id="closeTourBtn" title="跳过导览">✕</button>
       </div>
       <div class="tour-visual-wrap">
-        <img id="tourImg" src="/static/tour_step1.svg" alt="新手教程示意图" />
+        <img id="tourImg" src="/static/tour_p1_library.svg" alt="NH English 功能导览示意图" />
       </div>
       <p class="tour-desc" id="tourDesc"></p>
       <div class="tour-foot">
-        <button type="button" class="btn btn-xs btn-subtle" id="skipTourBtn">跳过教程直接开始</button>
+        <button type="button" class="btn btn-xs btn-subtle" id="skipTourBtn">跳过导览，去选目标</button>
         <div class="tour-dots" id="tourDots">
           <span class="tour-dot active" data-tidx="0"></span>
           <span class="tour-dot" data-tidx="1"></span>
           <span class="tour-dot" data-tidx="2"></span>
+          <span class="tour-dot" data-tidx="3"></span>
         </div>
         <div style="display:flex;gap:8px;">
-          <button type="button" class="btn btn-subtle hidden" id="tourPrevBtn">上一步</button>
-          <button type="button" class="btn btn-primary" id="tourNextBtn">下一步 →</button>
+          <button type="button" class="btn btn-subtle hidden" id="tourPrevBtn">上一张</button>
+          <button type="button" class="btn btn-primary" id="tourNextBtn">下一张 →</button>
         </div>
       </div>
     </div>

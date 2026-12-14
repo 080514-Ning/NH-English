@@ -245,11 +245,16 @@ function maybeShowWelcomeGuide(force = false) {
   if (tag) {
     tag.textContent =
       pf && pf.enabled
-        ? `🆓 已开启免费开源 AI（每日 ${pf.daily_limit} 次）· 无需填写任何密钥`
+        ? `🆓 已开启免费 AI（每日 ${pf.daily_limit} 次）· 免填任何密钥`
         : "NH English · 六级 / 雅思 / 学术英语工作台";
   }
-  if (force || !localStorage.getItem("nh_welcome_seen")) {
+  if (force) {
     modal.classList.remove("hidden");
+    return;
+  }
+  // New visitors see the crisp 4-slide feature overview FIRST, then choose their 1-of-3 goal
+  if (!localStorage.getItem("nh_welcome_seen")) {
+    openVisualTour(0, true);
   }
 }
 
@@ -262,26 +267,33 @@ function dismissWelcomeGuide() {
 
 const TOUR_SLIDES = [
   {
-    badge: "新手图文教程 · 第 1 / 3 步（已为你收起左侧书架）",
-    title: "🎧 第 1 步：先盲听跟读，AI 秒出逐词发音热力图",
-    img: "/static/tour_step1.svg",
-    desc: "点击「▶ 朗读全文」先闭眼盲听一遍（单击盲听条显原文，再点即恢复盲听）。接着挑 1~2 句点「🎙 跟读录音」，录完自动标出绿/橙/红逐词热力图并给出音标与连读纠偏。",
+    badge: "功能全景 · 1 / 4",
+    title: "📚 43 篇分级书架 + AI 学术文献寻源",
+    img: "/static/tour_p1_library.svg",
+    desc: "左上角 ◧ 内置 16 篇雅思 + 24 篇近十年六级 + 3 篇学术示例（均标 Lv.1~4 难度）；顶部「✦ AI 寻源」可输入任意专业话题，自动检索真实论文并生成专属精读。",
   },
   {
-    badge: "新手图文教程 · 第 2 / 3 步",
-    title: "🔍 第 2 步：切到精读拆句，鼠标一划即译并存入记忆卡",
-    img: "/static/tour_step2.svg",
-    desc: "点顶部「02 精读拆句」即可查看每句的主干与长难句剖析。看到任何高级词汇或地道短语，直接用鼠标拖选，立刻弹出结合本句语境的中文释义卡，一键存入个人复习库。",
+    badge: "功能全景 · 2 / 4",
+    title: "🎧 盲听跟读 AI 评分 + 自由划词入卡",
+    img: "/static/tour_p2_input.svg",
+    desc: "免费英美真人发音、单击可逆盲听，跟读即出绿/橙/红逐词发音热力图；精读区拖选任意好词秒译入卡，按 SM-2 遗忘曲线自动提醒复习。",
   },
   {
-    badge: "新手图文教程 · 第 3 / 3 步（完成后随时点左上角 ◧ 换文章）",
-    title: "✍️ 第 3 步：写 2~3 句精炼输出 + 遗忘曲线刷卡闭环",
-    img: "/static/tour_step3.svg",
-    desc: "在「03 精炼输出」用自己的话写 2~3 句复述，让 AI 揪出中式表达并给出自然 / 雅思 7.5+ / 学术三档改写；最后在「04 卡片复习」花 2 分钟刷掉到期卡片即完成今日闭环！想换内置 43 篇文章时，点左上角 ◧ 随时展开书架。",
+    badge: "功能全景 · 3 / 4",
+    title: "✍️ 六级 / 雅思写译精批 + 指定年份寻真题",
+    img: "/static/tour_p3_exam.svg",
+    desc: "切入顶部「✎ 应试考场」：可直接让智能体按年份找真题（如 25 年 12 月六级翻译），提交后按官方四维或 15 分制逐句纠偏并给双档范文。",
+  },
+  {
+    badge: "功能全景 · 4 / 4",
+    title: "🎙 雅思全真口语模拟考官",
+    img: "/static/tour_p4_speaking.svg",
+    desc: "支持 Part 1 / Part 2（含 1 分钟准备卡）/ Part 3 与三段全真联考：谷歌语音实时开口对话、英音考官动态追问，结束后生成四维成绩单与 7.5+ 自然口语示范。",
   },
 ];
 
 let tourIndex = 0;
+let tourProceedToGoalPicker = false;
 
 function renderTourSlide() {
   const slide = TOUR_SLIDES[tourIndex] || TOUR_SLIDES[0];
@@ -291,18 +303,29 @@ function renderTourSlide() {
   $("#tourDesc").textContent = slide.desc;
   $$("#tourDots .tour-dot").forEach((d, i) => d.classList.toggle("active", i === tourIndex));
   $("#tourPrevBtn").classList.toggle("hidden", tourIndex === 0);
-  $("#tourNextBtn").textContent = tourIndex === TOUR_SLIDES.length - 1 ? "开始今天第一篇 →" : "下一步 →";
+  const isLast = tourIndex === TOUR_SLIDES.length - 1;
+  $("#tourNextBtn").textContent = isLast
+    ? tourProceedToGoalPicker
+      ? "看懂了，去选今天的目标 →"
+      : "完成导览 ✓"
+    : "下一张 →";
 }
 
-function openVisualTour(startIdx = 0) {
+function openVisualTour(startIdx = 0, proceedToPicker = false) {
   tourIndex = startIdx;
+  tourProceedToGoalPicker = proceedToPicker;
+  $("#skipTourBtn").textContent = proceedToPicker ? "跳过导览，去选目标" : "关闭导览";
   renderTourSlide();
   $("#tourModal").classList.remove("hidden");
 }
 
-function closeVisualTour() {
+function closeVisualTour(goToPicker = false) {
   localStorage.setItem("nh_tour_seen", "1");
   $("#tourModal").classList.add("hidden");
+  if (goToPicker || tourProceedToGoalPicker) {
+    tourProceedToGoalPicker = false;
+    maybeShowWelcomeGuide(true);
+  }
 }
 
 function populateDropdowns() {
@@ -2122,10 +2145,10 @@ function bindEvents() {
   });
   $("#reopenTourBtn").addEventListener("click", () => {
     closeUnifiedMenu();
-    openVisualTour(0);
+    openVisualTour(0, false);
   });
-  $("#closeTourBtn").addEventListener("click", closeVisualTour);
-  $("#skipTourBtn").addEventListener("click", closeVisualTour);
+  $("#closeTourBtn").addEventListener("click", () => closeVisualTour(false));
+  $("#skipTourBtn").addEventListener("click", () => closeVisualTour(tourProceedToGoalPicker));
   $("#tourPrevBtn").addEventListener("click", () => {
     if (tourIndex > 0) {
       tourIndex -= 1;
@@ -2137,8 +2160,7 @@ function bindEvents() {
       tourIndex += 1;
       renderTourSlide();
     } else {
-      closeVisualTour();
-      showToast("🎧 左侧书架已收起进入专注模式，点击「▶ 朗读全文」开始吧！（换文章点左上角 ◧）", 4000);
+      closeVisualTour(tourProceedToGoalPicker);
     }
   });
   $$("#tourDots .tour-dot").forEach((d) =>
@@ -2152,20 +2174,17 @@ function bindEvents() {
     btn.addEventListener("click", async () => {
       const goal = btn.dataset.welcomeGoal;
       dismissWelcomeGuide();
+      // Auto-collapse left bookshelf sidebar for distraction-free focus
+      state.sidebarCollapsed = true;
+      localStorage.setItem("nh_sidebar_collapsed", "1");
+      applySidebarState();
+      setMobileDrawer(false);
+
       if (goal === "reading") {
-        // Collapse left bookshelf sidebar automatically for calm distraction-free focus
-        state.sidebarCollapsed = true;
-        localStorage.setItem("nh_sidebar_collapsed", "1");
-        applySidebarState();
-        setMobileDrawer(false);
         if (state.examStudioOpen) await toggleExamStudio(false);
         switchStep("listen");
-        openVisualTour(0);
+        showToast("🎧 已收起边栏进入专注精听模式！点「▶ 朗读全文」开始，换文章点左上角 ◧", 4200);
       } else if (goal === "exam_writing") {
-        state.sidebarCollapsed = true;
-        localStorage.setItem("nh_sidebar_collapsed", "1");
-        applySidebarState();
-        setMobileDrawer(false);
         state.examMode = "cet6_translation";
         $$("#examModeSwitch .seg-btn").forEach((x) =>
           x.classList.toggle("active", x.dataset.emode === state.examMode)
@@ -2173,10 +2192,6 @@ function bindEvents() {
         await toggleExamStudio(true);
         showToast("✍️ 已直达写译精批台，上方可按年份智能寻真题或切换雅思/六级写作！");
       } else if (goal === "speaking") {
-        state.sidebarCollapsed = true;
-        localStorage.setItem("nh_sidebar_collapsed", "1");
-        applySidebarState();
-        setMobileDrawer(false);
         state.examMode = "ielts_speaking";
         $$("#examModeSwitch .seg-btn").forEach((x) =>
           x.classList.toggle("active", x.dataset.emode === "ielts_speaking")

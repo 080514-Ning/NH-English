@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" width="800" height="400">
+  <defs>
+    <filter id="s3" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#24211c" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+  <rect width="800" height="400" rx="16" fill="#f5f1e8"/>
+
+  <!-- Top mode strip -->
+  <rect x="26" y="24" width="748" height="46" rx="12" fill="#fcfaf4" stroke="#e3dac8"/>
+  <rect x="38" y="31" width="144" height="32" rx="8" fill="#b46238"/>
+  <text x="110" y="52" text-anchor="middle" font-size="13" font-weight="700" fill="#fff" font-family="sans-serif">✎ 应试考场 · 写译</text>
+  <text x="266" y="52" text-anchor="middle" font-size="13" fill="#5f584d" font-family="sans-serif">雅思写作 (Task 1/2)</text>
+  <text x="454" y="52" text-anchor="middle" font-size="13" fill="#5f584d" font-family="sans-serif">六级写作 (15分制)</text>
+  <rect x="560" y="31" width="202" height="32" rx="8" fill="#2c5b4f" fill-opacity="0.14"/>
+  <text x="661" y="52" text-anchor="middle" font-size="13" font-weight="700" fill="#2c5b4f" font-family="sans-serif">六级段落翻译 (15分制)</text>
+
+  <!-- Agent bar -->
+  <rect x="26" y="84" width="748" height="84" rx="12" fill="#fcfaf4" stroke="#2c5b4f" stroke-width="1.4" filter="url(#s3)"/>
+  <text x="44" y="109" font-size="13" font-weight="700" fill="#2c5b4f" font-family="sans-serif">🤖 智能体无限寻题（支持指定年份真题，自动避开已做题目）</text>
+  <rect x="44" y="120" width="540" height="34" rx="8" fill="#f5f1e8" stroke="#cfc3ab"/>
+  <text x="58" y="142" font-size="13" fill="#24211c" font-family="sans-serif">2025年12月六级翻译  /  2024年6月六级写作  /  剑桥雅思19 Test 2</text>
+  <rect x="598" y="120" width="156" height="34" rx="8" fill="#2c5b4f"/>
+  <text x="676" y="142" text-anchor="middle" font-size="13" font-weight="600" fill="#fff" font-family="sans-serif">🤖 智能体寻题</text>
+
+  <!-- Grading result card -->
+  <rect x="26" y="184" width="748" height="190" rx="14" fill="#fcfaf4" stroke="#e3dac8" filter="url(#s3)"/>
+  <!-- Left score badge -->
+  <rect x="46" y="204" width="146" height="86" rx="12" fill="#2c5b4f"/>
+  <text x="119" y="242" text-anchor="middle" font-size="22" font-weight="700" fill="#fff" font-family="Georgia,serif">12 / 15 分</text>
+  <text x="119" y="268" text-anchor="middle" font-size="11.5" fill="#d9e7e2" font-family="sans-serif">雅思同步支持 Band 四维</text>
+
+  <!-- Right fixes -->
+  <text x="214" y="222" font-size="14" font-weight="700" fill="#24211c" font-family="sans-serif">考官级逐句纠偏 + 双档高分范文 / 精译</text>
+  <rect x="214" y="236" width="538" height="54" rx="9" fill="#f5f1e8" stroke="#e3dac8"/>
+  <text x="228" y="257" font-size="12.5" fill="#9f3c33" text-decoration="line-through" font-family="Georgia,serif">China has many museums become very hot recently</text>
+  <text x="228" y="278" font-size="13" font-weight="700" fill="#2c5b4f" font-family="Georgia,serif">→ China has witnessed a nationwide museum boom in recent years</text>
+
+  <!-- 3 subscores -->
+  <rect x="46" y="306" width="224" height="50" rx="9" fill="#f5f1e8"/>
+  <text x="60" y="328" font-size="12" font-weight="700" fill="#24211c" font-family="sans-serif">① 忠实完整 / 任务回应</text>
+  <text x="60" y="346" font-size="11.5" fill="#5f584d" font-family="sans-serif">揪出漏译、误译与跑题硬伤</text>
+
+  <rect x="286" y="306" width="224" height="50" rx="9" fill="#f5f1e8"/>
+  <text x="300" y="328" font-size="12" font-weight="700" fill="#24211c" font-family="sans-serif">② 去中式语序与地道搭配</text>
+  <text x="300" y="346" font-size="11.5" fill="#5f584d" font-family="sans-serif">高分表达支持一键「＋ 入卡」</text>
+
+  <rect x="526" y="306" width="226" height="50" rx="9" fill="#2c5b4f" fill-opacity="0.1"/>
+  <text x="540" y="328" font-size="12" font-weight="700" fill="#2c5b4f" font-family="sans-serif">③ 考场稳健版 + 母语精译版</text>
+  <text x="540" y="346" font-size="11.5" fill="#5f584d" font-family="sans-serif">双档对照并配真人朗读跟背</text>
+</svg>

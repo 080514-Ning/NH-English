@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" width="800" height="400">
+  <defs>
+    <filter id="s2" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#24211c" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+  <rect width="800" height="400" rx="16" fill="#f5f1e8"/>
+
+  <!-- Left: Listen & Shadow AI Pronunciation -->
+  <rect x="26" y="26" width="364" height="348" rx="14" fill="#fcfaf4" stroke="#2c5b4f" stroke-width="1.4" filter="url(#s2)"/>
+  <rect x="44" y="44" width="118" height="26" rx="13" fill="#2c5b4f"/>
+  <text x="103" y="61" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="sans-serif">01 精听与跟读</text>
+  <text x="44" y="96" font-size="15" font-weight="700" fill="#24211c" font-family="sans-serif">可逆盲听 + AI 逐词发音评分</text>
+
+  <rect x="44" y="112" width="104" height="32" rx="8" fill="#2c5b4f"/>
+  <text x="96" y="132" text-anchor="middle" font-size="12.5" font-weight="600" fill="#fff" font-family="sans-serif">▶ 朗读全文</text>
+  <rect x="156" y="112" width="106" height="32" rx="8" fill="#b46238"/>
+  <text x="209" y="132" text-anchor="middle" font-size="12.5" font-weight="600" fill="#fff" font-family="sans-serif">🎙 跟读录音</text>
+  <rect x="270" y="112" width="100" height="32" rx="8" fill="#efe9dc"/>
+  <text x="320" y="132" text-anchor="middle" font-size="12" fill="#5f584d" font-family="sans-serif">0.9x 英/美音</text>
+
+  <rect x="44" y="158" width="326" height="46" rx="9" fill="#efe9dc" stroke="#d5c8b0" stroke-dasharray="5 4"/>
+  <text x="207" y="185" text-anchor="middle" font-size="12.5" fill="#5f584d" font-family="sans-serif">🎧 盲听（单击显原文，再点恢复盲听）</text>
+
+  <!-- Heatmap card -->
+  <rect x="44" y="218" width="326" height="134" rx="10" fill="#f5f1e8" stroke="#e3dac8"/>
+  <rect x="44" y="218" width="4" height="134" rx="2" fill="#2c5b4f"/>
+  <text x="60" y="242" font-size="12" font-weight="700" fill="#2c5b4f" font-family="sans-serif">跟读评分 86/100 · 138 WPM</text>
+  <rect x="60" y="254" width="66" height="24" rx="5" fill="#2c5b4f" fill-opacity="0.15"/>
+  <text x="93" y="270" text-anchor="middle" font-size="13" fill="#2c5b4f" font-family="Georgia,serif">Readers</text>
+  <rect x="132" y="254" width="54" height="24" rx="5" fill="#2c5b4f" fill-opacity="0.15"/>
+  <text x="159" y="270" text-anchor="middle" font-size="13" fill="#2c5b4f" font-family="Georgia,serif">enjoy</text>
+  <rect x="192" y="254" width="76" height="24" rx="5" fill="#b46238" fill-opacity="0.18"/>
+  <text x="230" y="270" text-anchor="middle" font-size="13" fill="#b46238" font-family="Georgia,serif">effortless</text>
+  <rect x="274" y="254" width="60" height="24" rx="5" fill="#9f3c33" fill-opacity="0.14"/>
+  <text x="304" y="270" text-anchor="middle" font-size="13" fill="#9f3c33" text-decoration="line-through" font-family="Georgia,serif">access</text>
+  <text x="60" y="302" font-size="11.5" fill="#5f584d" font-family="sans-serif">绿=读准 · 橙=重音纠偏 · 红=漏读吞音</text>
+  <text x="60" y="324" font-size="11.5" fill="#8a8173" font-family="sans-serif">附国际音标纠偏 + 本人原声对比回放</text>
+
+  <!-- Right: Highlight-to-Card & SM-2 -->
+  <rect x="410" y="26" width="364" height="348" rx="14" fill="#fcfaf4" stroke="#e3dac8" filter="url(#s2)"/>
+  <rect x="428" y="44" width="136" height="26" rx="13" fill="#b46238"/>
+  <text x="496" y="61" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="sans-serif">02~04 划词与刷卡</text>
+  <text x="428" y="96" font-size="15" font-weight="700" fill="#24211c" font-family="sans-serif">正文一划即译 → 存入遗忘曲线卡</text>
+
+  <!-- Highlighted line -->
+  <rect x="428" y="114" width="328" height="44" rx="8" fill="#f5f1e8"/>
+  <text x="440" y="141" font-size="14" fill="#24211c" font-family="Georgia,serif">...enjoyed</text>
+  <rect x="512" y="123" width="160" height="25" rx="4" fill="#2c5b4f" fill-opacity="0.22"/>
+  <text x="518" y="141" font-size="14" font-weight="700" fill="#21463d" font-family="Georgia,serif">effortless access to</text>
+  <text x="676" y="141" font-size="14" fill="#24211c" font-family="Georgia,serif">books.</text>
+
+  <!-- Popover -->
+  <rect x="444" y="170" width="296" height="106" rx="11" fill="#fcfaf4" stroke="#2c5b4f" stroke-width="1.4"/>
+  <text x="460" y="194" font-size="14" font-weight="700" fill="#2c5b4f" font-family="Georgia,serif">effortless access to</text>
+  <text x="460" y="216" font-size="12.5" fill="#24211c" font-family="sans-serif">毫不费力地获取｜雅思高频地道搭配</text>
+  <rect x="590" y="232" width="134" height="30" rx="8" fill="#2c5b4f"/>
+  <text x="657" y="252" text-anchor="middle" font-size="12" font-weight="600" fill="#fff" font-family="sans-serif">＋ 确认存入复习卡</text>
+
+  <!-- Bottom summary -->
+  <rect x="428" y="294" width="328" height="58" rx="10" fill="#2c5b4f" fill-opacity="0.08"/>
+  <text x="442" y="317" font-size="12.5" font-weight="700" fill="#2c5b4f" font-family="sans-serif">03 微写作三档改写 + 04 SM-2 记忆曲线</text>
+  <text x="442" y="338" font-size="11.5" fill="#5f584d" font-family="sans-serif">每天 2~3 句复述纠偏 Chinglish，卡片自动安排复习</text>
+</svg>

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" width="800" height="400">
+  <defs>
+    <filter id="s4" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#24211c" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+  <rect width="800" height="400" rx="16" fill="#f5f1e8"/>
+
+  <!-- Header pills -->
+  <rect x="26" y="24" width="748" height="48" rx="12" fill="#fcfaf4" stroke="#e3dac8"/>
+  <rect x="38" y="32" width="166" height="32" rx="8" fill="#4c2e6f"/>
+  <text x="121" y="53" text-anchor="middle" font-size="13" font-weight="700" fill="#fff" font-family="sans-serif">🎙 雅思全真口语模拟</text>
+  <text x="278" y="53" text-anchor="middle" font-size="12.5" fill="#5f584d" font-family="sans-serif">Part 1 快问快答</text>
+  <text x="424" y="53" text-anchor="middle" font-size="12.5" font-weight="700" fill="#4c2e6f" font-family="sans-serif">Part 2 话题卡 + 1分计时</text>
+  <text x="576" y="53" text-anchor="middle" font-size="12.5" fill="#5f584d" font-family="sans-serif">Part 3 深度追问</text>
+  <text x="706" y="53" text-anchor="middle" font-size="12.5" fill="#2c5b4f" font-weight="700" font-family="sans-serif">三段全真联考</text>
+
+  <!-- Left: Examiner + Candidate live dialogue -->
+  <rect x="26" y="88" width="444" height="286" rx="14" fill="#fcfaf4" stroke="#e3dac8" filter="url(#s4)"/>
+  <!-- Examiner bubble -->
+  <rect x="44" y="106" width="388" height="78" rx="10" fill="#f5f1e8" stroke="#e3dac8"/>
+  <rect x="44" y="106" width="4" height="78" rx="2" fill="#2c5b4f"/>
+  <text x="58" y="126" font-size="11.5" font-weight="700" fill="#2c5b4f" font-family="sans-serif">🎙 Examiner 英音考官 · 支持盲听遮罩 + 🔊重听</text>
+  <text x="58" y="148" font-size="13" fill="#24211c" font-family="Georgia,serif">You mentioned computer science — could you give</text>
+  <text x="58" y="168" font-size="13" fill="#24211c" font-family="Georgia,serif">a specific example that changed your perspective?</text>
+
+  <!-- Candidate bubble -->
+  <rect x="76" y="198" width="376" height="68" rx="10" fill="#2c5b4f" fill-opacity="0.1" stroke="#2c5b4f"/>
+  <text x="90" y="218" font-size="11.5" font-weight="700" fill="#2c5b4f" font-family="sans-serif">🧑 你的实时语音作答（谷歌识别 + 本人录音回放）</text>
+  <text x="90" y="240" font-size="12.5" fill="#24211c" font-family="Georgia,serif">"Definitely. When I built a web app for classmates,</text>
+  <text x="90" y="256" font-size="12.5" fill="#24211c" font-family="Georgia,serif">I realized good design respects human intuition..."</text>
+
+  <!-- Bottom voice control bar -->
+  <rect x="44" y="286" width="142" height="36" rx="9" fill="#9f3c33"/>
+  <text x="115" y="309" text-anchor="middle" font-size="13" font-weight="600" fill="#fff" font-family="sans-serif">🎙 点击开口作答</text>
+  <rect x="196" y="286" width="70" height="36" rx="9" fill="#efe9dc"/>
+  <text x="231" y="309" text-anchor="middle" font-size="12.5" font-weight="700" fill="#24211c" font-family="sans-serif">00:28</text>
+  <rect x="276" y="286" width="176" height="36" rx="9" fill="#b46238"/>
+  <text x="364" y="309" text-anchor="middle" font-size="12.5" font-weight="600" fill="#fff" font-family="sans-serif">提交回答 → 考官追问</text>
+  <text x="44" y="352" font-size="11.5" fill="#8a8173" font-family="sans-serif">💡 每轮附温和语法/语速微提示，不打断表达心流</text>
+
+  <!-- Right: Official 4-criterion Speaking Report -->
+  <rect x="486" y="88" width="288" height="286" rx="14" fill="#fcfaf4" stroke="#4c2e6f" stroke-width="1.4" filter="url(#s4)"/>
+  <rect x="504" y="106" width="252" height="58" rx="10" fill="#4c2e6f"/>
+  <text x="630" y="132" text-anchor="middle" font-size="19" font-weight="700" fill="#fff" font-family="Georgia,serif">Band 6.5 · 雅思四维</text>
+  <text x="630" y="152" text-anchor="middle" font-size="11" fill="#e1d8ec" font-family="sans-serif">FC 流利 · LR 词汇 · GRA 语法 · PR 参考</text>
+
+  <rect x="504" y="178" width="252" height="72" rx="9" fill="#f5f1e8"/>
+  <text x="518" y="200" font-size="12.5" font-weight="700" fill="#24211c" font-family="sans-serif">逐轮 Band 7.5+ 地道口语示范</text>
+  <text x="518" y="220" font-size="11.5" fill="#5f584d" font-family="sans-serif">自然母语聊天腔（绝非生硬论文腔），</text>
+  <text x="518" y="238" font-size="11.5" fill="#5f584d" font-family="sans-serif">支持点击 🔊 直接跟读模仿语调</text>
+
+  <rect x="504" y="264" width="252" height="46" rx="9" fill="#2c5b4f" fill-opacity="0.1"/>
+  <text x="518" y="292" font-size="12.5" font-weight="700" fill="#2c5b4f" font-family="sans-serif">＋ 高分口语表达一键存 SM-2 记忆卡</text>
+
+  <text x="630" y="348" text-anchor="middle" font-size="11.5" fill="#8a8173" font-family="sans-serif">支持自由指定当季口语新题或随机抽题</text>
+</svg>
