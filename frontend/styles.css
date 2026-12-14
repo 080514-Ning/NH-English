@@ -1613,6 +1613,84 @@ html, body {
   text-decoration: underline;
 }
 
+/* ==================== 3-Slide Visual Beginner Tour Modal ==================== */
+.tour-card {
+  width: min(94vw, 760px);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  box-shadow: 0 28px 72px rgba(20, 16, 12, 0.28);
+  padding: 22px 26px 20px;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.tour-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.tour-title {
+  margin: 8px 0 0;
+  font-size: 19px;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.tour-visual-wrap {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #f5f1e8;
+  margin-bottom: 14px;
+}
+
+.tour-visual-wrap img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tour-desc {
+  margin: 0 0 18px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border);
+}
+
+.tour-dots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tour-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.tour-dot.active {
+  width: 24px;
+  background: var(--accent);
+}
+
 /* Toast */
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 18px; border-radius: 999px; font-size: 13.5px; z-index: 95; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); max-width: 90vw; text-align: center; }
 

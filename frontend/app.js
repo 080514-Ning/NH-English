@@ -260,6 +260,51 @@ function dismissWelcomeGuide() {
   if ($("#welcomeModal")) $("#welcomeModal").classList.add("hidden");
 }
 
+const TOUR_SLIDES = [
+  {
+    badge: "新手图文教程 · 第 1 / 3 步（已为你收起左侧书架）",
+    title: "🎧 第 1 步：先盲听跟读，AI 秒出逐词发音热力图",
+    img: "/static/tour_step1.svg",
+    desc: "点击「▶ 朗读全文」先闭眼盲听一遍（单击盲听条显原文，再点即恢复盲听）。接着挑 1~2 句点「🎙 跟读录音」，录完自动标出绿/橙/红逐词热力图并给出音标与连读纠偏。",
+  },
+  {
+    badge: "新手图文教程 · 第 2 / 3 步",
+    title: "🔍 第 2 步：切到精读拆句，鼠标一划即译并存入记忆卡",
+    img: "/static/tour_step2.svg",
+    desc: "点顶部「02 精读拆句」即可查看每句的主干与长难句剖析。看到任何高级词汇或地道短语，直接用鼠标拖选，立刻弹出结合本句语境的中文释义卡，一键存入个人复习库。",
+  },
+  {
+    badge: "新手图文教程 · 第 3 / 3 步（完成后随时点左上角 ◧ 换文章）",
+    title: "✍️ 第 3 步：写 2~3 句精炼输出 + 遗忘曲线刷卡闭环",
+    img: "/static/tour_step3.svg",
+    desc: "在「03 精炼输出」用自己的话写 2~3 句复述，让 AI 揪出中式表达并给出自然 / 雅思 7.5+ / 学术三档改写；最后在「04 卡片复习」花 2 分钟刷掉到期卡片即完成今日闭环！想换内置 43 篇文章时，点左上角 ◧ 随时展开书架。",
+  },
+];
+
+let tourIndex = 0;
+
+function renderTourSlide() {
+  const slide = TOUR_SLIDES[tourIndex] || TOUR_SLIDES[0];
+  $("#tourStepBadge").textContent = slide.badge;
+  $("#tourTitle").textContent = slide.title;
+  $("#tourImg").src = slide.img;
+  $("#tourDesc").textContent = slide.desc;
+  $$("#tourDots .tour-dot").forEach((d, i) => d.classList.toggle("active", i === tourIndex));
+  $("#tourPrevBtn").classList.toggle("hidden", tourIndex === 0);
+  $("#tourNextBtn").textContent = tourIndex === TOUR_SLIDES.length - 1 ? "开始今天第一篇 →" : "下一步 →";
+}
+
+function openVisualTour(startIdx = 0) {
+  tourIndex = startIdx;
+  renderTourSlide();
+  $("#tourModal").classList.remove("hidden");
+}
+
+function closeVisualTour() {
+  localStorage.setItem("nh_tour_seen", "1");
+  $("#tourModal").classList.add("hidden");
+}
+
 function populateDropdowns() {
   const { voices, disciplines, providers, settings } = state.bootstrap;
 
@@ -2070,21 +2115,57 @@ function bindEvents() {
     });
   });
 
-  // Plan A: First-Time 3-Second Goal Guide Modal
+  // Plan A: First-Time 3-Second Goal Guide Modal + 3-Slide Visual Tour
   $("#reopenWelcomeBtn").addEventListener("click", () => {
     closeUnifiedMenu();
     maybeShowWelcomeGuide(true);
   });
+  $("#reopenTourBtn").addEventListener("click", () => {
+    closeUnifiedMenu();
+    openVisualTour(0);
+  });
+  $("#closeTourBtn").addEventListener("click", closeVisualTour);
+  $("#skipTourBtn").addEventListener("click", closeVisualTour);
+  $("#tourPrevBtn").addEventListener("click", () => {
+    if (tourIndex > 0) {
+      tourIndex -= 1;
+      renderTourSlide();
+    }
+  });
+  $("#tourNextBtn").addEventListener("click", () => {
+    if (tourIndex < TOUR_SLIDES.length - 1) {
+      tourIndex += 1;
+      renderTourSlide();
+    } else {
+      closeVisualTour();
+      showToast("🎧 左侧书架已收起进入专注模式，点击「▶ 朗读全文」开始吧！（换文章点左上角 ◧）", 4000);
+    }
+  });
+  $$("#tourDots .tour-dot").forEach((d) =>
+    d.addEventListener("click", () => {
+      tourIndex = Number(d.dataset.tidx) || 0;
+      renderTourSlide();
+    })
+  );
   $("#skipWelcomeBtn").addEventListener("click", dismissWelcomeGuide);
   $$("[data-welcome-goal]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const goal = btn.dataset.welcomeGoal;
       dismissWelcomeGuide();
       if (goal === "reading") {
+        // Collapse left bookshelf sidebar automatically for calm distraction-free focus
+        state.sidebarCollapsed = true;
+        localStorage.setItem("nh_sidebar_collapsed", "1");
+        applySidebarState();
+        setMobileDrawer(false);
         if (state.examStudioOpen) await toggleExamStudio(false);
         switchStep("listen");
-        showToast("🎧 已进入精听跟读，点击「朗读全文」开始 15 分钟学习吧！");
+        openVisualTour(0);
       } else if (goal === "exam_writing") {
+        state.sidebarCollapsed = true;
+        localStorage.setItem("nh_sidebar_collapsed", "1");
+        applySidebarState();
+        setMobileDrawer(false);
         state.examMode = "cet6_translation";
         $$("#examModeSwitch .seg-btn").forEach((x) =>
           x.classList.toggle("active", x.dataset.emode === state.examMode)
@@ -2092,6 +2173,10 @@ function bindEvents() {
         await toggleExamStudio(true);
         showToast("✍️ 已直达写译精批台，上方可按年份智能寻真题或切换雅思/六级写作！");
       } else if (goal === "speaking") {
+        state.sidebarCollapsed = true;
+        localStorage.setItem("nh_sidebar_collapsed", "1");
+        applySidebarState();
+        setMobileDrawer(false);
         state.examMode = "ielts_speaking";
         $$("#examModeSwitch .seg-btn").forEach((x) =>
           x.classList.toggle("active", x.dataset.emode === "ielts_speaking")
