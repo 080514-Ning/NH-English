@@ -20,10 +20,12 @@ from .config import (
     TTS_VOICES,
 )
 from .difficulty_utils import LEVEL_META
+from .exam_writing_prompts import EXAM_STUDIO_PROMPTS
 from .llm_service import (
     deconstruct_sentence,
     discover_and_build_topic_passage,
     explain_selected_expression,
+    grade_exam_submission,
     grade_writing,
     parse_custom_text,
     test_connection,
@@ -146,6 +148,14 @@ class SettingsPayload(BaseModel):
 
 class RhythmNotePayload(BaseModel):
     note: str = ""
+
+
+class ExamPracticeGradePayload(BaseModel):
+    mode: str = Field(..., pattern="^(ielts_writing|cet6_writing|cet6_translation)$")
+    prompt_title: str = "自定义题目"
+    prompt_text: str = ""
+    source_zh: str = ""
+    user_text: str = Field(..., min_length=10)
 
 
 @app.get("/api/bootstrap")
@@ -541,6 +551,68 @@ def api_save_rhythm_note(
 ) -> dict[str, Any]:
     space = db.sanitize_space(x_user_space)
     return db.save_today_note(payload.note, user_space=space)
+
+
+@app.get("/api/exam-studio/prompts")
+def api_exam_studio_prompts(mode: str = Query(default="all")) -> dict[str, Any]:
+    if mode and mode != "all":
+        items = [p for p in EXAM_STUDIO_PROMPTS if p["mode"] == mode]
+    else:
+        items = EXAM_STUDIO_PROMPTS
+    return {"prompts": items}
+
+
+@app.get("/api/exam-studio/history")
+def api_exam_studio_history(
+    mode: str = Query(default="all"),
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    return {"records": db.list_exam_practice_records(user_space=space, mode=mode)}
+
+
+@app.post("/api/exam-studio/grade")
+async def api_exam_studio_grade(
+    payload: ExamPracticeGradePayload,
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        feedback = await grade_exam_submission(
+            mode=payload.mode,
+            prompt_text=payload.prompt_text,
+            user_text=payload.user_text,
+            source_zh=payload.source_zh,
+            llm_override=override,
+        )
+        record = db.save_exam_practice_record(
+            mode=payload.mode,
+            prompt_title=payload.prompt_title,
+            prompt_text=payload.prompt_text,
+            source_zh=payload.source_zh,
+            user_text=payload.user_text,
+            feedback=feedback,
+            user_space=space,
+        )
+        return {"record": record}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/exam-studio/history/{record_id}")
+def api_delete_exam_record(
+    record_id: int,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    ok = db.delete_exam_practice_record(record_id, user_space=space)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Record not found")
+    return {"deleted": True}
 
 
 if FRONTEND_DIR.exists():

@@ -734,6 +734,55 @@ html, body {
 .guide-item h4 { margin: 0 0 5px; font-size: 14.5px; color: var(--accent); }
 .guide-item p { margin: 0; font-size: 13.5px; color: var(--ink-secondary); }
 
+/* Dedicated IELTS / CET-6 Writing & Translation Studio */
+.exam-studio-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.exam-prompt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.subscore-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.subscore-card {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.subscore-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.subscore-val {
+  color: var(--accent);
+  font-family: var(--serif);
+}
+
+.btn-warm.active-nav {
+  background: var(--warm);
+  color: #fcfaf4;
+}
+
 /* Toast */
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 18px; border-radius: 999px; font-size: 13.5px; z-index: 95; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); max-width: 90vw; text-align: center; }
 
@@ -774,21 +823,16 @@ html, body {
   .brand-title h1 { display: none; }
   .btn-label-full { display: none; }
   .btn-label-short { display: inline; }
+  .space-label-text { display: none; }
   .topbar { padding: 0 10px; gap: 6px; }
   .brand-area { gap: 7px; flex-shrink: 0; }
-  .topbar-actions { gap: 6px; flex-shrink: 0; }
-  .topbar-actions .btn { padding: 6px 9px; font-size: 12.5px; }
-  #spaceBtnLabel {
-    display: inline-block;
-    max-width: 56px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    vertical-align: bottom;
-  }
-  .icon-btn { width: 34px; height: 34px; font-size: 15px; }
+  .topbar-actions { gap: 5px; flex-shrink: 0; }
+  .topbar-actions .btn { padding: 6px 8px; font-size: 12.5px; }
+  .icon-btn { width: 33px; height: 33px; font-size: 15px; }
   .brand-mark { width: 32px; height: 32px; font-size: 13.5px; }
   .studio { padding: 14px 12px calc(56px + env(safe-area-inset-bottom, 0px)); }
   .difficulty-strip { padding: 9px 12px; gap: 6px 12px; font-size: 12px; }
+  .subscore-grid { grid-template-columns: 1fr; }
   .audio-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .audio-row #voiceSelect { grid-column: 1 / -1; width: 100%; }
   .audio-row .speed-group { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); width: 100%; gap: 5px; }
@@ -798,9 +842,4 @@ html, body {
   .listen-mode-row .segmented { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); }
   .listen-mode-row .seg-btn { padding: 7px 4px; font-size: 12.5px; text-align: center; }
   .selection-popover { max-width: 92vw; }
-}
-
-@media (max-width: 380px) {
-  #spaceBtnLabel { display: none; }
-  .topbar-actions .btn { padding: 6px 8px; }
 }

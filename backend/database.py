@@ -176,6 +176,22 @@ def init_db() -> None:
         """
     )
 
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS exam_practice_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_space TEXT NOT NULL DEFAULT 'default',
+            mode TEXT NOT NULL,              -- ielts_writing | cet6_writing | cet6_translation
+            prompt_title TEXT NOT NULL,
+            prompt_text TEXT NOT NULL,
+            source_zh TEXT DEFAULT '',
+            user_text TEXT NOT NULL,
+            feedback_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
     for key, value in DEFAULT_SETTINGS.items():
         cur.execute(
             "INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)",
@@ -717,3 +733,84 @@ def save_cached_expression(expr: str, draft: dict[str, Any]) -> None:
     )
     conn.commit()
     conn.close()
+
+
+def save_exam_practice_record(
+    mode: str,
+    prompt_title: str,
+    prompt_text: str,
+    source_zh: str,
+    user_text: str,
+    feedback: dict[str, Any],
+    user_space: str = "default",
+) -> dict[str, Any]:
+    space = sanitize_space(user_space)
+    now = datetime.now().isoformat(timespec="seconds")
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO exam_practice_records
+            (user_space, mode, prompt_title, prompt_text, source_zh, user_text, feedback_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (space, mode, prompt_title, prompt_text, source_zh, user_text, json.dumps(feedback, ensure_ascii=False), now),
+    )
+    rec_id = cur.lastrowid
+    conn.commit()
+    conn.close()
+    return {
+        "id": rec_id,
+        "mode": mode,
+        "prompt_title": prompt_title,
+        "prompt_text": prompt_text,
+        "source_zh": source_zh,
+        "user_text": user_text,
+        "feedback": feedback,
+        "created_at": now,
+    }
+
+
+def list_exam_practice_records(
+    user_space: str = "default",
+    mode: str | None = None,
+    limit: int = 20,
+) -> list[dict[str, Any]]:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    query = "SELECT * FROM exam_practice_records WHERE user_space = ?"
+    params: list[Any] = [space]
+    if mode and mode != "all":
+        query += " AND mode = ?"
+        params.append(mode)
+    query += " ORDER BY id DESC LIMIT ?"
+    params.append(limit)
+    rows = conn.execute(query, params).fetchall()
+    conn.close()
+    return [
+        {
+            "id": r["id"],
+            "mode": r["mode"],
+            "prompt_title": r["prompt_title"],
+            "prompt_text": r["prompt_text"],
+            "source_zh": r["source_zh"],
+            "user_text": r["user_text"],
+            "feedback": json.loads(r["feedback_json"]),
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def delete_exam_practice_record(record_id: int, user_space: str = "default") -> bool:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        "DELETE FROM exam_practice_records WHERE id = ? AND user_space = ?",
+        (record_id, space),
+    )
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok

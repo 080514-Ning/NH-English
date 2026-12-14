@@ -33,8 +33,9 @@
     </div>
 
     <div class="topbar-actions">
+      <button class="btn btn-warm" id="toggleExamStudioBtn"><span class="btn-icon">✎</span><span class="btn-label-full"> 写译精批</span><span class="btn-label-short"> 写译</span></button>
       <button class="btn btn-primary" id="openImportBtn"><span class="btn-icon">✦</span><span class="btn-label-full"> AI 话题寻源</span><span class="btn-label-short"> 寻源</span></button>
-      <button class="btn btn-subtle" id="openSpaceBtn" title="多用户书房口令登录与跨端同步">👤 <span id="spaceBtnLabel">书房</span></button>
+      <button class="btn btn-subtle" id="openSpaceBtn" title="多用户书房口令登录与跨端同步">👤 <span id="spaceBtnLabel" class="space-label-text">书房</span></button>
       <button class="btn btn-subtle hide-xs" id="openGuideBtn">能力地图</button>
       <button class="btn btn-subtle" id="openSettingsBtn">设置</button>
       <button class="icon-btn" id="themeToggleBtn" title="切换纸/墨主题" aria-label="切换主题">◐</button>
@@ -254,6 +255,56 @@
           <span class="label-muted" id="cardCountLabel">共 0 张</span>
         </div>
         <div id="cardLibraryList" class="card-library-list"></div>
+      </section>
+
+      <!-- DEDICATED VIEW: IELTS & CET-6 Writing / Translation Grading Studio -->
+      <section class="exam-studio-view hidden" id="examStudioView">
+        <div class="exam-studio-head">
+          <div>
+            <span class="badge badge-warm">专项应试精批 · 雅思 / 六级</span>
+            <h2 class="hero-title" style="margin-top:6px;">写作 &amp; 翻译考官精批台</h2>
+            <p class="hero-subtitle">聚焦雅思写作四维评分、六级写作 15 分制与六级段落翻译，支持内置真题风练手或直接粘贴任意原题。</p>
+          </div>
+          <button class="btn btn-subtle" id="backToReadingStudioBtn">← 返回精读四步书房</button>
+        </div>
+
+        <div class="segmented full-width" id="examModeSwitch" style="margin: 16px 0;">
+          <button class="seg-btn active" data-emode="ielts_writing">雅思写作 (Task 1/2)</button>
+          <button class="seg-btn" data-emode="cet6_writing">六级写作 (15分制)</button>
+          <button class="seg-btn" data-emode="cet6_translation">六级段落翻译 (15分制)</button>
+        </div>
+
+        <div class="card-surface" style="margin-bottom: 14px;">
+          <div class="exam-prompt-toolbar">
+            <label for="examPromptSelect" class="label-muted" style="font-weight:600;">选题 / 自由贴题：</label>
+            <select id="examPromptSelect" class="input-field" style="flex:1;"></select>
+          </div>
+
+          <div class="field" style="margin-top:12px;">
+            <label id="examPromptInputLabel">写作题目（可直接修改或粘贴你正在刷的雅思/六级真题）</label>
+            <textarea id="examPromptInput" class="input-field" rows="3" placeholder="粘贴任意雅思写作题目、六级写作题目，或六级翻译中文段落…"></textarea>
+            <p class="hint-note" id="examPromptTip"></p>
+          </div>
+        </div>
+
+        <div class="card-surface editor-card">
+          <div class="editor-head">
+            <span id="examAnswerLabel">你的英文作文 / 译文</span>
+            <span class="word-counter" id="examWordCounter">0 词</span>
+          </div>
+          <textarea
+            id="examAnswerInput"
+            rows="9"
+            placeholder="在这里写下你的英文作文或英文译文，提交后 AI 将按雅思官方四维或六级 15 分制逐项打分、揪出中式表达并给出双档高分改写…"
+          ></textarea>
+          <div class="editor-actions">
+            <span class="label-muted" id="examApiHint"></span>
+            <button class="btn btn-primary" id="submitExamGradeBtn">提交考官级 AI 精批</button>
+          </div>
+        </div>
+
+        <div id="examGradingResult" class="grading-result hidden"></div>
+        <div id="examHistoryList" class="submission-history"></div>
       </section>
     </main>
   </div>

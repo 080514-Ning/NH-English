@@ -169,6 +169,114 @@ async def grade_writing(
     return _extract_json(resp.choices[0].message.content or "{}")
 
 
+async def grade_exam_submission(
+    mode: str,
+    prompt_text: str,
+    user_text: str,
+    source_zh: str = "",
+    llm_override: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Dedicated official-rubric grading for IELTS Writing, CET-6 Writing, and CET-6 Translation."""
+    client, model = _get_client_and_model(llm_override)
+
+    if mode == "ielts_writing":
+        sys_prompt = (
+            "你是一位严苛、专业、拒绝商业互吹的资深雅思写作前考官。"
+            "请严格按照雅思官方四维评分标准（Task Response/Achievement, Coherence & Cohesion, Lexical Resource, Grammatical Range & Accuracy）打分，"
+            "一针见血指出中式表达（Chinglish）、逻辑漏洞与搭配不当，并给出自然、母语级的高分改写。"
+        )
+        rubric_spec = """
+{
+  "score_badge": "Band 6.5（请给真实准确的 0.5 档分，如 Band 6.0 / Band 6.5 / Band 7.0）",
+  "subscores": [
+    {"name": "任务回应 (TR/TA)", "score": "6.5", "comment": "简短直白点评（20~35字）"},
+    {"name": "连贯衔接 (CC)", "score": "6.5", "comment": "简短直白点评（20~35字）"},
+    {"name": "词汇资源 (LR)", "score": "6.0", "comment": "简短直白点评（20~35字）"},
+    {"name": "语法多样准确 (GRA)", "score": "6.5", "comment": "简短直白点评（20~35字）"}
+  ],
+  "overall_comment": "2~3句总评：先点出最可取的1点，再直言拖分最严重的1~2个核心问题",
+  "sentence_fixes": [
+    {"original": "原文中需修改的句子或片段", "improved": "地道英文修改", "reason": "具体语法/搭配/中式直译原因"}
+  ],
+  "model_versions": {
+    "polished": "基于考生原意打磨的考场高分版（Band 7.5 级，保留原观点但全面消除中式表达）",
+    "band_high": "母语考官级精炼范文（Band 8.0+，逻辑严密、用词自然克制）"
+  },
+  "recommended_cards": [
+    {"front": "值得存入记忆卡的高分短语/句型", "back": "中文释义｜雅思写作适用场景", "context_sentence": "一句地道英文例句"}
+  ]
+}"""
+        user_msg = f"【雅思写作题目】\n{prompt_text}\n\n【考生作文】\n\"\"\"{user_text}\"\"\"\n\n请严格返回合法 JSON，结构如下：\n{rubric_spec}"
+
+    elif mode == "cet6_translation":
+        sys_prompt = (
+            "你是一位资深大学英语六级（CET-6）阅卷组长。"
+            "请严格按六级段落翻译 15 分制评分标准（14 / 11 / 8 / 5 / 2 档）逐句对照中文原文批改，"
+            "重点揪出漏译、误译、时态错误、专有文化/时政术语翻错与中式语序，并给出考场高分译文。"
+        )
+        rubric_spec = """
+{
+  "score_badge": "11 / 15 分（折合六级约 78 / 106.5 分，请给真实准确分数）",
+  "subscores": [
+    {"name": "忠实完整（无漏译误译）", "score": "11/15", "comment": "简短点评（20~35字）"},
+    {"name": "地道表达（去中式语序）", "score": "10/15", "comment": "简短点评（20~35字）"},
+    {"name": "专有词汇与句法准确", "score": "11/15", "comment": "简短点评（20~35字）"}
+  ],
+  "overall_comment": "2~3句直白总评：指出最容易在六级阅卷中被扣分的关键点与整体语感表现",
+  "sentence_fixes": [
+    {"original": "译文中漏译/误译/生硬的片段", "improved": "地道英文译法", "reason": "为什么这样翻更符合六级高分标准"}
+  ],
+  "model_versions": {
+    "polished": "稳健考场高分译文（13分+，清晰准确、考场易上手）",
+    "band_high": "地道母语级精译版（结构重构自然、无翻译腔）"
+  },
+  "recommended_cards": [
+    {"front": "本段最值得背诵的六级高频翻译表达", "back": "对应中文概念｜六级翻译高频考点", "context_sentence": "包含该表达的一句完整英文"}
+  ]
+}"""
+        zh_block = source_zh.strip() or prompt_text.strip()
+        user_msg = f"【六级翻译中文原文】\n{zh_block}\n\n【考生英文译文】\n\"\"\"{user_text}\"\"\"\n\n请严格返回合法 JSON，结构如下：\n{rubric_spec}"
+
+    else:
+        # cet6_writing
+        sys_prompt = (
+            "你是一位资深大学英语六级（CET-6）写作阅卷组长。"
+            "请按六级写作 15 分制评分标准（14 / 11 / 8 / 5 / 2 档）给出诚实、精准的批改，"
+            "聚焦切题度、段落逻辑、去中式模板化与高分句式词汇升级。"
+        )
+        rubric_spec = """
+{
+  "score_badge": "11 / 15 分（折合六级约 78 / 106.5 分，请给真实准确分数）",
+  "subscores": [
+    {"name": "切题与立意深度", "score": "11/15", "comment": "简短点评（20~35字）"},
+    {"name": "段落逻辑与衔接", "score": "11/15", "comment": "简短点评（20~35字）"},
+    {"name": "词汇句式与语法准确", "score": "10/15", "comment": "简短点评（20~35字）"}
+  ],
+  "overall_comment": "2~3句直白总评：肯定亮点并直接点出制约上 13 分的 1~2 个核心短板",
+  "sentence_fixes": [
+    {"original": "原文中不够地道或有语法问题的片段", "improved": "六级高分升级表达", "reason": "简明修改理由"}
+  ],
+  "model_versions": {
+    "polished": "基于原意精修的六级高分版（13分+，考场可直接借鉴）",
+    "band_high": "母语级流畅范文版（告别生硬模板，表达自然地道）"
+  },
+  "recommended_cards": [
+    {"front": "值得存入记忆卡的六级高分表达", "back": "中文释义｜六级作文适用场景", "context_sentence": "一句英文例句"}
+  ]
+}"""
+        user_msg = f"【六级写作题目】\n{prompt_text}\n\n【考生作文】\n\"\"\"{user_text}\"\"\"\n\n请严格返回合法 JSON，结构如下：\n{rubric_spec}"
+
+    resp = await client.chat.completions.create(
+        model=model,
+        messages=[
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": user_msg},
+        ],
+        temperature=0.3,
+    )
+    return _extract_json(resp.choices[0].message.content or "{}")
+
+
 async def _topic_to_english_query(client: AsyncOpenAI, model: str, topic: str) -> str:
     # Fast ASCII check: if already mostly English, use directly
     ascii_chars = sum(1 for c in topic if ord(c) < 128)

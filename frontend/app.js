@@ -48,6 +48,11 @@ const state = {
   recordings: {},
   activeRewriteTab: "ielts",
   lastGrading: null,
+  examStudioOpen: false,
+  examMode: "ielts_writing",
+  examPrompts: [],
+  examActiveModelTab: "polished",
+  examLastFeedback: null,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -229,9 +234,11 @@ function updateKeyStatusText() {
 }
 
 function updateApiInlineHint() {
-  $("#apiHintInline").textContent = effectiveHasApiKey()
+  const hint = effectiveHasApiKey()
     ? `当前批改引擎：${effectiveModelName()}`
     : "提示：尚未配置 API Key，点击右上角【设置】填入即可解锁 AI 精批";
+  $("#apiHintInline").textContent = hint;
+  if ($("#examApiHint")) $("#examApiHint").textContent = hint;
 }
 
 function updateTopStats(stats) {
@@ -315,6 +322,7 @@ function renderPassageList() {
 }
 
 async function selectPassage(passageId) {
+  if (state.examStudioOpen) toggleExamStudio(false);
   stopAudio();
   hideSelectionPopover();
   const data = await api(`/api/passages/${passageId}`);
@@ -1085,6 +1093,213 @@ function renderCardLibrary(allCards) {
   );
 }
 
+/* ==================== Dedicated IELTS / CET-6 Writing & Translation Studio ==================== */
+
+async function toggleExamStudio(open) {
+  hideSelectionPopover();
+  state.examStudioOpen = open;
+  $("#toggleExamStudioBtn").classList.toggle("active-nav", open);
+  $("#passageHero").classList.toggle("hidden", open);
+  $("#stepper").classList.toggle("hidden", open);
+  ["listen", "read", "write", "review"].forEach((s) => {
+    $(`#panel-${s}`).classList.toggle("hidden", open || s !== state.activeStep);
+  });
+  $("#examStudioView").classList.toggle("hidden", !open);
+
+  if (open) {
+    if (!state.examPrompts.length) {
+      const res = await api("/api/exam-studio/prompts");
+      state.examPrompts = res.prompts || [];
+    }
+    populateExamPrompts();
+    await loadExamHistory();
+    updateApiInlineHint();
+  }
+}
+
+function populateExamPrompts() {
+  const mode = state.examMode;
+  const list = state.examPrompts.filter((p) => p.mode === mode);
+  const sel = $("#examPromptSelect");
+  sel.innerHTML =
+    list.map((p) => `<option value="${esc(p.id)}">${esc(p.badge)} — ${esc(p.title)}</option>`).join("") +
+    `<option value="__custom__">＋ 自定义粘贴真题 / 自拟题目</option>`;
+
+  if (mode === "cet6_translation") {
+    $("#examPromptInputLabel").textContent = "六级翻译中文原文（可直接修改或粘贴任意真题中文段落）";
+    $("#examAnswerLabel").textContent = "你的英文译文";
+  } else if (mode === "cet6_writing") {
+    $("#examPromptInputLabel").textContent = "六级写作题目（可直接修改或粘贴任意六级真题）";
+    $("#examAnswerLabel").textContent = "你的六级英文作文（建议 150+ 词）";
+  } else {
+    $("#examPromptInputLabel").textContent = "雅思写作题目（Task 1 / Task 2，支持直接粘贴任意真题）";
+    $("#examAnswerLabel").textContent = "你的雅思英文作文（Task 2 建议 250+ 词，也可先交单段精批）";
+  }
+  applySelectedExamPrompt();
+}
+
+function applySelectedExamPrompt() {
+  const val = $("#examPromptSelect").value;
+  if (val === "__custom__") {
+    $("#examPromptInput").value = "";
+    $("#examPromptTip").textContent = "直接粘贴你正在练习的雅思写作题、六级写作题或六级中文翻译原文即可。";
+    $("#examPromptInput").focus();
+    return;
+  }
+  const item = state.examPrompts.find((p) => p.id === val);
+  if (!item) return;
+  $("#examPromptInput").value = item.mode === "cet6_translation" ? item.source_zh : item.prompt;
+  $("#examPromptTip").textContent = item.tip ? `备考提示：${item.tip}` : "";
+}
+
+function renderExamGradingResult(feedback) {
+  state.examLastFeedback = feedback;
+  const el = $("#examGradingResult");
+  el.classList.remove("hidden");
+
+  const subscoresHtml = (feedback.subscores || [])
+    .map(
+      (s) => `
+      <div class="subscore-card">
+        <div class="subscore-top">
+          <span>${esc(s.name)}</span>
+          <span class="subscore-val">${esc(s.score)}</span>
+        </div>
+        <div class="hint-note">${esc(s.comment)}</div>
+      </div>`
+    )
+    .join("");
+
+  const fixesHtml = (feedback.sentence_fixes || [])
+    .map(
+      (f) => `
+      <div class="fix-item">
+        <div><span class="fix-orig">${esc(f.original)}</span> → <span class="fix-new">${esc(f.improved)}</span></div>
+        <div class="hint-note" style="margin-top:3px;">${esc(f.reason)}</div>
+      </div>`
+    )
+    .join("");
+
+  const models = feedback.model_versions || {};
+  const activeModelText = models[state.examActiveModelTab] || models.polished || models.band_high || "";
+  const tab1Label = state.examMode === "ielts_writing" ? "考场高分升格 (7.5)" : "考场高分版 (13分+)";
+  const tab2Label = state.examMode === "ielts_writing" ? "母语考官范文 (8.0+)" : "母语地道精译/范文";
+
+  const recCardsHtml = (feedback.recommended_cards || [])
+    .map(
+      (c, i) => `
+      <div class="lib-card-row" style="margin-top:8px;">
+        <div>
+          <strong style="font-family:var(--serif);">${esc(c.front)}</strong>
+          <div class="hint-note">${esc(c.back)}</div>
+        </div>
+        <button class="btn btn-xs btn-warm exam-rec-save-btn" data-eridx="${i}">＋ 入卡</button>
+      </div>`
+    )
+    .join("");
+
+  el.innerHTML = `
+    <div class="card-surface">
+      <div class="band-banner">
+        <div class="band-score">${esc(feedback.score_badge || "已评分")}</div>
+        <div>
+          <div style="font-weight:600;margin-bottom:4px;">考官直白总评</div>
+          <div style="font-size:14px;color:var(--ink-secondary);">${esc(feedback.overall_comment || "")}</div>
+        </div>
+      </div>
+
+      ${subscoresHtml ? `<div class="subscore-grid">${subscoresHtml}</div>` : ""}
+
+      ${fixesHtml ? `<div style="margin-top:16px;"><strong>逐句纠偏与去中式升级</strong>${fixesHtml}</div>` : ""}
+
+      <div style="margin-top:18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <strong>高分范文 / 译文对照</strong>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <div class="segmented" id="examModelTabSwitch">
+              <button class="seg-btn ${state.examActiveModelTab === "polished" ? "active" : ""}" data-mt="polished">${tab1Label}</button>
+              <button class="seg-btn ${state.examActiveModelTab === "band_high" ? "active" : ""}" data-mt="band_high">${tab2Label}</button>
+            </div>
+            <button class="btn btn-xs btn-subtle" id="playExamModelBtn">🔊 朗读</button>
+          </div>
+        </div>
+        <div class="rewrite-box">${esc(activeModelText)}</div>
+      </div>
+
+      ${recCardsHtml ? `<div style="margin-top:16px;"><strong>推荐收入 SM-2 记忆卡的高分表达</strong>${recCardsHtml}</div>` : ""}
+    </div>`;
+
+  $$("#examModelTabSwitch .seg-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.examActiveModelTab = b.dataset.mt;
+      renderExamGradingResult(feedback);
+    })
+  );
+  $("#playExamModelBtn").addEventListener("click", () => {
+    if (activeModelText) speakText(activeModelText);
+  });
+  $$(".exam-rec-save-btn").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const c = feedback.recommended_cards[Number(b.dataset.eridx)];
+      await quickAddCard({
+        front: c.front,
+        back: c.back,
+        context_sentence: c.context_sentence || "",
+        tag: state.examMode === "ielts_writing" ? "IELTS Writing" : state.examMode === "cet6_translation" ? "CET-6 Trans" : "CET-6 Writing",
+      });
+    })
+  );
+}
+
+async function loadExamHistory() {
+  const res = await api(`/api/exam-studio/history?mode=${state.examMode}`);
+  const recs = res.records || [];
+  const el = $("#examHistoryList");
+  if (!recs.length) {
+    el.innerHTML = "";
+    return;
+  }
+  el.innerHTML = `
+    <div class="section-divider"><h3>本板块历史批改记录</h3><span class="label-muted">${recs.length} 条</span></div>
+    ${recs
+      .map(
+        (r, i) => `
+        <div class="history-item">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;">
+            <div>
+              <span class="badge badge-accent">${esc(r.feedback?.score_badge || "-")}</span>
+              <strong style="margin-left:6px;font-size:13.5px;">${esc(r.prompt_title)}</strong>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="label-muted">${esc(r.created_at)}</span>
+              <button class="btn btn-xs btn-subtle exam-view-hist-btn" data-hidx="${i}">查看详情</button>
+              <button class="btn btn-xs btn-subtle exam-del-hist-btn" data-rid="${r.id}">删除</button>
+            </div>
+          </div>
+          <div class="hint-note">${esc(r.feedback?.overall_comment || "")}</div>
+        </div>`
+      )
+      .join("")}`;
+
+  $$(".exam-view-hist-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      const r = recs[Number(b.dataset.hidx)];
+      $("#examPromptInput").value = r.mode === "cet6_translation" ? r.source_zh || r.prompt_text : r.prompt_text;
+      $("#examAnswerInput").value = r.user_text;
+      $("#examAnswerInput").dispatchEvent(new Event("input"));
+      renderExamGradingResult(r.feedback);
+      $("#examGradingResult").scrollIntoView({ behavior: "smooth", block: "start" });
+    })
+  );
+  $$(".exam-del-hist-btn").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await api(`/api/exam-studio/history/${b.dataset.rid}`, { method: "DELETE" });
+      showToast("已删除该条批改记录");
+      await loadExamHistory();
+    })
+  );
+}
+
 /* ==================== Event Bindings ==================== */
 
 function bindEvents() {
@@ -1380,6 +1595,67 @@ function bindEvents() {
     $("#newCardTag").value = "IELTS / Academic";
     $("#newCardModal").classList.remove("hidden");
   });
+  $("#toggleExamStudioBtn").addEventListener("click", () => toggleExamStudio(!state.examStudioOpen));
+  $("#backToReadingStudioBtn").addEventListener("click", () => toggleExamStudio(false));
+
+  $$("#examModeSwitch .seg-btn").forEach((b) => {
+    b.addEventListener("click", async () => {
+      $$("#examModeSwitch .seg-btn").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      state.examMode = b.dataset.emode;
+      $("#examGradingResult").classList.add("hidden");
+      populateExamPrompts();
+      await loadExamHistory();
+    });
+  });
+
+  $("#examPromptSelect").addEventListener("change", applySelectedExamPrompt);
+  $("#examAnswerInput").addEventListener("input", (e) => {
+    const words = e.target.value.trim() ? e.target.value.trim().split(/\s+/).length : 0;
+    $("#examWordCounter").textContent = `${words} 词`;
+  });
+
+  $("#submitExamGradeBtn").addEventListener("click", async () => {
+    const promptVal = $("#examPromptInput").value.trim();
+    const userVal = $("#examAnswerInput").value.trim();
+    if (promptVal.length < 6) {
+      showToast("请先选择内置题目或粘贴完整题干/中文原文");
+      return;
+    }
+    if (userVal.split(/\s+/).length < 6) {
+      showToast("请至少写出一段完整英文作答再提交批改");
+      return;
+    }
+    const sel = $("#examPromptSelect");
+    const chosen = state.examPrompts.find((p) => p.id === sel.value);
+    const title = chosen ? chosen.title : "自定义真题练习";
+
+    const btn = $("#submitExamGradeBtn");
+    btn.disabled = true;
+    btn.textContent = "考官级 AI 正在逐项精批（约 10~15 秒）…";
+    try {
+      const res = await api("/api/exam-studio/grade", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: state.examMode,
+          prompt_title: title,
+          prompt_text: state.examMode === "cet6_translation" ? "六级段落翻译" : promptVal,
+          source_zh: state.examMode === "cet6_translation" ? promptVal : "",
+          user_text: userVal,
+        }),
+      });
+      state.examActiveModelTab = "polished";
+      renderExamGradingResult(res.record.feedback);
+      await loadExamHistory();
+      showToast("考官级精批完成！");
+    } catch (err) {
+      showToast(err.message, 4500);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "提交考官级 AI 精批";
+    }
+  });
+
   $("#openSpaceBtn").addEventListener("click", () => {
     $("#spaceCodeInput").value = state.userSpace;
     $("#spaceModal").classList.remove("hidden");
