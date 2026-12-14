@@ -175,7 +175,9 @@ async function init() {
     state.bootstrap = await api("/api/bootstrap");
     const s = state.bootstrap.settings;
     state.voice = localStorage.getItem("nh_tts_voice") || s.tts_voice || "en-GB-SoniaNeural";
-    applyTheme(localStorage.getItem("nh_theme") || s.theme || "paper", false);
+    const systemTheme =
+      window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "ink" : "paper";
+    applyTheme(localStorage.getItem("nh_theme") || systemTheme, false);
     applyPalette(localStorage.getItem("nh_palette") || "forest", false);
     applySidebarState();
     populateDropdowns();

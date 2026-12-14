@@ -11,7 +11,15 @@
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" href="/static/icon.svg" />
   <title>NH English · 六级 / 雅思 / 学术英语</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261214v3" />
+  <script>
+    (function(){
+      var t = localStorage.getItem("nh_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "ink" : "paper");
+      var p = localStorage.getItem("nh_palette") || "forest";
+      document.documentElement.setAttribute("data-theme", t === "ink" ? "ink" : "paper");
+      document.documentElement.setAttribute("data-palette", p);
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/styles.css?v=20261215v4" />
 </head>
 <body>
   <!-- Top Quiet Header (Streamlined Plan B: 3 Primary Destinations + Unified Menu) -->
@@ -822,6 +830,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261214v3"></script>
+  <script src="/static/app.js?v=20261215v4"></script>
 </body>
 </html>
