@@ -176,6 +176,7 @@ async function init() {
     const s = state.bootstrap.settings;
     state.voice = localStorage.getItem("nh_tts_voice") || s.tts_voice || "en-GB-SoniaNeural";
     applyTheme(localStorage.getItem("nh_theme") || s.theme || "paper", false);
+    applyPalette(localStorage.getItem("nh_palette") || "forest", false);
     applySidebarState();
     populateDropdowns();
     updateTopStats(state.bootstrap.stats);
@@ -212,6 +213,20 @@ function applyTheme(theme, persist = true) {
   localStorage.setItem("nh_theme", t);
   if (persist) {
     api("/api/settings", { method: "POST", body: JSON.stringify({ theme: t }) }).catch(() => {});
+  }
+}
+
+function applyPalette(palette, notify = false) {
+  const allowed = ["forest", "plum", "indigo", "terracotta"];
+  const p = allowed.includes(palette) ? palette : "forest";
+  document.documentElement.setAttribute("data-palette", p);
+  localStorage.setItem("nh_palette", p);
+  $$("[data-palette-pick]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.palettePick === p);
+  });
+  if (notify) {
+    const names = { forest: "松烟墨绿", plum: "暮影暗紫", indigo: "靛青书卷", terracotta: "赤陶暖棕" };
+    showToast(`已切换书房配色：${names[p]}`);
   }
 }
 
@@ -1979,6 +1994,24 @@ function bindEvents() {
   $("#themeToggleBtn").addEventListener("click", () => {
     const cur = document.documentElement.getAttribute("data-theme");
     applyTheme(cur === "ink" ? "paper" : "ink", true);
+  });
+
+  // Palette color switcher (top quick popover + settings inline grid)
+  $("#paletteMenuBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    $("#palettePopover").classList.toggle("hidden");
+  });
+  document.addEventListener("click", (e) => {
+    const pop = $("#palettePopover");
+    if (pop && !pop.classList.contains("hidden") && !pop.contains(e.target) && e.target !== $("#paletteMenuBtn")) {
+      pop.classList.add("hidden");
+    }
+  });
+  $$("[data-palette-pick]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyPalette(btn.dataset.palettePick, true);
+      $("#palettePopover").classList.add("hidden");
+    });
   });
 
   // Filters

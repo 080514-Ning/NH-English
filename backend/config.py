@@ -19,7 +19,7 @@ PUBLIC_FREE_API_KEY = os.getenv("PUBLIC_FREE_API_KEY", "").strip()
 PUBLIC_FREE_BASE_URL = os.getenv("PUBLIC_FREE_BASE_URL", "https://api.siliconflow.cn/v1").strip()
 PUBLIC_FREE_MODEL = os.getenv("PUBLIC_FREE_MODEL", "Qwen/Qwen2.5-7B-Instruct").strip()
 PUBLIC_FREE_LABEL = os.getenv("PUBLIC_FREE_LABEL", "Qwen2.5-7B 开源免费通道").strip()
-PUBLIC_FREE_DAILY_LIMIT = int(os.getenv("PUBLIC_FREE_DAILY_LIMIT", "40"))
+PUBLIC_FREE_DAILY_LIMIT = int(os.getenv("PUBLIC_FREE_DAILY_LIMIT", "100"))
 
 PROVIDER_PRESETS = {
     "public_free": {

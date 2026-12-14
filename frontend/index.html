@@ -38,7 +38,18 @@
       <button class="btn btn-subtle" id="openSpaceBtn" title="多用户书房口令登录与跨端同步">👤 <span id="spaceBtnLabel" class="space-label-text">书房</span></button>
       <button class="btn btn-subtle hide-xs" id="openGuideBtn">能力地图</button>
       <button class="btn btn-subtle" id="openSettingsBtn">设置</button>
-      <button class="icon-btn" id="themeToggleBtn" title="切换纸/墨主题" aria-label="切换主题">◐</button>
+      <div class="palette-picker-wrap">
+        <button class="palette-dot-btn" id="paletteMenuBtn" title="切换书房配色（松绿 / 暗紫 / 靛青 / 赤陶）" aria-label="切换书房配色">
+          <span class="palette-dot-inner"></span>
+        </button>
+        <div class="palette-popover hidden" id="palettePopover">
+          <button type="button" class="palette-opt" data-palette-pick="forest"><span class="palette-swatch" style="background:#2c5b4f;"></span>松烟墨绿（默认）</button>
+          <button type="button" class="palette-opt" data-palette-pick="plum"><span class="palette-swatch" style="background:#4c2e6f;"></span>暮影暗紫</button>
+          <button type="button" class="palette-opt" data-palette-pick="indigo"><span class="palette-swatch" style="background:#2b4c7e;"></span>靛青书卷</button>
+          <button type="button" class="palette-opt" data-palette-pick="terracotta"><span class="palette-swatch" style="background:#8c4a32;"></span>赤陶暖棕</button>
+        </div>
+      </div>
+      <button class="icon-btn" id="themeToggleBtn" title="切换浅色纸面 / 深色暗夜" aria-label="切换明暗主题">◐</button>
     </div>
   </header>
 
@@ -582,6 +593,16 @@
           <label>API Key（仅私密保存在你的个人浏览器本地；选「站内免费开源模型」或「Ollama 本地模型」可留空）</label>
           <input id="setApiKey" type="password" class="input-field" placeholder="填入你的 API Key（不修改或使用免费开源通道可留空）" />
           <p class="hint-note" id="currentKeyStatus"></p>
+        </div>
+
+        <div class="field">
+          <label>个性书房色系（支持与右上角「◐ 浅色/深色」自由组合，仅保存在你自己的浏览器）</label>
+          <div class="palette-inline-grid">
+            <button type="button" class="palette-opt" data-palette-pick="forest"><span class="palette-swatch" style="background:#2c5b4f;"></span>松烟墨绿</button>
+            <button type="button" class="palette-opt" data-palette-pick="plum"><span class="palette-swatch" style="background:#4c2e6f;"></span>暮影暗紫</button>
+            <button type="button" class="palette-opt" data-palette-pick="indigo"><span class="palette-swatch" style="background:#2b4c7e;"></span>靛青书卷</button>
+            <button type="button" class="palette-opt" data-palette-pick="terracotta"><span class="palette-swatch" style="background:#8c4a32;"></span>赤陶暖棕</button>
+          </div>
         </div>
 
         <div class="form-grid">
