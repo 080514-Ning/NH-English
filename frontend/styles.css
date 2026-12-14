@@ -769,10 +769,38 @@ html, body {
   .card-surface { padding: 14px 15px; }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 600px) {
   .hide-xs { display: none; }
+  .brand-title h1 { display: none; }
   .btn-label-full { display: none; }
   .btn-label-short { display: inline; }
-  .topbar-actions .btn { padding: 6px 10px; font-size: 13px; }
-  .selection-popover { max-width: 94vw; flex-wrap: wrap; justify-content: center; border-radius: 14px; }
+  .topbar { padding: 0 10px; gap: 6px; }
+  .brand-area { gap: 7px; flex-shrink: 0; }
+  .topbar-actions { gap: 6px; flex-shrink: 0; }
+  .topbar-actions .btn { padding: 6px 9px; font-size: 12.5px; }
+  #spaceBtnLabel {
+    display: inline-block;
+    max-width: 56px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+  .icon-btn { width: 34px; height: 34px; font-size: 15px; }
+  .brand-mark { width: 32px; height: 32px; font-size: 13.5px; }
+  .studio { padding: 14px 12px calc(56px + env(safe-area-inset-bottom, 0px)); }
+  .difficulty-strip { padding: 9px 12px; gap: 6px 12px; font-size: 12px; }
+  .audio-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .audio-row #voiceSelect { grid-column: 1 / -1; width: 100%; }
+  .audio-row .speed-group { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); width: 100%; gap: 5px; }
+  .audio-row .speed-group .chip { text-align: center; padding: 6px 2px; }
+  .listen-mode-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .listen-mode-row .label-muted { display: none; }
+  .listen-mode-row .segmented { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); }
+  .listen-mode-row .seg-btn { padding: 7px 4px; font-size: 12.5px; text-align: center; }
+  .selection-popover { max-width: 92vw; }
+}
+
+@media (max-width: 380px) {
+  #spaceBtnLabel { display: none; }
+  .topbar-actions .btn { padding: 6px 8px; }
 }

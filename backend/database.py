@@ -293,7 +293,11 @@ def list_passages(
     if discipline and discipline != "all":
         query += " AND p.discipline = ?"
         params.append(discipline)
-    query += " ORDER BY p.is_custom DESC, p.created_at ASC, p.id ASC"
+    query += (
+        " ORDER BY p.is_custom DESC, "
+        "CASE p.category WHEN 'ielts' THEN 1 WHEN 'cet6' THEN 2 WHEN 'academic' THEN 3 ELSE 4 END ASC, "
+        "p.id ASC"
+    )
     rows = cur.execute(query, params).fetchall()
     conn.close()
 
