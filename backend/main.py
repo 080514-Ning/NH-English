@@ -28,9 +28,11 @@ from .llm_service import (
     evaluate_speaking_mock,
     explain_selected_expression,
     generate_exam_prompt_via_agent,
+    get_public_free_status,
     grade_exam_submission,
     grade_writing,
     parse_custom_text,
+    score_shadowing_pronunciation,
     start_speaking_mock,
     test_connection,
 )
@@ -188,6 +190,14 @@ class SpeakingEvaluatePayload(BaseModel):
     transcript_history: list[dict[str, Any]] = Field(..., min_length=2)
 
 
+class ShadowScorePayload(BaseModel):
+    target_sentence: str = Field(..., min_length=3)
+    spoken_transcript: str = Field(..., min_length=1)
+    duration_sec: float = 0.0
+    asr_confidence: float = 0.0
+    linking_hint: str = ""
+
+
 @app.get("/api/bootstrap")
 def api_bootstrap(
     x_user_space: str | None = Header(default="default"),
@@ -196,14 +206,16 @@ def api_bootstrap(
     raw_settings = db.get_settings()
     safe_settings = dict(raw_settings)
     server_key = raw_settings.get("llm_api_key", "")
+    public_free = get_public_free_status(space)
     safe_settings["server_has_api_key"] = bool(server_key.strip())
     safe_settings["llm_api_key_masked"] = _mask_key(server_key) if space == "default" else ""
-    safe_settings["has_api_key"] = bool(server_key.strip())
+    safe_settings["has_api_key"] = bool(server_key.strip()) or bool(public_free["enabled"])
     safe_settings.pop("llm_api_key", None)
 
     return {
         "user_space": space,
         "settings": safe_settings,
+        "public_free": public_free,
         "providers": PROVIDER_PRESETS,
         "voices": TTS_VOICES,
         "disciplines": DISCIPLINES,
@@ -763,6 +775,31 @@ async def api_speaking_evaluate(
             user_space=space,
         )
         return {"record": record}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/listen/shadow-score")
+async def api_listen_shadow_score(
+    payload: ShadowScorePayload,
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        result = await score_shadowing_pronunciation(
+            target_sentence=payload.target_sentence,
+            spoken_transcript=payload.spoken_transcript,
+            duration_sec=payload.duration_sec,
+            asr_confidence=payload.asr_confidence,
+            linking_hint=payload.linking_hint,
+            llm_override=override,
+            user_space=space,
+        )
+        return result
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

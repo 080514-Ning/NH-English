@@ -153,6 +153,12 @@
             <button class="btn btn-xs btn-subtle hidden" id="resetBlindBtn">↺ 全部恢复盲听</button>
             <button class="btn btn-xs btn-subtle hidden" id="checkClozeBtn">核对挖空</button>
           </div>
+          <div class="shadow-ai-toggle-row">
+            <label class="checkbox-row" style="margin:0;">
+              <input type="checkbox" id="shadowAiScoreToggle" checked />
+              <span>🎙 跟读录音后启用 <strong>AI 发音与语速评分</strong>（同步语音识别对齐 → 逐词热力图 + 音标/重音/连读纠偏）</span>
+            </label>
+          </div>
           <audio id="globalAudio" class="hidden"></audio>
           <div class="audio-status" id="audioStatus">免费神经网络真人级发音（首次生成约 2 秒，随后永久缓存）</div>
         </div>
@@ -550,8 +556,10 @@
         <button class="icon-btn close-modal" data-close="settingsModal">✕</button>
       </div>
       <div class="modal-body">
+        <div id="publicFreeStatusBanner" class="public-free-banner hidden"></div>
+
         <div class="field">
-          <label>AI 接口预设（默认推荐 DeepSeek，亦支持免费 OpenAI 兼容平台或高校免费接口）</label>
+          <label>AI 接口预设（支持站内免费开源模型、DeepSeek、硅基流动、Groq、本地 Ollama 或高校免费接口）</label>
           <select id="setProvider" class="input-field"></select>
           <p class="hint-note" id="providerHint"></p>
         </div>
@@ -567,12 +575,12 @@
           </div>
         </div>
         <div id="cloudCampusWarn" class="warn-banner hidden" style="margin-bottom: 12px;">
-          <span>提醒：当前为 Render 海外云端网页，高校内网 API（如天大 <code>ai.tju.edu.cn</code>）会拦截海外机房导致超时或 502。云端请改用公网可访问的 <strong>DeepSeek / 硅基流动免费版 / 阿里云百炼</strong>；天大校园网免费 API 请在本地电脑版（<code>127.0.0.1:8765</code>）使用。</span>
+          <span>提醒：当前为 Render 海外云端网页，高校内网 API（如天大 <code>ai.tju.edu.cn</code>）会拦截海外机房导致超时或 502。云端请改用公网可访问的 <strong>DeepSeek / 硅基流动免费版 / Groq / 阿里云百炼</strong>；天大校园网免费 API 请在本地电脑版（<code>127.0.0.1:8765</code>）使用。</span>
         </div>
 
         <div class="field">
-          <label>API Key（仅保存在本地 data/studio.db，绝不会上传至 GitHub）</label>
-          <input id="setApiKey" type="password" class="input-field" placeholder="填入你的 API Key（不修改请留空）" />
+          <label>API Key（仅私密保存在你的个人浏览器本地；选「站内免费开源模型」或「Ollama 本地模型」可留空）</label>
+          <input id="setApiKey" type="password" class="input-field" placeholder="填入你的 API Key（不修改或使用免费开源通道可留空）" />
           <p class="hint-note" id="currentKeyStatus"></p>
         </div>
 

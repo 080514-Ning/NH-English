@@ -46,6 +46,9 @@ const state = {
   mediaRecorder: null,
   recordingIdx: null,
   recordings: {},
+  shadowAiScoreEnabled: localStorage.getItem("nh_shadow_ai_score") !== "0",
+  shadowScores: {},
+  shadowRecMeta: null,
   activeRewriteTab: "ielts",
   lastGrading: null,
   examStudioOpen: false,
@@ -126,13 +129,24 @@ async function api(url, options = {}) {
 }
 
 function effectiveHasApiKey() {
+  const pf = state.bootstrap && state.bootstrap.public_free;
+  const isOllama = state.localLlm && (state.localLlm.provider === "ollama" || (state.localLlm.base_url || "").includes("11434"));
   return Boolean(
     (state.localLlm && state.localLlm.api_key) ||
+      isOllama ||
+      (pf && pf.enabled) ||
       (state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.server_has_api_key)
   );
 }
 
 function effectiveModelName() {
+  const pf = state.bootstrap && state.bootstrap.public_free;
+  if (state.localLlm && state.localLlm.provider === "public_free" && pf && pf.enabled) {
+    return pf.label || pf.model;
+  }
+  if (!(state.localLlm && state.localLlm.api_key) && pf && pf.enabled) {
+    return pf.label || pf.model;
+  }
   return (
     (state.localLlm && state.localLlm.model) ||
     (state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.llm_model) ||
@@ -226,11 +240,51 @@ function populateDropdowns() {
   $("#setProvider").innerHTML = Object.entries(providers)
     .map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`)
     .join("");
-  $("#setProvider").value = state.localLlm.provider || settings.llm_provider || "deepseek";
-  $("#setBaseUrl").value = state.localLlm.base_url || settings.llm_base_url || "https://api.deepseek.com";
-  $("#setModel").value = state.localLlm.model || settings.llm_model || "deepseek-chat";
+  const pf = state.bootstrap.public_free || {};
+  const defaultProvider =
+    state.localLlm.provider || (pf.enabled && !settings.server_has_api_key ? "public_free" : settings.llm_provider || "deepseek");
+  $("#setProvider").value = defaultProvider;
+  $("#setBaseUrl").value =
+    state.localLlm.base_url || (defaultProvider === "public_free" ? "__PUBLIC_FREE__" : settings.llm_base_url || "https://api.deepseek.com");
+  $("#setModel").value =
+    state.localLlm.model || (defaultProvider === "public_free" ? pf.model || "Qwen/Qwen2.5-7B-Instruct" : settings.llm_model || "deepseek-chat");
+  renderPublicFreeBanner();
   refreshProviderHint();
   updateKeyStatusText();
+}
+
+function renderPublicFreeBanner() {
+  const el = $("#publicFreeStatusBanner");
+  if (!el || !state.bootstrap) return;
+  const pf = state.bootstrap.public_free || {};
+  el.classList.remove("hidden");
+  if (pf.enabled) {
+    el.classList.remove("inactive");
+    el.innerHTML = `
+      <div>
+        <strong>🆓 站内免费开源模型通道已开启：</strong>${esc(pf.label || pf.model)}（今日剩余 ${pf.remaining_today}/${pf.daily_limit} 次，免填任何 API Key）
+      </div>
+      <button type="button" class="btn btn-xs btn-primary" id="usePublicFreeQuickBtn">一键切换免费通道</button>`;
+    $("#usePublicFreeQuickBtn").addEventListener("click", () => {
+      $("#setProvider").value = "public_free";
+      $("#setBaseUrl").value = "__PUBLIC_FREE__";
+      $("#setModel").value = pf.model || "Qwen/Qwen2.5-7B-Instruct";
+      $("#setApiKey").value = "";
+      state.localLlm = { provider: "public_free", base_url: "__PUBLIC_FREE__", model: pf.model || "", api_key: "" };
+      saveLocalLlmConfig(state.localLlm);
+      refreshProviderHint();
+      checkCloudCampusWarning();
+      updateKeyStatusText();
+      updateApiInlineHint();
+      showToast("已切换至站内免费开源模型通道，免 Key 直接使用！");
+    });
+  } else {
+    el.classList.add("inactive");
+    el.innerHTML = `
+      <div>
+        <strong>关于免费开源模型后端：</strong>当前服务器尚未由站长配置 <code>PUBLIC_FREE_API_KEY</code>。站长在 Render 后台环境变量填入免费的 <strong>硅基流动 (Qwen2.5-7B 永久免费)</strong> 或 <strong>Groq (Llama-3.3-70B 免费)</strong> Key 后，所有访客即可免 Key 开箱即用；本地部署玩家也可直接下拉选择 <strong>Ollama 本地纯开源模型</strong>。
+      </div>`;
+  }
 }
 
 function refreshProviderHint() {
@@ -240,10 +294,17 @@ function refreshProviderHint() {
 
 function updateKeyStatusText() {
   const s = state.bootstrap.settings;
+  const pf = state.bootstrap.public_free || {};
   const localKey = state.localLlm.api_key || "";
-  if (localKey) {
+  if (state.localLlm.provider === "public_free" && pf.enabled) {
+    $("#currentKeyStatus").textContent = `当前使用：🆓 站内免费开源模型通道（${pf.label || pf.model}，免填 Key）`;
+  } else if (state.localLlm.provider === "ollama" || (state.localLlm.base_url || "").includes("11434")) {
+    $("#currentKeyStatus").textContent = `当前使用：Ollama 本地纯开源模型（${effectiveModelName()}，离线免 Key）`;
+  } else if (localKey) {
     const masked = localKey.length > 8 ? `${localKey.slice(0, 4)}****${localKey.slice(-4)}` : "****";
     $("#currentKeyStatus").textContent = `当前使用你的浏览器私密密钥：${masked}（模型：${effectiveModelName()}，不会与他人共享）`;
+  } else if (pf.enabled) {
+    $("#currentKeyStatus").textContent = `未填个人密钥，将自动使用 🆓 站内免费开源通道（${pf.label || pf.model}，今日剩余 ${pf.remaining_today} 次）。`;
   } else if (s.server_has_api_key) {
     $("#currentKeyStatus").textContent = `当前已连通站点默认密钥（模型：${effectiveModelName()}）；也可在此填入你自己的 API Key 覆盖。`;
   } else {
@@ -351,6 +412,7 @@ async function selectPassage(passageId) {
   state.revealedListenSet = new Set();
   state.lastGrading = null;
   state.recordings = {};
+  state.shadowScores = {};
   renderPassageList();
   renderCurrentPassage();
 }
@@ -512,9 +574,15 @@ function renderListenPanel() {
 
       const recUrl = state.recordings[idx];
       const isRec = state.recordingIdx === idx;
+      const shData = state.shadowScores[idx];
       const recHtml = recUrl
-        ? `<div class="shadow-playback"><span>你的跟读录音：</span><audio controls src="${recUrl}"></audio></div>`
+        ? `<div class="shadow-playback">
+             <span>你的跟读录音：</span>
+             <audio controls src="${recUrl}"></audio>
+             ${shData && shData.transcript && !shData.loading ? `<button class="btn btn-xs btn-subtle shadow-rescore-btn" data-idx="${idx}">✦ AI 重评发音</button>` : ""}
+           </div>`
         : "";
+      const diagHtml = renderShadowDiagHtml(idx);
 
       return `
         <div class="listen-card" id="listen-card-${idx}">
@@ -522,13 +590,14 @@ function renderListenPanel() {
             <span class="listen-idx">Sentence 0${idx + 1}</span>
             <div class="listen-controls">
               <button class="btn btn-xs btn-subtle play-sent-btn" data-idx="${idx}">▶ 精听本句</button>
-              <button class="btn btn-xs ${isRec ? "btn-primary" : "btn-subtle"} shadow-rec-btn" data-idx="${idx}">
+              <button class="btn btn-xs ${isRec ? "btn-recording" : "btn-subtle"} shadow-rec-btn" data-idx="${idx}">
                 ${isRec ? "⏹ 停止录音" : "🎙 跟读录音"}
               </button>
             </div>
           </div>
           ${bodyHtml}
           ${recHtml}
+          ${diagHtml}
         </div>`;
     })
     .join("");
@@ -554,10 +623,96 @@ function renderListenPanel() {
   $$(".shadow-rec-btn").forEach((btn) =>
     btn.addEventListener("click", () => toggleShadowRecord(Number(btn.dataset.idx)))
   );
+  $$(".shadow-rescore-btn").forEach((btn) =>
+    btn.addEventListener("click", () => runShadowAiScoring(Number(btn.dataset.idx)))
+  );
+}
+
+function renderShadowDiagHtml(idx) {
+  const sh = state.shadowScores[idx];
+  if (!sh) return "";
+  if (sh.loading) {
+    return `<div class="shadow-diag-card"><div class="hint-note">🎙 正在进行逐词发音对齐与 AI 语音学导师诊断…</div></div>`;
+  }
+  if (sh.error) {
+    return `<div class="shadow-diag-card"><div class="hint-note" style="color:var(--warm);">⚠ ${esc(sh.error)}</div></div>`;
+  }
+  if (!sh.result) return "";
+
+  const m = sh.result.metrics || {};
+  const fb = sh.result.feedback || {};
+  const tokensHtml = (m.tokens || [])
+    .map((t) => {
+      const tip = t.status === "ok" ? "识别准确" : t.status === "fuzzy" ? `疑似偏音（识别为：${t.heard}）` : "疑似漏读或吞音";
+      return `<span class="sh-word ${esc(t.status)}" title="${esc(tip)}">${esc(t.word)}</span>`;
+    })
+    .join("");
+
+  const issuesHtml = (fb.word_issues || [])
+    .map(
+      (w) => `
+      <div class="shadow-issue-row">
+        <strong>${esc(w.word)}</strong> ${w.ipa ? `<span class="label-muted">${esc(w.ipa)}</span>` : ""}
+        ${w.heard_as ? `<span class="badge" style="margin-left:6px;">识别为：${esc(w.heard_as)}</span>` : ""}
+        <div class="hint-note" style="margin-top:3px;">${esc(w.fix)}</div>
+      </div>`
+    )
+    .join("");
+
+  return `
+    <div class="shadow-diag-card">
+      <div class="shadow-diag-head">
+        <div>
+          <span class="badge badge-accent">跟读评分 ${esc(fb.score_100 ?? m.accuracy_pct ?? "-")} / 100</span>
+          <span class="badge badge-warm" style="margin-left:5px;">${esc(fb.ielts_pr_band || "")}</span>
+        </div>
+        <span class="label-muted">词级还原 ${m.accuracy_pct ?? 0}% · 语速 ${m.wpm ? `${m.wpm} WPM` : "-"} · ${m.duration_sec || 0}s</span>
+      </div>
+      ${tokensHtml ? `<div class="shadow-heatmap">${tokensHtml}</div>` : ""}
+      <div style="font-size:13.5px;color:var(--ink-secondary);margin-bottom:6px;">${esc(fb.summary || "")}</div>
+      ${issuesHtml ? `<div class="shadow-issue-list">${issuesHtml}</div>` : ""}
+      ${fb.rhythm_tip ? `<div class="hint-note" style="margin-top:8px;"><strong>节奏与连读建议：</strong>${esc(fb.rhythm_tip)}</div>` : ""}
+      ${fb.honest_note ? `<div class="hint-note" style="margin-top:4px;opacity:0.85;">ℹ ${esc(fb.honest_note)}</div>` : ""}
+    </div>`;
+}
+
+async function runShadowAiScoring(idx) {
+  const p = state.currentPassage;
+  const sh = state.shadowScores[idx];
+  if (!p || !sh || !sh.transcript) return;
+  const sent = p.sentences[idx];
+  sh.loading = true;
+  sh.error = "";
+  renderListenPanel();
+  try {
+    const res = await api("/api/listen/shadow-score", {
+      method: "POST",
+      body: JSON.stringify({
+        target_sentence: sent.text,
+        spoken_transcript: sh.transcript,
+        duration_sec: sh.duration_sec || 0,
+        asr_confidence: sh.confidence || 0,
+        linking_hint: sent.linking || "",
+      }),
+    });
+    sh.loading = false;
+    sh.result = res;
+    renderListenPanel();
+  } catch (err) {
+    sh.loading = false;
+    sh.error = `发音评分失败：${err.message}`;
+    renderListenPanel();
+  }
 }
 
 async function toggleShadowRecord(idx) {
   if (state.mediaRecorder && state.mediaRecorder.state === "recording") {
+    const meta = state.shadowRecMeta;
+    if (meta && meta.recognition) {
+      try {
+        meta.recognition.stop();
+      } catch (_) {}
+    }
     state.mediaRecorder.stop();
     state.recordingIdx = null;
     renderListenPanel();
@@ -568,16 +723,98 @@ async function toggleShadowRecord(idx) {
     return;
   }
   try {
+    stopAudio();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const chunks = [];
     const mr = new MediaRecorder(stream);
+    const useAiScore = Boolean(state.shadowAiScoreEnabled);
+    const meta = {
+      startTs: Date.now(),
+      transcript: "",
+      interim: "",
+      confSum: 0,
+      confCnt: 0,
+      asrError: "",
+      recognition: null,
+    };
+    state.shadowRecMeta = meta;
+
+    if (useAiScore) {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        const rec = new SR();
+        rec.lang = state.voice.startsWith("en-US") ? "en-US" : "en-GB";
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.onresult = (ev) => {
+          let fin = "";
+          let intr = "";
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            const alt = ev.results[i][0];
+            if (ev.results[i].isFinal) {
+              fin += alt.transcript + " ";
+              if (alt.confidence > 0) {
+                meta.confSum += alt.confidence;
+                meta.confCnt += 1;
+              }
+            } else {
+              intr += alt.transcript;
+            }
+          }
+          if (fin.trim()) meta.transcript = (meta.transcript ? meta.transcript + " " : "") + fin.trim();
+          meta.interim = intr.trim();
+        };
+        rec.onerror = (ev) => {
+          if (ev.error !== "no-speech") meta.asrError = ev.error;
+        };
+        try {
+          rec.start();
+          meta.recognition = rec;
+        } catch (_) {}
+      } else {
+        meta.asrError = "unsupported";
+      }
+    }
+
     mr.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
     mr.onstop = () => {
       stream.getTracks().forEach((t) => t.stop());
+      const durationSec = Math.max(0.5, (Date.now() - meta.startTs) / 1000);
       state.recordings[idx] = URL.createObjectURL(new Blob(chunks, { type: "audio/webm" }));
       state.recordingIdx = null;
-      renderListenPanel();
-      showToast("跟读录音完成，可与原声并排对比回放");
+
+      if (!useAiScore) {
+        renderListenPanel();
+        showToast("跟读录音完成，可与原声并排对比回放");
+        return;
+      }
+
+      // Give Web Speech API a brief moment to flush its final result
+      setTimeout(() => {
+        const finalText = (meta.transcript || meta.interim || "").trim();
+        const avgConf = meta.confCnt > 0 ? meta.confSum / meta.confCnt : 0;
+        if (finalText) {
+          state.shadowScores[idx] = {
+            transcript: finalText,
+            duration_sec: durationSec,
+            confidence: avgConf,
+            loading: true,
+            result: null,
+            error: "",
+          };
+          renderListenPanel();
+          runShadowAiScoring(idx);
+        } else {
+          const reason =
+            meta.asrError === "network"
+              ? "录音已保存；但浏览器未能连通 Google 语音识别服务（可开代理或换 Edge 解锁 AI 跟读打分）"
+              : meta.asrError === "unsupported"
+              ? "录音已保存；当前浏览器不支持语音识别转写（推荐 Chrome / Edge 开启 AI 跟读打分）"
+              : "录音已保存；未检测到清晰英文语音内容，请靠近麦克风重试或先回听录音";
+          state.shadowScores[idx] = { transcript: "", loading: false, result: null, error: reason };
+          renderListenPanel();
+        }
+      }, 450);
     };
     state.mediaRecorder = mr;
     state.recordingIdx = idx;
@@ -1802,6 +2039,15 @@ function bindEvents() {
     state.revealedListenSet.clear();
     renderListenPanel();
   });
+  const shadowToggle = $("#shadowAiScoreToggle");
+  if (shadowToggle) {
+    shadowToggle.checked = state.shadowAiScoreEnabled;
+    shadowToggle.addEventListener("change", (e) => {
+      state.shadowAiScoreEnabled = Boolean(e.target.checked);
+      localStorage.setItem("nh_shadow_ai_score", state.shadowAiScoreEnabled ? "1" : "0");
+      showToast(state.shadowAiScoreEnabled ? "已开启跟读录音 AI 发音评分" : "已关闭跟读 AI 评分（仅保留纯录音回放）");
+    });
+  }
   $("#checkClozeBtn").addEventListener("click", () => {
     let total = 0, right = 0;
     $$(".cloze-input").forEach((inp) => {
@@ -2467,11 +2713,12 @@ function bindEvents() {
     const keyVal = $("#setApiKey").value.trim();
 
     // Always store personal API settings privately in this user's own browser localStorage
+    const noPersonalKeyMode = provider === "public_free" || provider === "ollama";
     const nextLocal = {
       provider,
-      base_url,
+      base_url: provider === "public_free" ? "__PUBLIC_FREE__" : base_url,
       model,
-      api_key: keyVal || state.localLlm.api_key || "",
+      api_key: noPersonalKeyMode ? "" : keyVal || state.localLlm.api_key || "",
     };
     state.localLlm = nextLocal;
     saveLocalLlmConfig(nextLocal);

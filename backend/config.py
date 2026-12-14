@@ -15,7 +15,20 @@ AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 load_dotenv(BASE_DIR / ".env")
 
+PUBLIC_FREE_API_KEY = os.getenv("PUBLIC_FREE_API_KEY", "").strip()
+PUBLIC_FREE_BASE_URL = os.getenv("PUBLIC_FREE_BASE_URL", "https://api.siliconflow.cn/v1").strip()
+PUBLIC_FREE_MODEL = os.getenv("PUBLIC_FREE_MODEL", "Qwen/Qwen2.5-7B-Instruct").strip()
+PUBLIC_FREE_LABEL = os.getenv("PUBLIC_FREE_LABEL", "Qwen2.5-7B 开源免费通道").strip()
+PUBLIC_FREE_DAILY_LIMIT = int(os.getenv("PUBLIC_FREE_DAILY_LIMIT", "40"))
+
 PROVIDER_PRESETS = {
+    "public_free": {
+        "name": "🆓 站内免费开源模型（免填 Key，开箱即用）",
+        "base_url": "__PUBLIC_FREE__",
+        "default_model": PUBLIC_FREE_MODEL,
+        "models": [PUBLIC_FREE_MODEL],
+        "hint": "由站长在服务器后台托管的开源大模型公共免费通道（如硅基流动永久免费 Qwen2.5-7B / Groq 免费 Llama-3.3-70B），访客无需填写任何 API Key 即可体验；若提示未开启，可在下方切换自己的 API Key。",
+    },
     "deepseek": {
         "name": "DeepSeek 官方 API",
         "base_url": "https://api.deepseek.com",
@@ -24,25 +37,32 @@ PROVIDER_PRESETS = {
         "hint": "性价比极高，新账号通常含免费体验额度；前往 platform.deepseek.com 申请 Key。",
     },
     "siliconflow": {
-        "name": "硅基流动 SiliconFlow（含免费 DeepSeek）",
+        "name": "硅基流动 SiliconFlow（含永久免费开源模型）",
         "base_url": "https://api.siliconflow.cn/v1",
-        "default_model": "deepseek-ai/DeepSeek-V3",
+        "default_model": "Qwen/Qwen2.5-7B-Instruct",
         "models": [
-            "deepseek-ai/DeepSeek-V3",
-            "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
             "Qwen/Qwen2.5-7B-Instruct",
+            "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+            "deepseek-ai/DeepSeek-V3",
         ],
-        "hint": "注册即送免费额度且部分开源小模型永久免费，完全兼容 OpenAI 格式。",
+        "hint": "Qwen2.5-7B 等开源模型永久免费，注册即送额度，非常适合用来开启站内公共免费通道或个人自用。",
+    },
+    "groq": {
+        "name": "Groq 开源高速通道（Llama 3.3 70B 免费额度）",
+        "base_url": "https://api.groq.com/openai/v1",
+        "default_model": "llama-3.3-70b-versatile",
+        "models": ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
+        "hint": "海外极速开源推理平台（Render 云端访问速度 <1 秒），每日提供慷慨免费额度。",
     },
     "openrouter": {
-        "name": "OpenRouter（含免费 DeepSeek 模型）",
+        "name": "OpenRouter（含免费开源模型 :free）",
         "base_url": "https://openrouter.ai/api/v1",
-        "default_model": "deepseek/deepseek-chat-v3-0324:free",
+        "default_model": "meta-llama/llama-3.3-70b-instruct:free",
         "models": [
+            "meta-llama/llama-3.3-70b-instruct:free",
             "deepseek/deepseek-chat-v3-0324:free",
-            "deepseek/deepseek-r1:free",
         ],
-        "hint": "提供带 :free 后缀的免费 DeepSeek 模型端点，适合全球开源用户零成本试用。",
+        "hint": "提供带 :free 后缀的免费开源模型端点，适合全球开源用户零成本试用。",
     },
     "dashscope": {
         "name": "阿里云百炼 DashScope",
@@ -51,12 +71,19 @@ PROVIDER_PRESETS = {
         "models": ["qwen-plus", "qwen-flash", "deepseek-v3"],
         "hint": "阿里云百炼 OpenAI 兼容接口，支持千问与 DeepSeek 系列模型。",
     },
+    "ollama": {
+        "name": "Ollama 本地纯开源模型（100% 离线免 Key）",
+        "base_url": "http://127.0.0.1:11434/v1",
+        "default_model": "qwen2.5:7b",
+        "models": ["qwen2.5:7b", "llama3.1:8b", "deepseek-r1:7b"],
+        "hint": "适合本地部署玩家：安装 Ollama 并拉取开源模型即可完全离线、零成本、无需任何 API Key 运行。",
+    },
     "custom": {
         "name": "自定义 / 高校免费 API（OpenAI 兼容）",
         "base_url": "",
         "default_model": "",
         "models": [],
-        "hint": "可自由填入高校免费大模型端点（如校园内部 API）、Ollama 本地模型或任意中转地址。",
+        "hint": "可自由填入高校免费大模型端点（如天大校园内部 API）或任意 OpenAI 兼容中转地址。",
     },
 }
 

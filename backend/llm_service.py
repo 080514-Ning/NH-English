@@ -1,13 +1,53 @@
 from __future__ import annotations
 
+from datetime import date
+from difflib import SequenceMatcher
 import json
 import re
 from typing import Any
 import httpx
 from openai import APIConnectionError, APITimeoutError, AsyncOpenAI
 
+from .config import (
+    PUBLIC_FREE_API_KEY,
+    PUBLIC_FREE_BASE_URL,
+    PUBLIC_FREE_DAILY_LIMIT,
+    PUBLIC_FREE_LABEL,
+    PUBLIC_FREE_MODEL,
+)
 from .database import get_settings
 from .research_service import search_academic_sources
+
+_PUBLIC_QUOTA_BUCKETS: dict[str, int] = {}
+
+
+def get_public_free_status(user_space: str = "default") -> dict[str, Any]:
+    enabled = bool(PUBLIC_FREE_API_KEY)
+    today_key = f"{date.today().isoformat()}:{user_space}"
+    used = _PUBLIC_QUOTA_BUCKETS.get(today_key, 0)
+    return {
+        "enabled": enabled,
+        "label": PUBLIC_FREE_LABEL,
+        "model": PUBLIC_FREE_MODEL,
+        "daily_limit": PUBLIC_FREE_DAILY_LIMIT,
+        "used_today": used,
+        "remaining_today": max(0, PUBLIC_FREE_DAILY_LIMIT - used) if enabled else 0,
+    }
+
+
+def _consume_public_quota(user_space: str = "default") -> None:
+    today_prefix = date.today().isoformat()
+    # Prune stale date keys lightly
+    for k in list(_PUBLIC_QUOTA_BUCKETS.keys()):
+        if not k.startswith(today_prefix):
+            _PUBLIC_QUOTA_BUCKETS.pop(k, None)
+    key = f"{today_prefix}:{user_space}"
+    used = _PUBLIC_QUOTA_BUCKETS.get(key, 0)
+    if used >= PUBLIC_FREE_DAILY_LIMIT:
+        raise RuntimeError(
+            f"当前书房今日免费开源模型额度已达上限（{PUBLIC_FREE_DAILY_LIMIT} 次/天）。你可以在右上角【设置】切换为你自己的 API Key 继续无限使用。"
+        )
+    _PUBLIC_QUOTA_BUCKETS[key] = used + 1
 
 
 def _repair_json_quotes(text: str) -> str:
@@ -156,23 +196,47 @@ def _format_llm_network_error(exc: Exception, base_url: str) -> RuntimeError:
 def _get_client_and_model(
     llm_override: dict[str, str] | None = None,
     fast_timeout: bool = False,
+    user_space: str = "default",
 ) -> tuple[AsyncOpenAI, str, str]:
     override = llm_override or {}
     settings = get_settings()
-    api_key = (override.get("api_key") or "").strip() or settings.get("llm_api_key", "").strip()
-    base_url = (
-        (override.get("base_url") or "").strip()
-        or settings.get("llm_base_url", "").strip()
-        or "https://api.deepseek.com"
+    req_provider = (override.get("provider") or "").strip().lower()
+    req_base = (override.get("base_url") or "").strip()
+    req_key = (override.get("api_key") or "").strip()
+    req_model = (override.get("model") or "").strip()
+
+    use_public_free = (
+        req_provider == "public_free"
+        or req_base == "__PUBLIC_FREE__"
+        or (not req_key and not settings.get("llm_api_key", "").strip() and bool(PUBLIC_FREE_API_KEY))
     )
-    model = (
-        (override.get("model") or "").strip()
-        or settings.get("llm_model", "").strip()
-        or "deepseek-chat"
-    )
+
+    if use_public_free:
+        if not PUBLIC_FREE_API_KEY:
+            raise RuntimeError(
+                "站内公共免费开源模型通道尚未由站长开启（站长可在 Render 环境变量填入免费的硅基流动或 Groq API Key 立即开启）。你也可以点击右上角【设置】切换为自己的 DeepSeek / 阿里云百炼 / 本地 Ollama 开源模型。"
+            )
+        _consume_public_quota(user_space)
+        timeout = 18.0 if fast_timeout else 45.0
+        client = AsyncOpenAI(
+            api_key=PUBLIC_FREE_API_KEY,
+            base_url=PUBLIC_FREE_BASE_URL,
+            timeout=timeout,
+            max_retries=0,
+        )
+        return client, PUBLIC_FREE_MODEL, PUBLIC_FREE_BASE_URL
+
+    base_url = req_base or settings.get("llm_base_url", "").strip() or "https://api.deepseek.com"
+    model = req_model or settings.get("llm_model", "").strip() or "deepseek-chat"
+    api_key = req_key or settings.get("llm_api_key", "").strip()
+
+    # Local Ollama open-source server requires no real API key
+    if not api_key and ("11434" in base_url or req_provider == "ollama"):
+        api_key = "ollama"
+
     if not api_key:
         raise RuntimeError(
-            "尚未配置 AI API Key。请点击右上角【设置】填入你的 DeepSeek API Key（或免费硅基流动 / OpenRouter / 阿里云百炼接口）。密钥仅保存在你的个人浏览器本地。"
+            "尚未配置 AI API Key。请点击右上角【设置】选择「🆓 站内免费开源模型」（若站长已开启），或填入你自己的 DeepSeek / 硅基流动 / Groq / Ollama 接口。"
         )
     # Plain float timeout avoids httpx/httpx2 mismatch across Python/OpenAI SDK versions,
     # and keeps short tasks well under Render's 30s gateway limit to prevent raw 502 errors.
@@ -1042,3 +1106,146 @@ async def parse_custom_text(
         "sample_rewrite": "",
         "source_note": "用户手动离线导入",
     }
+
+
+def _norm_word(w: str) -> str:
+    return re.sub(r"[^a-z0-9']", "", w.lower())
+
+
+def align_shadowing_words(target_sentence: str, spoken_transcript: str) -> dict[str, Any]:
+    """Deterministic word-level alignment comparing target sentence vs ASR transcript."""
+    raw_targets = [w for w in target_sentence.strip().split() if w]
+    norm_targets = [_norm_word(w) for w in raw_targets]
+    raw_spoken = [w for w in spoken_transcript.strip().split() if w]
+    norm_spoken = [_norm_word(w) for w in raw_spoken]
+
+    sm = SequenceMatcher(None, norm_targets, norm_spoken)
+    tokens: list[dict[str, Any]] = []
+    matched = 0
+    mismatches: list[dict[str, str]] = []
+
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            for idx in range(i1, i2):
+                matched += 1
+                tokens.append({"word": raw_targets[idx], "status": "ok", "heard": raw_spoken[j1 + (idx - i1)]})
+        elif tag == "replace":
+            heard_chunk = " ".join(raw_spoken[j1:j2])
+            for idx in range(i1, i2):
+                tokens.append({"word": raw_targets[idx], "status": "fuzzy", "heard": heard_chunk})
+                mismatches.append({"target": raw_targets[idx], "heard": heard_chunk or "(模糊)"})
+        elif tag == "delete":
+            for idx in range(i1, i2):
+                tokens.append({"word": raw_targets[idx], "status": "missed", "heard": ""})
+                mismatches.append({"target": raw_targets[idx], "heard": "(漏读或吞音)"})
+
+    total = max(1, len(raw_targets))
+    accuracy_pct = round((matched / total) * 100)
+    return {
+        "tokens": tokens,
+        "accuracy_pct": accuracy_pct,
+        "matched_count": matched,
+        "total_words": len(raw_targets),
+        "mismatches": mismatches[:8],
+    }
+
+
+async def score_shadowing_pronunciation(
+    target_sentence: str,
+    spoken_transcript: str,
+    duration_sec: float = 0.0,
+    asr_confidence: float = 0.0,
+    linking_hint: str = "",
+    llm_override: dict[str, str] | None = None,
+    user_space: str = "default",
+) -> dict[str, Any]:
+    """
+    Shadowing pronunciation & fluency evaluator:
+    1. Always computes exact deterministic word-level alignment + WPM + accuracy.
+    2. Calls AI phonetics coach (user API key or server public free open-source model)
+       for actionable IPA / stress / linking diagnostics.
+    """
+    alignment = align_shadowing_words(target_sentence, spoken_transcript)
+    spoken_words = len([w for w in spoken_transcript.strip().split() if w])
+    wpm = round((spoken_words / duration_sec) * 60) if duration_sec >= 1.5 and spoken_words > 0 else 0
+    conf_pct = round(asr_confidence * 100) if 0 < asr_confidence <= 1.0 else round(asr_confidence)
+
+    base_metrics = {
+        "accuracy_pct": alignment["accuracy_pct"],
+        "wpm": wpm,
+        "duration_sec": round(duration_sec, 1),
+        "confidence_pct": conf_pct,
+        "tokens": alignment["tokens"],
+        "mismatches": alignment["mismatches"],
+    }
+
+    try:
+        client, model, base_url = _get_client_and_model(
+            llm_override, fast_timeout=True, user_space=user_space
+        )
+    except RuntimeError as exc:
+        # Graceful local-only alignment result if no AI key & no public pool yet
+        return {
+            "metrics": base_metrics,
+            "ai_used": False,
+            "feedback": {
+                "score_100": alignment["accuracy_pct"],
+                "ielts_pr_band": f"词级还原 {alignment['accuracy_pct']}%",
+                "summary": f"已完成本地词级跟读对齐（还原度 {alignment['accuracy_pct']}%，语速约 {wpm} WPM）。{exc}",
+                "word_issues": [
+                    {
+                        "word": m["target"],
+                        "ipa": "",
+                        "heard_as": m["heard"],
+                        "fix": "可点击原句「🔊」反复慢速听辨该词的重音与词尾辅音，再重录对比。",
+                    }
+                    for m in alignment["mismatches"][:4]
+                ],
+                "rhythm_tip": linking_hint or "建议配合 0.9x 原声跟读 2 遍，重点模仿实词重读与虚词弱读节奏。",
+                "honest_note": "本地逐词对齐基于浏览器语音识别转写结果，配合录音回听可直观自查发音细节。",
+            },
+        }
+
+    mismatch_text = (
+        "\n".join(f"- 原词: {m['target']} -> 识别成了: {m['heard']}" for m in alignment["mismatches"])
+        or "无明显词级偏差（全句完整识别准确！）"
+    )
+
+    prompt = f"""你是一位严苛、专业的英语语音学与雅思口语跟读导师（熟悉中国大学生常见英文发音问题：元音饱满度不够、词尾爆破/复数吞音、多音节重音错位、逐字蹦词无弱读）。
+学习者刚刚跟读了以下英文句子，系统已通过语音识别拿到转写与逐词对齐结果：
+
+【标准原句】：{target_sentence}
+【学习者读出的识别文本】：{spoken_transcript}
+【客观统计】：词级还原度 {alignment['accuracy_pct']}%｜语速 {wpm} WPM（参考母语自然朗读约 130~160 WPM）｜耗时 {duration_sec:.1f} 秒｜语音引擎置信度 {conf_pct}%
+【已有连读提示】：{linking_hint or '无'}
+【疑似读偏/吞音/漏读词清单】：
+{mismatch_text}
+
+请基于以上真实对齐数据给出极度具体、可操作的发音纠偏建议（绝不假装自己听到了原始音频波形，必须诚实立足识别偏差与本句语音学难点）。
+严格返回合法 JSON（注意：字符串值内部严禁出现英文双引号 "，音标请用 /.../，引用请用「」或单引号）：
+{{
+  "score_100": 82,
+  "ielts_pr_band": "约 PR 6.5（请给客观参考档位）",
+  "summary": "2句直白总评：先肯定节奏或准确度亮点，再一针见血指出本句最影响听感清晰度的 1~2 个发音点",
+  "word_issues": [
+    {{
+      "word": "需要重点纠正的英文词（优先挑清单里的偏差词；若全对则挑本句 1~2 个高难重音/连读词）",
+      "ipa": "/国际音标/",
+      "heard_as": "刚才被识别成什么（或：已读准，进阶打磨重音）",
+      "fix": "具体口腔/重音/尾音改法（20~45字，直击要害）"
+    }}
+  ],
+  "rhythm_tip": "结合本句意群与学习者实际语速（{wpm} WPM）给出的连读、弱读与停顿节奏建议（35~70字）",
+  "honest_note": "本评分基于语音识别对齐与置信度推演，建议点击上方回听自己的录音并与原声对比校正语调。"
+}}"""
+
+    try:
+        fb = await _chat_json(
+            client,
+            model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.3,
+        )
+        return {"metrics": base_metrics, "ai_used": True, "feedback": fb}
+    except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+        raise _format_llm_network_error(exc, base_url) from exc
