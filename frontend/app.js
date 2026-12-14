@@ -237,10 +237,13 @@ function populateDropdowns() {
   $("#discoverDisciplineSelect").value = defDisc;
   $("#importDisciplineSelect").value = defDisc;
 
-  $("#setProvider").innerHTML = Object.entries(providers)
-    .map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`)
-    .join("");
   const pf = state.bootstrap.public_free || {};
+  $("#setProvider").innerHTML = Object.entries(providers)
+    .map(([k, v]) => {
+      const suffix = k === "public_free" && !pf.enabled ? "（待站长开启）" : "";
+      return `<option value="${k}">${esc(v.name)}${suffix}</option>`;
+    })
+    .join("");
   const defaultProvider =
     state.localLlm.provider || (pf.enabled && !settings.server_has_api_key ? "public_free" : settings.llm_provider || "deepseek");
   $("#setProvider").value = defaultProvider;

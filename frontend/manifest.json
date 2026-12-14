@@ -4,8 +4,8 @@
   "description": "六级 · 雅思 · 跨学科学术英语精听精读工作台",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f5f1e8",
-  "theme_color": "#2c5b4f",
+  "background_color": "#f6f3f9",
+  "theme_color": "#3d2459",
   "icons": [
     {
       "src": "/static/icon.svg",

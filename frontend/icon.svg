@@ -1,6 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#2c5b4f"/>
-  <rect x="34" y="34" width="444" height="444" rx="84" fill="none" stroke="#f5f1e8" stroke-opacity="0.22" stroke-width="6"/>
-  <text x="256" y="295" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="210" font-weight="700" fill="#fcfaf4" letter-spacing="4">NH</text>
-  <text x="256" y="378" text-anchor="middle" font-family="system-ui, sans-serif" font-size="44" fill="#d9e7e2" letter-spacing="10">ENGLISH</text>
+  <defs>
+    <linearGradient id="plumBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#452866"/>
+      <stop offset="100%" stop-color="#221236"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#plumBg)"/>
+  <rect x="34" y="34" width="444" height="444" rx="84" fill="none" stroke="#e9dff7" stroke-opacity="0.26" stroke-width="6"/>
+  <text x="256" y="295" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="210" font-weight="700" fill="#fbf9fe" letter-spacing="4">NH</text>
+  <text x="256" y="378" text-anchor="middle" font-family="system-ui, sans-serif" font-size="44" fill="#d8c8ee" letter-spacing="10">ENGLISH</text>
 </svg>

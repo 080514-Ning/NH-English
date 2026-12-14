@@ -267,7 +267,10 @@ async def _free_public_translate_fallback(expression: str, context_sentence: str
         return None
     phonetic = ""
     meaning = ""
-    async with httpx.AsyncClient(timeout=4.5, follow_redirects=True) as client:
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    }
+    async with httpx.AsyncClient(timeout=6.0, follow_redirects=True, headers=headers) as client:
         # 1. Optional phonetic lookup for single words
         if " " not in expr and len(expr) <= 32:
             try:
@@ -285,21 +288,24 @@ async def _free_public_translate_fallback(expression: str, context_sentence: str
                 pass
 
         # 2. Tier 1: Google Translate public GTX endpoint (fast on Render US & handles multi-word phrases well)
-        try:
-            gr = await client.get(
-                "https://translate.googleapis.com/translate_a/single",
-                params={"client": "gtx", "sl": "en", "tl": "zh-CN", "dt": "t", "q": expr},
-            )
-            if gr.status_code == 200:
-                payload = gr.json()
-                if isinstance(payload, list) and payload and isinstance(payload[0], list):
-                    parts = [seg[0] for seg in payload[0] if isinstance(seg, list) and seg and seg[0]]
-                    meaning = "".join(parts).strip()
-        except Exception:
-            pass
+        for client_tag in ("gtx", "dict-chrome-ex"):
+            if meaning:
+                break
+            try:
+                gr = await client.get(
+                    "https://translate.googleapis.com/translate_a/single",
+                    params={"client": client_tag, "sl": "en", "tl": "zh-CN", "dt": "t", "q": expr},
+                )
+                if gr.status_code == 200:
+                    payload = gr.json()
+                    if isinstance(payload, list) and payload and isinstance(payload[0], list):
+                        parts = [seg[0] for seg in payload[0] if isinstance(seg, list) and seg and seg[0]]
+                        meaning = "".join(parts).strip()
+            except Exception:
+                pass
 
-        # 3. Tier 2: Youdao Suggest dictionary (fast in China & overseas for words/collocations)
-        if not meaning:
+        # 3. Tier 2: Youdao Suggest dictionary (fast in China & overseas for words/short collocations)
+        if not meaning and len(expr.split()) <= 4:
             try:
                 yr = await client.get(
                     "https://dict.youdao.com/suggest",
@@ -312,7 +318,7 @@ async def _free_public_translate_fallback(expression: str, context_sentence: str
             except Exception:
                 pass
 
-        # 4. Tier 3: MyMemory free translation API
+        # 4. Tier 3: MyMemory free translation API (skip warning messages)
         if not meaning:
             try:
                 tr = await client.get(
@@ -320,7 +326,9 @@ async def _free_public_translate_fallback(expression: str, context_sentence: str
                     params={"q": expr, "langpair": "en|zh-CN"},
                 )
                 if tr.status_code == 200:
-                    meaning = ((tr.json().get("responseData") or {}).get("translatedText") or "").strip()
+                    txt = ((tr.json().get("responseData") or {}).get("translatedText") or "").strip()
+                    if txt and "MYMEMORY WARNING" not in txt.upper():
+                        meaning = txt
             except Exception:
                 pass
 
@@ -329,9 +337,10 @@ async def _free_public_translate_fallback(expression: str, context_sentence: str
     return {
         "front": expr,
         "phonetic": phonetic,
-        "back": f"{meaning}（基础词典兜底释义；配置公网 AI API 后可显示深度语境与学术搭配）",
+        "back": f"{meaning}（基础词典兜底释义；开启公共免费通道或填入公网 AI Key 后可显示深度学术语境解析）",
         "tag": "Highlight",
         "context_sentence": context_sentence,
+        "_is_fallback": True,
     }
 
 
