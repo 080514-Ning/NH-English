@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261215v5" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261215v6" />
 </head>
 <body>
   <!-- Top Quiet Header (Streamlined Plan B: 3 Primary Destinations + Unified Menu) -->
@@ -334,119 +334,150 @@
           <button class="seg-btn" data-emode="ielts_speaking">🎙 雅思口语</button>
         </div>
 
-        <!-- Panel 0: Chronological CET-6 & IELTS Listening / Reading MCQ Drill Bank -->
+        <!-- Panel 0: Clean 2-Step CET-6 / IELTS Listening & Reading Drill Studio -->
         <div id="examDrillWorkspace">
-          <div class="card-surface" style="margin-bottom: 14px;">
-            <div class="agent-prompt-bar">
-              <div class="agent-bar-head-row">
-                <div class="agent-bar-title">🤖 智能体按年份 / 话题一键生成听读刷题套卷</div>
-                <button type="button" class="btn btn-xs btn-subtle" id="refreshDrillChipsBtn">↻ 换一批推荐</button>
-              </div>
-              <div class="agent-bar-controls">
-                <select id="drillAgentExam" class="select-compact">
-                  <option value="cet6">六级 CET-6</option>
-                  <option value="ielts">雅思 IELTS</option>
-                </select>
-                <select id="drillAgentSkill" class="select-compact">
-                  <option value="listening">听力选择题</option>
-                  <option value="reading">阅读选择题</option>
-                </select>
-                <input id="drillAgentTopicInput" class="input-field" placeholder="可选：输入年份或话题（如 2025年12月六级听力 / 剑桥19阅读）" />
-                <button class="btn btn-primary" id="drillAgentGenBtn">🤖 生成新套题</button>
-              </div>
-              <div class="quick-topic-chips" id="drillAgentQuickChips" style="margin-top:8px;"></div>
+          <!-- Step A: Clean Exam Hub (Default view: no sample clutter opened upfront) -->
+          <div id="drillHubView">
+            <div class="drill-exam-tabs" id="drillExamFilter">
+              <button type="button" class="drill-exam-bigtab active" data-dexam="cet6">
+                <span class="deb-icon">📘</span>
+                <div>
+                  <div class="deb-title">大学英语六级（CET-6）</div>
+                  <div class="deb-sub">按 2023–2025 年份有序编排 · 听力讲座 &amp; 仔细阅读</div>
+                </div>
+              </button>
+              <button type="button" class="drill-exam-bigtab" data-dexam="ielts">
+                <span class="deb-icon">🎓</span>
+                <div>
+                  <div class="deb-title">雅思学术类（IELTS）</div>
+                  <div class="deb-sub">剑桥真题风 · Section 4 听力 &amp; Reading TFNG 专项</div>
+                </div>
+              </button>
             </div>
 
-            <div class="drill-filter-row" style="margin-top:12px;">
-              <div class="segmented" id="drillExamFilter">
-                <button class="seg-btn active" data-dexam="all">全部考试</button>
-                <button class="seg-btn" data-dexam="cet6">六级（按年份）</button>
-                <button class="seg-btn" data-dexam="ielts">雅思（剑桥风）</button>
+            <div class="desktop-split-grid drill-hub-split">
+              <!-- Left Column: Existing Sets Catalog for Chosen Exam -->
+              <div class="card-surface split-col">
+                <div class="drill-filter-row" style="margin-bottom:12px;">
+                  <strong id="drillCatalogHeading" style="font-size:15px;">📘 六级已有套题（点选立即开刷）</strong>
+                  <div class="segmented" id="drillSkillFilter">
+                    <button class="seg-btn active" data-dskill="all">全部</button>
+                    <button class="seg-btn" data-dskill="listening">🎧 听力</button>
+                    <button class="seg-btn" data-dskill="reading">📖 阅读</button>
+                  </div>
+                </div>
+                <div id="drillSetCatalog" class="drill-catalog-list"></div>
               </div>
-              <div class="segmented" id="drillSkillFilter">
-                <button class="seg-btn active" data-dskill="all">听+读</button>
-                <button class="seg-btn" data-dskill="listening">🎧 听力</button>
-                <button class="seg-btn" data-dskill="reading">📖 阅读</button>
+
+              <!-- Right Column: AI Agent Discovering NEW Out-of-Bank Past Exams -->
+              <div class="card-surface split-col">
+                <div class="agent-bar-head-row">
+                  <div class="agent-bar-title">🤖 AI 寻库外新真题（自动避开已有题目）</div>
+                  <button type="button" class="btn btn-xs btn-subtle" id="refreshDrillChipsBtn">↻ 换一批库外推荐</button>
+                </div>
+                <p class="hint-note" style="margin:0 0 12px;">
+                  以下推荐均已自动排除当前题库里已有的年份/篇目，点击按钮即可由 AI 生成全新套题并直接开始做题：
+                </p>
+                <div class="quick-topic-chips" id="drillAgentQuickChips" style="margin-bottom:14px;"></div>
+
+                <div class="drill-custom-gen-box">
+                  <div class="label-muted" style="font-weight:600;margin-bottom:8px;">或手动指定你想刷的年份 / 话题：</div>
+                  <div class="agent-bar-controls">
+                    <select id="drillAgentSkill" class="select-compact">
+                      <option value="listening">🎧 听力选择题</option>
+                      <option value="reading">📖 阅读选择题</option>
+                    </select>
+                    <input id="drillAgentTopicInput" class="input-field" placeholder="如：2022年12月六级听力 / 剑桥17阅读" />
+                    <button class="btn btn-primary" id="drillAgentGenBtn">生成并开刷</button>
+                  </div>
+                </div>
               </div>
             </div>
-
-            <div id="drillSetCatalog" class="drill-catalog-grid" style="margin-top:12px;"></div>
           </div>
 
-          <div id="activeDrillStage" class="card-surface hidden">
-            <div class="drill-stage-head">
-              <div>
+          <!-- Step B: Clean Left-Passage / Right-Questions Exam Stage (Shown ONLY after user picks a set) -->
+          <div id="activeDrillStage" class="hidden">
+            <div class="card-surface drill-active-topbar">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-xs btn-subtle" id="drillBackToHubBtn">← 返回套题选单</button>
                 <span class="badge badge-accent" id="drillActiveBadge"></span>
-                <h3 id="drillActiveTitle" style="margin:6px 0 2px;font-family:var(--serif);font-size:20px;"></h3>
-                <div class="hint-note" id="drillActiveNote"></div>
+                <strong id="drillActiveTitle" style="font-family:var(--serif);font-size:16px;"></strong>
               </div>
               <div id="drillScorePill" class="hidden"></div>
             </div>
 
-            <!-- Listening Audio Bar (shown for listening drills) -->
-            <div id="drillAudioBox" class="drill-audio-box hidden">
-              <div class="audio-row">
-                <button class="btn btn-primary" id="drillPlayAudioBtn">▶ 播放本套听力原声</button>
-                <button class="btn btn-subtle" id="drillStopAudioBtn">■ 停止</button>
-                <button class="btn btn-xs btn-subtle" id="drillToggleScriptBtn">👁 查看听力原文</button>
+            <div class="desktop-split-grid drill-stage-split">
+              <!-- Left Pane: Audio / Reading Passage -->
+              <div class="card-surface split-pane">
+                <div class="hint-note" id="drillActiveNote" style="margin-bottom:10px;"></div>
+                <div id="drillAudioBox" class="drill-audio-box hidden">
+                  <div class="audio-row">
+                    <button class="btn btn-primary" id="drillPlayAudioBtn">▶ 播放本套听力原声</button>
+                    <button class="btn btn-subtle" id="drillStopAudioBtn">■ 停止</button>
+                    <button class="btn btn-xs btn-subtle" id="drillToggleScriptBtn">👁 查看听力原文</button>
+                  </div>
+                  <div class="hint-note" style="margin-top:6px;">建议先不看原文直接听音在右侧作答，交卷后自动展开原文对照出题句。</div>
+                </div>
+                <div id="drillPassageBox" class="drill-passage-box"></div>
               </div>
-              <div class="hint-note" style="margin-top:6px;">建议先不看原文直接听音作答，交卷后自动展开完整原文对照出题句。</div>
-            </div>
 
-            <!-- Passage / Transcript Box -->
-            <div id="drillPassageBox" class="drill-passage-box"></div>
-
-            <!-- Questions Stack -->
-            <div id="drillQuestionsList" class="drill-questions-list"></div>
-
-            <div class="editor-actions" style="margin-top:16px;">
-              <button class="btn btn-subtle" id="drillResetBtn">↺ 清空重做本套</button>
-              <button class="btn btn-primary" id="drillSubmitBtn">✅ 交卷自动判分与解析</button>
+              <!-- Right Pane: Interactive MCQ + Instant Grading -->
+              <div class="card-surface split-pane">
+                <div id="drillQuestionsList" class="drill-questions-list"></div>
+                <div class="editor-actions" style="margin-top:16px;">
+                  <button class="btn btn-subtle" id="drillResetBtn">↺ 清空重做</button>
+                  <button class="btn btn-primary" id="drillSubmitBtn">✅ 交卷自动判分与解析</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- Panel A: Writing & Translation Studio -->
+        <!-- Panel A: Writing & Translation Studio (Desktop Left-Prompt / Right-Editor Split) -->
         <div id="examWritingWorkspace" class="hidden">
-          <div class="card-surface" style="margin-bottom: 14px;">
-            <div class="agent-prompt-bar">
-              <div class="agent-bar-head-row">
-                <div class="agent-bar-title">🤖 智能体无限出题 / 指定年份寻真题（点击下方按钮直接出题）</div>
-                <button type="button" class="btn btn-xs btn-subtle" id="refreshExamChipsBtn">↻ 换一批推荐</button>
+          <div class="desktop-split-grid writing-split-grid">
+            <!-- Left Column: AI Out-of-Bank Prompt Agent + Prompt / Source Passage -->
+            <div class="card-surface split-pane">
+              <div class="agent-prompt-bar">
+                <div class="agent-bar-head-row">
+                  <div class="agent-bar-title">🤖 寻库外新真题（点击按钮直接出题）</div>
+                  <button type="button" class="btn btn-xs btn-subtle" id="refreshExamChipsBtn">↻ 换一批</button>
+                </div>
+                <div class="agent-bar-controls">
+                  <input id="examAgentTopicInput" class="input-field" placeholder="指定年份如 2025年12月六级 / 剑桥19，或任意话题" />
+                  <select id="examAgentLengthSelect" class="select-compact"></select>
+                  <button class="btn btn-primary" id="examAgentGenBtn">寻新题</button>
+                </div>
+                <div class="quick-topic-chips" id="examAgentQuickChips" style="margin-top:8px;"></div>
               </div>
-              <div class="agent-bar-controls">
-                <input id="examAgentTopicInput" class="input-field" placeholder="可指定真题如：2025年12月六级翻译 / 2024年6月六级写作 / 剑桥雅思19 Test 2，或任意话题，留空随机" />
-                <select id="examAgentLengthSelect" class="select-compact"></select>
-                <button class="btn btn-primary" id="examAgentGenBtn">🤖 智能体寻题</button>
+
+              <div class="exam-prompt-toolbar" style="margin-top: 12px;">
+                <label for="examPromptSelect" class="label-muted" style="font-weight:600;">已有题库：</label>
+                <select id="examPromptSelect" class="input-field" style="flex:1;"></select>
               </div>
-              <div class="quick-topic-chips" id="examAgentQuickChips" style="margin-top:8px;"></div>
+
+              <div class="field" style="margin-top:12px;margin-bottom:0;">
+                <label id="examPromptInputLabel">题目 / 原文（可直接修改或粘贴任意真题）</label>
+                <textarea id="examPromptInput" class="input-field" rows="8" placeholder="粘贴任意雅思写作题目、六级写作题目，或六级翻译中文段落…"></textarea>
+                <p class="hint-note" id="examPromptTip"></p>
+              </div>
             </div>
 
-            <div class="exam-prompt-toolbar" style="margin-top: 12px;">
-              <label for="examPromptSelect" class="label-muted" style="font-weight:600;">已有题库 / 贴题：</label>
-              <select id="examPromptSelect" class="input-field" style="flex:1;"></select>
-            </div>
-
-            <div class="field" style="margin-top:12px;">
-              <label id="examPromptInputLabel">写作题目（可直接修改或粘贴你正在刷的雅思/六级真题）</label>
-              <textarea id="examPromptInput" class="input-field" rows="4" placeholder="粘贴任意雅思写作题目、六级写作题目，或六级翻译中文段落…"></textarea>
-              <p class="hint-note" id="examPromptTip"></p>
-            </div>
-          </div>
-
-          <div class="card-surface editor-card">
-            <div class="editor-head">
-              <span id="examAnswerLabel">你的英文作文 / 译文</span>
-              <span class="word-counter" id="examWordCounter">0 词</span>
-            </div>
-            <textarea
-              id="examAnswerInput"
-              rows="9"
-              placeholder="在这里写下你的英文作文或英文译文，提交后 AI 将按雅思官方四维或六级 15 分制逐项打分、揪出中式表达并给出双档高分改写…"
-            ></textarea>
-            <div class="editor-actions">
-              <span class="label-muted" id="examApiHint"></span>
-              <button class="btn btn-primary" id="submitExamGradeBtn">提交考官级 AI 精批</button>
+            <!-- Right Column: Answer Editor + Examiner Grading Result -->
+            <div class="card-surface editor-card split-pane">
+              <div class="editor-head">
+                <span id="examAnswerLabel">你的英文作文 / 译文</span>
+                <span class="word-counter" id="examWordCounter">0 词</span>
+              </div>
+              <textarea
+                id="examAnswerInput"
+                rows="13"
+                placeholder="对照左侧题干或中文原文直接作答，提交后 AI 将按雅思官方四维或六级 15 分制逐项打分、揪出中式表达并给出双档高分改写…"
+              ></textarea>
+              <div class="editor-actions">
+                <span class="label-muted" id="examApiHint"></span>
+                <button class="btn btn-primary" id="submitExamGradeBtn">提交考官级 AI 精批</button>
+              </div>
             </div>
           </div>
 
@@ -906,6 +937,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261215v5"></script>
+  <script src="/static/app.js?v=20261215v6"></script>
 </body>
 </html>
