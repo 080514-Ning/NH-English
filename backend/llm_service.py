@@ -185,10 +185,22 @@ def _extract_json(raw: str) -> dict[str, Any]:
     return json.loads(repaired, strict=False)
 
 
+def _is_campus_or_local_url(base_url: str) -> bool:
+    low = (base_url or "").lower()
+    return (
+        ".edu.cn" in low
+        or "127.0.0.1" in low
+        or "localhost" in low
+        or "://10." in low
+        or "://192.168." in low
+        or "://172." in low
+    )
+
+
 def _format_llm_network_error(exc: Exception, base_url: str) -> RuntimeError:
     if ".edu.cn" in base_url.lower():
         return RuntimeError(
-            f"连接高校内网 API（{base_url}）超时或被拒。若你正在访问 Render 云端网页，海外云机房无法连通校园内网 API——请改用 DeepSeek / 硅基流动 / 阿里云百炼等公网 API，或在电脑本地版（127.0.0.1:8765）使用校园网免费 API。"
+            f"连接高校内网 API（{base_url}）超时或被拒。若你正在访问 Render 云端网页，海外云机房无法连通校园内网 API——请点击右上角【设置】切回「🆓 站内免费通道（Gemini Flash Lite）」或填入公网 API；若在本机（127.0.0.1:8765）使用，请确认电脑已连接校园网且未开启全局 TUN 代理拦截内网域名。"
         )
     return RuntimeError(f"连接 AI 接口（{base_url}）超时或网络不可达，请检查 Base URL、Key 或稍后重试：{exc}")
 
@@ -240,8 +252,21 @@ def _get_client_and_model(
         )
     # Plain float timeout avoids httpx/httpx2 mismatch across Python/OpenAI SDK versions,
     # and keeps short tasks well under Render's 30s gateway limit to prevent raw 502 errors.
-    timeout = 16.0 if fast_timeout else 45.0
-    client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=0)
+    is_campus = _is_campus_or_local_url(base_url)
+    if is_campus:
+        timeout = 24.0 if fast_timeout else 90.0
+        # Force direct connection bypassing Windows/Clash system HTTP proxy for campus/local endpoints
+        direct_http = httpx.AsyncClient(trust_env=False, timeout=timeout)
+        client = AsyncOpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=timeout,
+            max_retries=0,
+            http_client=direct_http,
+        )
+    else:
+        timeout = 16.0 if fast_timeout else 45.0
+        client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=0)
     return client, model, base_url
 
 

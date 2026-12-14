@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="paper">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#3d2459" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="NH 随身词卡" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="apple-touch-icon" href="/static/icon.svg" />
+  <title>NH English · 随身离线刷卡</title>
+  <script>
+    (function () {
+      var t = localStorage.getItem("nh_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "ink" : "paper");
+      document.documentElement.setAttribute("data-theme", t === "ink" ? "ink" : "paper");
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #f6f4ef;
+      --surface: #ffffff;
+      --surface-alt: #f0ece3;
+      --border: #e4ddd0;
+      --ink: #1f2421;
+      --ink-sec: #525b56;
+      --ink-muted: #7d8680;
+      --accent: #2c5b4f;
+      --accent-soft: rgba(44, 91, 79, 0.12);
+      --warm: #9a5b32;
+      --danger: #a63b4c;
+      --serif: Georgia, "Times New Roman", "Songti SC", serif;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    [data-theme="ink"] {
+      --bg: #141319;
+      --surface: #1e1c26;
+      --surface-alt: #282534;
+      --border: #373347;
+      --ink: #f3effa;
+      --ink-sec: #c5bdd6;
+      --ink-muted: #8f86a3;
+      --accent: #a682e0;
+      --accent-soft: rgba(166, 130, 224, 0.16);
+      --warm: #e0a36f;
+      --danger: #e07685;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg); color: var(--ink);
+      font-family: var(--sans); min-height: 100dvh;
+      display: flex; flex-direction: column;
+    }
+    .hidden { display: none !important; }
+    .m-header {
+      position: sticky; top: 0; z-index: 20;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .m-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .m-logo {
+      width: 32px; height: 32px; border-radius: 9px;
+      background: linear-gradient(135deg, #3c225a, #5c3787); color: #fff;
+      font-family: var(--serif); font-weight: 700; font-size: 13px;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .m-title { font-size: 15px; font-weight: 700; line-height: 1.2; }
+    .m-sub { font-size: 11px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 145px; }
+    .m-actions { display: flex; align-items: center; gap: 6px; }
+    .icon-btn {
+      height: 34px; min-width: 34px; padding: 0 9px;
+      border-radius: 9px; border: 1px solid var(--border);
+      background: var(--surface-alt); color: var(--ink);
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    }
+    .icon-btn.accent { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .m-main {
+      flex: 1; width: 100%; max-width: 520px; margin: 0 auto;
+      padding: 14px 14px calc(22px + env(safe-area-inset-bottom, 0px));
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .status-strip {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; color: var(--ink-muted);
+      padding: 8px 12px; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+    }
+    .status-dot {
+      display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+      background: #2e8b57; margin-right: 5px;
+    }
+    .status-dot.offline { background: var(--warm); }
+    .filter-bar { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+    .seg {
+      display: inline-flex; background: var(--surface-alt); padding: 3px;
+      border-radius: 10px; border: 1px solid var(--border);
+    }
+    .seg button {
+      border: none; background: transparent; color: var(--ink-sec);
+      padding: 6px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .seg button.active { background: var(--surface); color: var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+    .tag-select {
+      background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+      border-radius: 9px; padding: 7px 10px; font-size: 12.5px; outline: none;
+    }
+    .progress-track {
+      height: 5px; border-radius: 999px; background: var(--surface-alt); overflow: hidden;
+    }
+    .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.25s ease; }
+
+    /* Big Touch Flashcard */
+    .flashcard {
+      flex: 1; min-height: 310px;
+      background: var(--surface); border: 1.5px solid var(--border);
+      border-radius: 18px; padding: 22px 20px;
+      display: flex; flex-direction: column; justify-content: space-between;
+      box-shadow: 0 8px 26px rgba(0,0,0,0.05);
+      cursor: pointer; user-select: none; position: relative;
+      transition: transform 0.16s ease, border-color 0.2s ease;
+    }
+    .flashcard:active { transform: scale(0.992); }
+    .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .pill {
+      font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent);
+    }
+    .speak-btn {
+      border: 1px solid var(--border); background: var(--surface-alt); color: var(--ink);
+      border-radius: 999px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .card-center {
+      text-align: center; padding: 18px 4px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1;
+    }
+    .card-front {
+      font-family: var(--serif); font-size: 27px; font-weight: 700;
+      line-height: 1.32; color: var(--ink); word-break: break-word;
+    }
+    .card-phonetic { font-size: 14px; color: var(--ink-muted); margin-top: 6px; }
+    .card-back-wrap {
+      width: 100%; margin-top: 18px; padding-top: 16px;
+      border-top: 1px dashed var(--border); text-align: left;
+    }
+    .card-back-text { font-size: 16px; line-height: 1.6; color: var(--ink); font-weight: 500; }
+    .card-ctx {
+      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: var(--surface-alt); font-family: var(--serif);
+      font-size: 14px; line-height: 1.6; color: var(--ink-sec);
+    }
+    .tap-hint {
+      text-align: center; font-size: 12.5px; color: var(--ink-muted);
+      padding-top: 10px; border-top: 1px dashed var(--border);
+    }
+
+    /* SM-2 4-Grade Buttons */
+    .sm2-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .sm2-btn {
+      border: 1.5px solid var(--border); background: var(--surface); color: var(--ink);
+      border-radius: 12px; padding: 11px 4px; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      font-size: 13.5px; font-weight: 700;
+    }
+    .sm2-btn span { font-size: 11px; font-weight: 500; color: var(--ink-muted); }
+    .sm2-btn.q1 { border-color: rgba(166, 59, 76, 0.4); color: var(--danger); }
+    .sm2-btn.q3 { border-color: rgba(154, 91, 50, 0.4); color: var(--warm); }
+    .sm2-btn.q4 { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+    .sm2-btn.q5 { border-color: var(--accent); background: var(--accent); color: #fff; }
+    .sm2-btn.q5 span { color: rgba(255,255,255,0.85); }
+
+    .empty-stage {
+      flex: 1; min-height: 290px; background: var(--surface);
+      border: 1.5px dashed var(--border); border-radius: 18px;
+      padding: 28px 20px; text-align: center;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    }
+    .btn-block {
+      width: 100%; padding: 11px 14px; border-radius: 11px; border: none;
+      background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .btn-outline {
+      padding: 9px 14px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; cursor: pointer;
+      text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .foot-links {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding-top: 4px; font-size: 12px; color: var(--ink-muted);
+    }
+    .foot-links a { color: var(--accent); text-decoration: none; font-weight: 600; }
+
+    /* Modal */
+    .modal-bg {
+      position: fixed; inset: 0; z-index: 60;
+      background: rgba(10, 10, 14, 0.55); display: flex;
+      align-items: flex-end; justify-content: center; padding: 12px;
+    }
+    .modal-sheet {
+      width: 100%; max-width: 480px; background: var(--surface);
+      border-radius: 18px; padding: 18px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+      border: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .field label { display: block; font-size: 12px; color: var(--ink-muted); margin-bottom: 4px; }
+    .field input, .field textarea {
+      width: 100%; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--ink);
+      font-size: 14px; font-family: var(--sans); outline: none;
+    }
+    .toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      background: var(--ink); color: var(--bg); padding: 9px 16px;
+      border-radius: 999px; font-size: 13px; z-index: 90; max-width: 90vw; text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header class="m-header">
+    <div class="m-brand">
+      <span class="m-logo">NH</span>
+      <div>
+        <div class="m-title">随身离线词卡</div>
+        <div class="m-sub" id="codeDisplay">口令：未绑定</div>
+      </div>
+    </div>
+    <div class="m-actions">
+      <button class="icon-btn" id="openAddBtn" title="随手记新词">＋记词</button>
+      <button class="icon-btn accent" id="syncNowBtn" title="与云端双向同步">☁️ 同步</button>
+      <button class="icon-btn" id="openCodeBtn" title="更换同步口令">🔑</button>
+      <button class="icon-btn" id="themeBtn" title="切换深浅色">◐</button>
+    </div>
+  </header>
+
+  <main class="m-main">
+    <div class="status-strip">
+      <div id="syncStatusText"><span class="status-dot"></span>已加载本地离线卡包</div>
+      <div id="counterText">0 / 0</div>
+    </div>
+
+    <div class="filter-bar">
+      <div class="seg" id="modeSeg">
+        <button class="active" data-due="true">今日到期</button>
+        <button data-due="false">全部卡片</button>
+      </div>
+      <select id="tagSelect" class="tag-select">
+        <option value="all">全部标签</option>
+      </select>
+    </div>
+
+    <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+    <div id="cardStageWrap" style="flex:1;display:flex;flex-direction:column;gap:12px;"></div>
+
+    <div class="foot-links">
+      <a href="/">← 打开完整 NH English 书房</a>
+      <span id="offlineTip">支持断网离线刷卡</span>
+    </div>
+  </main>
+
+  <!-- Sync Code Modal -->
+  <div class="modal-bg hidden" id="codeModal">
+    <div class="modal-sheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>🔑 绑定电脑同步口令</strong>
+        <button class="icon-btn" data-close="codeModal">✕</button>
+      </div>
+      <div style="font-size:12.5px;color:var(--ink-sec);line-height:1.55;">
+        输入你在电脑 NH English「卡片复习 → 手机同步」里设置的同一口令，即可双向同步词卡与 SM-2 进度，并自动永久离线缓存在手机本地。
+      </div>
+      <div class="field">
+        <label>同步口令</label>
+        <input id="codeInput" placeholder="如：ning2026" />
+      </div>
+      <button class="btn-block" id="saveCodeBtn">保存口令并立即同步</button>
+    </div>
+  </div>
+
+  <!-- Quick Add Card Modal -->
+  <div class="modal-bg hidden" id="addModal">
+    <div class="modal-sheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>＋ 随手记一张新词卡</strong>
+        <button class="icon-btn" data-close="addModal">✕</button>
+      </div>
+      <div class="field">
+        <label>英文单词 / 表达</label>
+        <input id="addFront" placeholder="例如：mitigate the adverse impact" />
+      </div>
+      <div class="field">
+        <label>中文释义 / 用法</label>
+        <input id="addBack" placeholder="缓解不利影响｜雅思与六级写作高频" />
+      </div>
+      <div class="field">
+        <label>例句（可选）</label>
+        <textarea id="addCtx" rows="2" placeholder="可选填入原句…"></textarea>
+      </div>
+      <button class="btn-block" id="saveNewCardBtn">保存到手机并同步</button>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const esc = (s = "") => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlCode = (urlParams.get("code") || "").trim();
+    let syncCode = urlCode || localStorage.getItem("nh_mobile_sync_code") || localStorage.getItem("nh_user_space") || "default";
+    localStorage.setItem("nh_mobile_sync_code", syncCode);
+
+    const state = {
+      cards: [],
+      dueOnly: true,
+      tag: "all",
+      idx: 0,
+      flipped: false,
+      reviewedSession: 0,
+      pendingSync: false,
+      audio: null,
+    };
+
+    function storageKey() {
+      return `nh_mobile_cards_v1_${syncCode}`;
+    }
+
+    function showToast(msg, ms = 2400) {
+      const t = $("#toast");
+      t.textContent = msg;
+      t.classList.remove("hidden");
+      clearTimeout(t._tm);
+      t._tm = setTimeout(() => t.classList.add("hidden"), ms);
+    }
+
+    function loadOfflineCards() {
+      try {
+        const raw = localStorage.getItem(storageKey());
+        if (raw) state.cards = JSON.parse(raw) || [];
+        else state.cards = [];
+      } catch (_) {
+        state.cards = [];
+      }
+    }
+
+    function saveOfflineCards() {
+      try {
+        localStorage.setItem(storageKey(), JSON.stringify(state.cards));
+      } catch (_) {}
+    }
+
+    function nowIso() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
+
+    function addDaysIso(days) {
+      const d = new Date(Date.now() + days * 86400000);
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
+
+    function applyLocalSm2(card, quality) {
+      let ef = Number(card.ease_factor || 2.5);
+      let reps = Number(card.repetitions || 0);
+      let interval = Number(card.interval_days || 0);
+      let nextReview;
+      if (quality < 3) {
+        reps = 0;
+        interval = 0;
+        const d = new Date(Date.now() + 10 * 60000);
+        const pad = (n) => String(n).padStart(2, "0");
+        nextReview = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      } else {
+        if (reps === 0) interval = 1;
+        else if (reps === 1) interval = quality === 3 ? 3 : (quality === 4 ? 6 : 8);
+        else {
+          const factor = ef * (quality === 3 ? 0.85 : (quality === 4 ? 1.0 : 1.25));
+          interval = Math.max(1, Math.round(interval * factor));
+        }
+        reps += 1;
+        ef = Math.max(1.3, ef + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)));
+        nextReview = addDaysIso(interval);
+      }
+      card.ease_factor = Math.round(ef * 1000) / 1000;
+      card.repetitions = reps;
+      card.interval_days = interval;
+      card.next_review = nextReview;
+      card.last_reviewed = nowIso();
+      saveOfflineCards();
+    }
+
+    function getFilteredQueue() {
+      const now = nowIso();
+      return state.cards.filter((c) => {
+        const okDue = !state.dueOnly || !c.next_review || c.next_review <= now;
+        const okTag = state.tag === "all" || (c.tag || "Academic") === state.tag;
+        return okDue && okTag;
+      });
+    }
+
+    function refreshTagOptions() {
+      const sel = $("#tagSelect");
+      const tags = Array.from(new Set(state.cards.map((c) => c.tag || "Academic"))).sort();
+      sel.innerHTML = `<option value="all">全部标签 (${state.cards.length})</option>` +
+        tags.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+      if (tags.includes(state.tag)) sel.value = state.tag;
+      else { state.tag = "all"; sel.value = "all"; }
+    }
+
+    function speakCard(text) {
+      if (!text) return;
+      if (state.audio) { try { state.audio.pause(); } catch (_) {} }
+      if (navigator.onLine) {
+        const url = `/api/tts?text=${encodeURIComponent(text)}&voice=${encodeURIComponent("en-GB-SoniaNeural")}&rate=1.0`;
+        const a = new Audio(url);
+        state.audio = a;
+        a.onerror = () => fallbackSpeech(text);
+        a.play().catch(() => fallbackSpeech(text));
+      } else {
+        fallbackSpeech(text);
+      }
+    }
+
+    function fallbackSpeech(text) {
+      if (!window.speechSynthesis) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "en-GB";
+      window.speechSynthesis.speak(u);
+    }
+
+    function renderStage() {
+      $("#codeDisplay").textContent = `口令：${syncCode}`;
+      const queue = getFilteredQueue();
+      const total = queue.length;
+      const donePct = total ? Math.min(100, Math.round((state.reviewedSession / (state.reviewedSession + total)) * 100)) : 100;
+      $("#progressFill").style.width = `${donePct}%`;
+      $("#counterText").textContent = state.dueOnly
+        ? `待复习 ${total} 张 · 共 ${state.cards.length} 张`
+        : `第 ${total ? Math.min(state.idx + 1, total) : 0} / ${total} 张`;
+
+      const wrap = $("#cardStageWrap");
+      if (!total) {
+        wrap.innerHTML = `
+          <div class="empty-stage">
+            <div style="font-size:34px;">${state.cards.length ? "🌿" : "🗂"}</div>
+            <div style="font-size:16px;font-weight:700;">
+              ${state.cards.length ? "今日到期卡片已全部刷完！" : "当前口令下还没有词卡"}
+            </div>
+            <div style="font-size:13px;color:var(--ink-sec);line-height:1.6;">
+              ${state.cards.length
+                ? "你的 SM-2 记忆进度已保存在手机本地并同步云端。你可以切换「全部卡片」自由加练，或点击右上角「＋记词」。"
+                : "请在电脑端 NH English「🗂 卡片复习 → 手机同步」点一次双向同步，再点右上角「☁️ 同步」拉取卡包。"}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px;">
+              ${state.cards.length && state.dueOnly ? `<button class="btn-outline" id="switchAllBtn">切换到「全部卡片」加练</button>` : ""}
+              <button class="btn-outline" id="emptySyncBtn">☁️ 立即拉取最新卡包</button>
+            </div>
+          </div>`;
+        if ($("#switchAllBtn")) {
+          $("#switchAllBtn").onclick = () => {
+            state.dueOnly = false; state.idx = 0; state.flipped = false;
+            document.querySelectorAll("#modeSeg button").forEach((b) => b.classList.toggle("active", b.dataset.due === "false"));
+            renderStage();
+          };
+        }
+        if ($("#emptySyncBtn")) $("#emptySyncBtn").onclick = () => syncWithCloud(true);
+        return;
+      }
+
+      if (state.idx >= total) state.idx = 0;
+      const card = queue[state.idx];
+
+      wrap.innerHTML = `
+        <div class="flashcard" id="activeCard">
+          <div class="card-top">
+            <span class="pill">${esc(card.tag || "Academic")} · 已复习 ${card.repetitions || 0} 次</span>
+            <button type="button" class="speak-btn" id="speakBtn">🔊 发音</button>
+          </div>
+          <div class="card-center">
+            <div class="card-front">${esc(card.front)}</div>
+            ${card.phonetic ? `<div class="card-phonetic">${esc(card.phonetic)}</div>` : ""}
+            ${state.flipped ? `
+              <div class="card-back-wrap">
+                <div class="card-back-text">${esc(card.back)}</div>
+                ${card.context_sentence ? `<div class="card-ctx">${esc(card.context_sentence)}</div>` : ""}
+              </div>` : ""}
+          </div>
+          <div class="tap-hint">${state.flipped ? "选择下方掌握程度 · 下滑可重听发音" : "轻触卡片任意处查看中文释义与原句"}</div>
+        </div>
+        ${state.flipped ? `
+          <div class="sm2-grid">
+            <button class="sm2-btn q1" data-q="1">重来<span>10分钟</span></button>
+            <button class="sm2-btn q3" data-q="3">困难<span>缩短间隔</span></button>
+            <button class="sm2-btn q4" data-q="4">掌握<span>标准曲线</span></button>
+            <button class="sm2-btn q5" data-q="5">轻松<span>大幅延长</span></button>
+          </div>` : `
+          <button class="btn-block" id="flipNowBtn">查看释义与例句</button>`}
+      `;
+
+      $("#speakBtn").addEventListener("click", (e) => {
+        e.stopPropagation();
+        speakCard(card.front);
+      });
+
+      $("#activeCard").addEventListener("click", () => {
+        state.flipped = !state.flipped;
+        renderStage();
+      });
+
+      if ($("#flipNowBtn")) {
+        $("#flipNowBtn").onclick = () => {
+          state.flipped = true;
+          renderStage();
+        };
+      }
+
+      document.querySelectorAll(".sm2-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          const q = Number(b.dataset.q);
+          applyLocalSm2(card, q);
+          state.reviewedSession += 1;
+          state.flipped = false;
+          if (!state.dueOnly) state.idx = (state.idx + 1) % total;
+          state.pendingSync = true;
+          renderStage();
+          syncWithCloud(false);
+        });
+      });
+
+      // Touch swipe left/right to skip card
+      let sx = 0;
+      $("#activeCard").addEventListener("touchstart", (e) => { sx = e.changedTouches[0].clientX; }, { passive: true });
+      $("#activeCard").addEventListener("touchend", (e) => {
+        const dx = e.changedTouches[0].clientX - sx;
+        if (Math.abs(dx) > 65 && total > 1) {
+          state.idx = (state.idx + (dx < 0 ? 1 : total - 1)) % total;
+          state.flipped = false;
+          renderStage();
+        }
+      }, { passive: true });
+    }
+
+    async function syncWithCloud(verbose = false) {
+      const st = $("#syncStatusText");
+      if (!navigator.onLine) {
+        st.innerHTML = `<span class="status-dot offline"></span>当前离线 · 已保存在手机本地（有网自动同步）`;
+        if (verbose) showToast("当前无网络，已安全保存在手机本地离线刷卡");
+        return;
+      }
+      st.innerHTML = `<span class="status-dot"></span>正在双向同步云端卡包…`;
+      try {
+        const res = await fetch("/api/cards/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sync_code: syncCode, cards: state.cards }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        state.cards = data.cards || [];
+        state.pendingSync = false;
+        saveOfflineCards();
+        refreshTagOptions();
+        renderStage();
+        const t = new Date();
+        const hhmm = `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+        st.innerHTML = `<span class="status-dot"></span>已双向同步 (${hhmm}) · 离线可用`;
+        if (verbose) showToast(`☁️ 同步成功！当前共 ${state.cards.length} 张卡片（已离线缓存）`);
+      } catch (err) {
+        st.innerHTML = `<span class="status-dot offline"></span>离线模式（云端唤醒中或暂不可达，照常刷卡）`;
+        if (verbose) showToast("云端暂未响应（Render 可能正在唤醒，10秒后再试），当前可直接离线刷卡", 3500);
+      }
+    }
+
+    // Bind UI
+    document.querySelectorAll("#modeSeg button").forEach((b) => {
+      b.onclick = () => {
+        document.querySelectorAll("#modeSeg button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        state.dueOnly = b.dataset.due === "true";
+        state.idx = 0; state.flipped = false;
+        renderStage();
+      };
+    });
+    $("#tagSelect").onchange = (e) => {
+      state.tag = e.target.value;
+      state.idx = 0; state.flipped = false;
+      renderStage();
+    };
+    $("#syncNowBtn").onclick = () => syncWithCloud(true);
+    $("#themeBtn").onclick = () => {
+      const cur = document.documentElement.getAttribute("data-theme") === "ink" ? "paper" : "ink";
+      document.documentElement.setAttribute("data-theme", cur);
+      localStorage.setItem("nh_theme", cur);
+    };
+    $("#openCodeBtn").onclick = () => {
+      $("#codeInput").value = syncCode;
+      $("#codeModal").classList.remove("hidden");
+    };
+    $("#saveCodeBtn").onclick = () => {
+      const val = $("#codeInput").value.trim();
+      if (val.length < 2) { showToast("请输入至少 2 位同步口令"); return; }
+      syncCode = val;
+      localStorage.setItem("nh_mobile_sync_code", syncCode);
+      $("#codeModal").classList.add("hidden");
+      loadOfflineCards();
+      refreshTagOptions();
+      renderStage();
+      syncWithCloud(true);
+    };
+    $("#openAddBtn").onclick = () => {
+      $("#addFront").value = ""; $("#addBack").value = ""; $("#addCtx").value = "";
+      $("#addModal").classList.remove("hidden");
+    };
+    $("#saveNewCardBtn").onclick = () => {
+      const front = $("#addFront").value.trim();
+      const back = $("#addBack").value.trim();
+      if (!front || !back) { showToast("请填写英文表达和中文释义"); return; }
+      const now = nowIso();
+      state.cards.unshift({
+        front,
+        back,
+        phonetic: "",
+        context_sentence: $("#addCtx").value.trim(),
+        tag: "Mobile",
+        ease_factor: 2.5,
+        interval_days: 0,
+        repetitions: 0,
+        next_review: now,
+        last_reviewed: "",
+        created_at: now,
+      });
+      saveOfflineCards();
+      $("#addModal").classList.add("hidden");
+      refreshTagOptions();
+      renderStage();
+      showToast("已存入随身词卡！");
+      syncWithCloud(false);
+    };
+    document.querySelectorAll("[data-close]").forEach((b) => {
+      b.onclick = () => $(`#${b.dataset.close}`).classList.add("hidden");
+    });
+
+    // Init: instant offline render first, then background cloud sync
+    loadOfflineCards();
+    refreshTagOptions();
+    renderStage();
+    syncWithCloud(false);
+  </script>
+</body>
+</html>

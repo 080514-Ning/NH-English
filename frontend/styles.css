@@ -1902,6 +1902,130 @@ html, body {
   margin-bottom: 14px;
 }
 
+/* ==================== Dedicated Flashcards Studio & Mobile Sync Modal ==================== */
+.nav-due-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--warm);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  margin-left: 4px;
+}
+
+.nav-pill-item.active .nav-due-dot {
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+.desktop-split-grid.cards-split-grid {
+  grid-template-columns: 1.08fr 1fr;
+}
+
+.cards-lib-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cards-kbd-hint {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  font-size: 12px;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.cards-kbd-hint kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  margin: 0 2px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-soft);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.sync-benefits-banner {
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.sync-benefits-banner code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.mobile-qr-stage {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.mobile-qr-frame {
+  width: 152px;
+  height: 152px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mobile-qr-frame img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.mobile-qr-info {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .mobile-qr-stage {
+    flex-direction: column;
+    text-align: center;
+  }
+  .mobile-qr-info > div {
+    justify-content: center;
+  }
+  .nav-due-dot {
+    min-width: 15px;
+    height: 15px;
+    font-size: 10px;
+    padding: 0 3px;
+    margin-left: 2px;
+  }
+}
+
 .drill-card-title {
   font-family: var(--serif);
   font-size: 14px;

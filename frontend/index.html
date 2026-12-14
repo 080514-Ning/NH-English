@@ -19,10 +19,10 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261215v6" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261215v7" />
 </head>
 <body>
-  <!-- Top Quiet Header (Streamlined Plan B: 3 Primary Destinations + Unified Menu) -->
+  <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
   <header class="topbar topbar-slim">
     <div class="brand-area">
       <button id="toggleSidebarBtn" class="icon-btn" title="收起 / 展开左侧书架目录" aria-label="收起或展开书架目录">◧</button>
@@ -38,6 +38,7 @@
     <nav class="center-nav-pill" aria-label="主功能导航">
       <button class="nav-pill-item active" id="navReadingBtn"><span class="btn-icon">🎧</span><span class="btn-label-full"> 日常精听精读</span><span class="btn-label-short">精听读</span></button>
       <button class="nav-pill-item" id="toggleExamStudioBtn"><span class="btn-icon">📝</span><span class="btn-label-full"> 真题刷题考场</span><span class="btn-label-short">刷题</span></button>
+      <button class="nav-pill-item" id="navCardsBtn"><span class="btn-icon">🗂</span><span class="btn-label-full"> 卡片复习</span><span class="btn-label-short">背词卡</span><span class="nav-due-dot hidden" id="navCardsBadge">0</span></button>
       <button class="nav-pill-item" id="openImportBtn"><span class="btn-icon">✦</span><span class="btn-label-full"> AI 寻源</span><span class="btn-label-short">寻源</span></button>
     </nav>
 
@@ -290,29 +291,62 @@
         </div>
       </section>
 
-      <!-- STEP 4: SM-2 Flashcard Review -->
-      <section class="step-panel hidden" id="panel-review">
-        <div class="skill-callout">
-          <strong>本步提升：</strong>语境化长期记忆留存——把精读划词和写作改写里沉淀的高级表达，按 SM-2 遗忘曲线固化进主动语库
-        </div>
-        <div class="review-toolbar">
-          <div class="segmented" id="cardFilterSwitch">
-            <button class="seg-btn active" data-due="true">今日到期</button>
-            <button class="seg-btn" data-due="false">全部卡片</button>
+      <!-- STEP 4 Placeholder (Redirects cleanly to Dedicated Cards Studio) -->
+      <section class="step-panel hidden" id="panel-review"></section>
+
+      <!-- DEDICATED VIEW: Standalone Flashcard Review & Mobile Sync Center -->
+      <section class="cards-studio-view hidden" id="cardsStudioView">
+        <div class="exam-studio-head">
+          <div>
+            <span class="badge badge-accent">SM-2 遗忘曲线 · 全站词库汇总</span>
+            <h2 class="hero-title" style="margin-top:6px;">🗂 卡片复习与随身词库</h2>
+            <p class="hero-subtitle">日常精读、真题刷题、写译精批与口语模拟中划选或收藏的所有表达，统一在此按遗忘曲线科学巩固，并可一键同步到手机随时离线刷卡。</p>
           </div>
-          <div class="review-actions">
-            <button class="btn btn-xs btn-primary" id="openNewCardBtn">＋ 手动建卡</button>
-            <a class="btn btn-xs btn-subtle" id="exportAnkiLink" href="/api/cards/export/anki" download>导出 Anki (.tsv)</a>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button class="btn btn-primary" id="openMobileSyncBtn">📱 手机同步 &amp; 扫码刷卡</button>
+            <button class="btn btn-subtle" id="openNewCardBtn">＋ 手动建卡</button>
+            <a class="btn btn-subtle" id="exportAnkiLink" href="/api/cards/export/anki" download>导出 Anki (.tsv)</a>
           </div>
         </div>
 
-        <div id="flashcardStage" class="flashcard-stage"></div>
+        <div class="desktop-split-grid cards-split-grid" style="margin-top:16px;">
+          <!-- Left Column: Active SM-2 Review Stage -->
+          <div class="card-surface split-pane">
+            <div class="review-toolbar" style="margin-bottom:12px;">
+              <div class="segmented" id="cardFilterSwitch">
+                <button class="seg-btn active" data-due="true">今日到期</button>
+                <button class="seg-btn" data-due="false">全部卡片</button>
+              </div>
+              <select id="cardTagFilter" class="select-compact" title="按来源标签筛选">
+                <option value="all">全部来源标签</option>
+                <option value="IELTS">IELTS</option>
+                <option value="CET-6">CET-6</option>
+                <option value="Academic">Academic</option>
+                <option value="Highlight">全站划词</option>
+                <option value="IELTS Writing">雅思写作</option>
+                <option value="CET-6 Trans">六级翻译</option>
+                <option value="CET-6 Writing">六级写作</option>
+              </select>
+            </div>
 
-        <div class="section-divider">
-          <h3>已沉淀卡片库</h3>
-          <span class="label-muted" id="cardCountLabel">共 0 张</span>
+            <div id="flashcardStage" class="flashcard-stage"></div>
+            <div class="cards-kbd-hint hide-md">
+              键盘效率操作：<kbd>Space</kbd> 翻转卡片 · <kbd>R</kbd> 朗读发音 · 翻面后按 <kbd>1</kbd> 重来 / <kbd>2</kbd> 困难 / <kbd>3</kbd> 掌握 / <kbd>4</kbd> 轻松
+            </div>
+          </div>
+
+          <!-- Right Column: Full Card Library Search & Manage -->
+          <div class="card-surface split-pane">
+            <div class="cards-lib-head">
+              <div>
+                <strong style="font-size:15px;">全站已沉淀词卡</strong>
+                <span class="label-muted" id="cardCountLabel" style="margin-left:8px;">共 0 张</span>
+              </div>
+              <input id="cardSearchInput" class="input-field" style="max-width:210px;padding:6px 10px;font-size:13px;" placeholder="搜索英文、释义或例句…" />
+            </div>
+            <div id="cardLibraryList" class="card-library-list" style="margin-top:10px;"></div>
+          </div>
         </div>
-        <div id="cardLibraryList" class="card-library-list"></div>
       </section>
 
       <!-- DEDICATED VIEW: IELTS & CET-6 Exam & Practice Drill Studio -->
@@ -935,8 +969,55 @@
     </div>
   </div>
 
+  <!-- MODAL 8: Mobile Flashcard Cloud Sync & QR Modal -->
+  <div class="modal-backdrop hidden" id="mobileSyncModal">
+    <div class="modal-card modal-md">
+      <div class="modal-head">
+        <h3>📱 手机随身刷卡 · 云端口令双向同步</h3>
+        <button class="icon-btn close-modal" data-close="mobileSyncModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="sync-benefits-banner">
+          <div><strong>为什么无需局域网也能手机刷卡？</strong></div>
+          <p style="margin:4px 0 0;font-size:12.5px;line-height:1.6;">
+            ① 电脑本地版用天大免费 API 刷题攒词 → 点击下方「☁️ 双向同步」，卡包秒推云端中转站；<br/>
+            ② 手机微信扫码打开 <code>/m</code> 专属极简刷卡页，自动<strong>永久离线缓存到手机</strong>（电脑关机、在食堂/寝室熄灯、甚至断网都能照常背词发音）；<br/>
+            ③ 手机背完进度自动推回，回电脑再点「☁️ 双向同步」即智能合并 SM-2 记忆曲线！
+          </p>
+        </div>
+
+        <div class="field" style="margin-top:12px;">
+          <label>你的专属同步口令（手机和电脑填同一串即可，建议昵称+数字防撞车）</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="mobileSyncCodeInput" class="input-field" style="flex:1;min-width:160px;" placeholder="例如：ning2026" />
+            <button type="button" class="btn btn-subtle" id="randomSyncCodeBtn">随机生成</button>
+            <button type="button" class="btn btn-primary" id="runCloudSyncBtn">☁️ 立即双向同步</button>
+          </div>
+          <div class="hint-note" id="mobileSyncStatus" style="margin-top:6px;"></div>
+        </div>
+
+        <div class="mobile-qr-stage">
+          <div class="mobile-qr-frame">
+            <img id="mobileSyncQrImg" src="" alt="手机扫码刷卡二维码" />
+          </div>
+          <div class="mobile-qr-info">
+            <div style="font-weight:700;font-size:14.5px;margin-bottom:4px;">微信 / 浏览器扫左侧二维码，手机立刻开刷</div>
+            <div class="hint-note" style="margin-bottom:10px;">
+              小技巧：手机 Safari / 浏览器打开后点击「添加到主屏幕」，即可像原生免费背词 App 一样全屏运行。
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-xs btn-subtle" id="copyMobileUrlBtn">📋 复制手机链接</button>
+              <a class="btn btn-xs btn-subtle" id="openMobilePreviewLink" href="/m" target="_blank" rel="noopener">↗ 在新标签页预览</a>
+            </div>
+            <div class="hint-note" id="mobileSyncUrlText" style="margin-top:8px;word-break:break-all;font-family:var(--mono);font-size:11.5px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261215v6"></script>
+  <script src="/static/app.js?v=20261215v7"></script>
 </body>
 </html>

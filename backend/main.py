@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import io
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 
+import httpx
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -204,6 +206,16 @@ class ShadowScorePayload(BaseModel):
     duration_sec: float = 0.0
     asr_confidence: float = 0.0
     linking_hint: str = ""
+
+
+class CardSyncPayload(BaseModel):
+    sync_code: str = Field(..., min_length=2, max_length=40)
+    cards: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CloudCardSyncPayload(BaseModel):
+    sync_code: str = Field(..., min_length=2, max_length=40)
+    cloud_base_url: str = "https://nh-english.onrender.com"
 
 
 @app.get("/api/bootstrap")
@@ -532,6 +544,89 @@ def api_delete_card(
     if not ok:
         raise HTTPException(status_code=404, detail="Card not found")
     return {"deleted": True, "stats": db.get_stats(user_space=space)}
+
+
+@app.post("/api/cards/sync")
+def api_sync_cards(payload: CardSyncPayload) -> dict[str, Any]:
+    """Bidirectional SM-2 card sync endpoint used by both Mobile /m page and Desktop local relay."""
+    sync_space = db.sanitize_space(payload.sync_code)
+    result = db.merge_sync_cards(payload.cards, user_space=sync_space)
+    return {
+        "sync_code": sync_space,
+        "cards": result["cards"],
+        "added": result["added"],
+        "updated": result["updated"],
+        "total": result["total"],
+        "stats": db.get_stats(user_space=sync_space),
+    }
+
+
+@app.post("/api/cards/cloud-sync")
+async def api_cloud_sync_cards(
+    payload: CloudCardSyncPayload,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    """Local desktop backend relays local cards to/from Render cloud sync endpoint and merges back locally."""
+    local_space = db.sanitize_space(x_user_space)
+    sync_code = db.sanitize_space(payload.sync_code)
+    cloud_base = (payload.cloud_base_url or "https://nh-english.onrender.com").strip().rstrip("/")
+    if not cloud_base.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="云端中转地址必须以 http:// 或 https:// 开头")
+
+    local_cards = db.list_cards(user_space=local_space, due_only=False)
+    try:
+        async with httpx.AsyncClient(timeout=35.0, follow_redirects=True) as client:
+            resp = await client.post(
+                f"{cloud_base}/api/cards/sync",
+                json={"sync_code": sync_code, "cards": local_cards},
+            )
+            if resp.status_code >= 400:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"云端同步服务返回 HTTP {resp.status_code}（若云端刚唤醒请等待 10 秒重试）：{resp.text[:160]}",
+                )
+            cloud_data = resp.json()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"连接云端同步中转站（{cloud_base}）超时或失败（Render 免费版休眠首次唤醒可能需 15 秒，请再点一次）：{exc}",
+        ) from exc
+
+    merged_local = db.merge_sync_cards(cloud_data.get("cards") or [], user_space=local_space)
+    mobile_url = f"{cloud_base}/m?code={sync_code}"
+    return {
+        "sync_code": sync_code,
+        "mobile_url": mobile_url,
+        "pushed_count": len(local_cards),
+        "cloud_total": cloud_data.get("total", len(merged_local["cards"])),
+        "local_added": merged_local["added"],
+        "local_updated": merged_local["updated"],
+        "local_total": merged_local["total"],
+        "stats": db.get_stats(user_space=local_space),
+    }
+
+
+@app.get("/api/qr.svg")
+def api_qr_svg(text: str = Query(..., min_length=1, max_length=600)):
+    """Pure-Python crisp vector QR code SVG (zero Pillow/PIL dependency)."""
+    import qrcode
+    import qrcode.image.svg
+
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=8,
+        border=2,
+    )
+    qr.add_data(text)
+    qr.make(fit=True)
+    img = qr.make_image(image_factory=qrcode.image.svg.SvgPathImage)
+    buf = io.BytesIO()
+    img.save(buf)
+    svg_bytes = buf.getvalue()
+    return Response(content=svg_bytes, media_type="image/svg+xml")
 
 
 @app.get("/api/cards/export/anki")
@@ -880,6 +975,14 @@ def serve_index():
     if not index_path.exists():
         raise HTTPException(status_code=404, detail="Frontend not built yet")
     return FileResponse(str(index_path))
+
+
+@app.get("/m")
+def serve_mobile_cards():
+    mobile_path = FRONTEND_DIR / "mobile-cards.html"
+    if not mobile_path.exists():
+        raise HTTPException(status_code=404, detail="Mobile flashcard page not built yet")
+    return FileResponse(str(mobile_path))
 
 
 if __name__ == "__main__":

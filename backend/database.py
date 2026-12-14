@@ -670,6 +670,134 @@ def delete_card(card_id: int, user_space: str = "default") -> bool:
     return ok
 
 
+def merge_sync_cards(incoming_cards: list[dict[str, Any]], user_space: str = "default") -> dict[str, Any]:
+    """
+    Bidirectional idempotent SM-2 flashcard merge by normalized front expression.
+    - Inserts missing cards preserving full SM-2 state.
+    - For existing cards, keeps the fresher review record (latest last_reviewed, or higher repetitions)
+      and enriches empty phonetic / context_sentence fields without losing progress.
+    """
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    now_iso = datetime.now().isoformat(timespec="seconds")
+
+    existing_rows = cur.execute("SELECT * FROM cards WHERE user_space = ?", (space,)).fetchall()
+    by_key: dict[str, dict[str, Any]] = {
+        (r["front"] or "").strip().lower(): dict(r) for r in existing_rows
+    }
+
+    added = 0
+    updated = 0
+    for raw in incoming_cards or []:
+        front = str(raw.get("front") or "").strip()
+        back = str(raw.get("back") or "").strip()
+        if not front or not back:
+            continue
+        key = front.lower()
+        phonetic = str(raw.get("phonetic") or "").strip()
+        ctx = str(raw.get("context_sentence") or "").strip()
+        tag = str(raw.get("tag") or "Academic").strip() or "Academic"
+        passage_id = str(raw.get("passage_id") or "").strip()
+        try:
+            ef = max(1.3, float(raw.get("ease_factor") or 2.5))
+        except (TypeError, ValueError):
+            ef = 2.5
+        try:
+            interval = max(0, int(raw.get("interval_days") or 0))
+        except (TypeError, ValueError):
+            interval = 0
+        try:
+            reps = max(0, int(raw.get("repetitions") or 0))
+        except (TypeError, ValueError):
+            reps = 0
+        next_review = str(raw.get("next_review") or now_iso).strip() or now_iso
+        last_reviewed = str(raw.get("last_reviewed") or "").strip()
+        created_at = str(raw.get("created_at") or now_iso).strip() or now_iso
+
+        cur_card = by_key.get(key)
+        if not cur_card:
+            cur.execute(
+                """
+                INSERT INTO cards (
+                    user_space, front, back, phonetic, context_sentence, tag, passage_id,
+                    ease_factor, interval_days, repetitions, next_review, last_reviewed, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    space,
+                    front,
+                    back,
+                    phonetic,
+                    ctx,
+                    tag,
+                    passage_id,
+                    round(ef, 3),
+                    interval,
+                    reps,
+                    next_review,
+                    last_reviewed,
+                    created_at,
+                ),
+            )
+            added += 1
+            by_key[key] = {
+                "id": cur.lastrowid,
+                "front": front,
+                "back": back,
+                "phonetic": phonetic,
+                "context_sentence": ctx,
+                "tag": tag,
+                "ease_factor": round(ef, 3),
+                "interval_days": interval,
+                "repetitions": reps,
+                "next_review": next_review,
+                "last_reviewed": last_reviewed,
+            }
+        else:
+            cur_last = str(cur_card.get("last_reviewed") or "")
+            cur_reps = int(cur_card.get("repetitions") or 0)
+            incoming_newer = (last_reviewed > cur_last) or (last_reviewed == cur_last and reps > cur_reps)
+            merged_phonetic = cur_card.get("phonetic") or phonetic
+            merged_ctx = cur_card.get("context_sentence") or ctx
+            merged_back = back if (incoming_newer and len(back) >= len(cur_card.get("back") or "")) else (cur_card.get("back") or back)
+            if incoming_newer or merged_phonetic != cur_card.get("phonetic") or merged_ctx != cur_card.get("context_sentence"):
+                cur.execute(
+                    """
+                    UPDATE cards
+                    SET back = ?, phonetic = ?, context_sentence = ?,
+                        ease_factor = ?, interval_days = ?, repetitions = ?,
+                        next_review = ?, last_reviewed = ?
+                    WHERE id = ? AND user_space = ?
+                    """,
+                    (
+                        merged_back,
+                        merged_phonetic,
+                        merged_ctx,
+                        round(ef, 3) if incoming_newer else float(cur_card.get("ease_factor") or 2.5),
+                        interval if incoming_newer else int(cur_card.get("interval_days") or 0),
+                        reps if incoming_newer else cur_reps,
+                        next_review if incoming_newer else str(cur_card.get("next_review") or now_iso),
+                        last_reviewed if incoming_newer else cur_last,
+                        cur_card["id"],
+                        space,
+                    ),
+                )
+                updated += 1
+
+    conn.commit()
+    rows = cur.execute(
+        "SELECT * FROM cards WHERE user_space = ? ORDER BY next_review ASC, id DESC", (space,)
+    ).fetchall()
+    conn.close()
+    return {
+        "cards": [dict(r) for r in rows],
+        "added": added,
+        "updated": updated,
+        "total": len(rows),
+    }
+
+
 def get_settings() -> dict[str, str]:
     conn = get_conn()
     rows = conn.execute("SELECT key, value FROM app_settings").fetchall()

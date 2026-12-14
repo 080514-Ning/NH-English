@@ -40,9 +40,14 @@ const state = {
   expandedSentenceIdx: 0,
   selectedHighlight: { text: "", context: "", draft: null, reqId: 0 },
   cards: [],
+  allCardsCache: [],
   cardDueOnly: true,
+  cardTagFilter: "all",
+  cardSearchQuery: "",
   activeCardIdx: 0,
   cardFlipped: false,
+  cardsStudioOpen: false,
+  mobileSyncCode: localStorage.getItem("nh_mobile_sync_code") || "",
   mediaRecorder: null,
   recordingIdx: null,
   recordings: {},
@@ -460,6 +465,32 @@ function updateKeyStatusText() {
 }
 
 function updateApiInlineHint() {
+  const isCloud = !["127.0.0.1", "localhost"].includes(window.location.hostname);
+  const curBase = (state.localLlm.base_url || state.bootstrap?.settings?.llm_base_url || "").toLowerCase();
+  const isCampusOnCloud = isCloud && curBase.includes(".edu.cn") && state.localLlm.provider !== "public_free";
+  const pf = state.bootstrap?.public_free || {};
+
+  if (isCampusOnCloud) {
+    const html = pf.enabled
+      ? `<span style="color:var(--danger);">⚠ 云端网页无法直连高校内网 API</span> <button type="button" class="btn btn-xs btn-warm quick-switch-free-btn">⚡ 一键切回站内免费通道</button>`
+      : `<span style="color:var(--danger);">⚠ 云端网页无法连高校内网 API，请换公网 Key 或用本机版 (127.0.0.1:8765)</span>`;
+    $("#apiHintInline").innerHTML = html;
+    if ($("#examApiHint")) $("#examApiHint").innerHTML = html;
+    $$(".quick-switch-free-btn").forEach((b) => {
+      b.onclick = () => {
+        state.localLlm = { provider: "public_free", base_url: "__PUBLIC_FREE__", model: pf.model || "", api_key: "" };
+        saveLocalLlmConfig(state.localLlm);
+        if ($("#setProvider")) $("#setProvider").value = "public_free";
+        if ($("#setBaseUrl")) $("#setBaseUrl").value = "__PUBLIC_FREE__";
+        if ($("#setModel")) $("#setModel").value = pf.model || "";
+        updateKeyStatusText();
+        updateApiInlineHint();
+        showToast("⚡ 已切回站内免费通道（Gemini Flash Lite），现在可直接批改！");
+      };
+    });
+    return;
+  }
+
   const hint = effectiveHasApiKey()
     ? `当前批改引擎：${effectiveModelName()}`
     : "提示：尚未配置 API Key，点击右上角 ⚙ → AI 模型与密钥 填入即可解锁 AI 精批";
@@ -469,10 +500,16 @@ function updateApiInlineHint() {
 
 function updateTopStats(stats) {
   if (!stats) return;
-  $("#statDue").textContent = `待复习 ${stats.due_cards} 卡`;
+  const due = Number(stats.due_cards || 0);
+  $("#statDue").textContent = `待复习 ${due} 卡`;
   $("#statDone").textContent = `已闭环 ${stats.completed_passages} / ${stats.total_passages} 篇`;
+  const badge = $("#navCardsBadge");
+  if (badge) {
+    badge.textContent = String(due);
+    badge.classList.toggle("hidden", due <= 0);
+  }
   if ($("#umStatsSummary")) {
-    $("#umStatsSummary").textContent = `已闭环 ${stats.completed_passages}/${stats.total_passages} 篇 · 待复习 ${stats.due_cards} 卡`;
+    $("#umStatsSummary").textContent = `已闭环 ${stats.completed_passages}/${stats.total_passages} 篇 · 待复习 ${due} 卡`;
   }
 }
 
@@ -551,7 +588,7 @@ function renderPassageList() {
 }
 
 async function selectPassage(passageId) {
-  if (state.examStudioOpen) toggleExamStudio(false);
+  if (state.examStudioOpen || state.cardsStudioOpen) setMainView("reading");
   stopAudio();
   hideSelectionPopover();
   const data = await api(`/api/passages/${passageId}`);
@@ -621,12 +658,16 @@ function updateStepperDots(progress = {}) {
 
 function switchStep(step) {
   hideSelectionPopover();
+  if (step === "review") {
+    setMainView("cards");
+    return;
+  }
+  if (state.examStudioOpen || state.cardsStudioOpen) setMainView("reading");
   state.activeStep = step;
   $$(".step-btn").forEach((b) => b.classList.toggle("active", b.dataset.step === step));
   ["listen", "read", "write", "review"].forEach((s) => {
     $(`#panel-${s}`).classList.toggle("hidden", s !== step);
   });
-  if (step === "review") loadCards();
 }
 
 /* ==================== TTS Audio Engine ==================== */
@@ -1000,23 +1041,55 @@ function findLocalVocabMatch(selectedText) {
 }
 
 async function handleReadingSelection() {
-  if (state.activeStep !== "read") return;
+  if (state.cardsStudioOpen) return;
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed) return;
   const text = sel.toString().trim().replace(/\s+/g, " ");
-  if (text.length < 2 || text.length > 260) {
+  // Require at least 2 English letters so highlighting Chinese UI labels won't pop up
+  if (text.length < 2 || text.length > 260 || !/[A-Za-z]{2}/.test(text)) {
     hideSelectionPopover();
     return;
   }
-  const sheet = $("#readingSheet");
   const anchorNode = sel.anchorNode;
-  if (!sheet || !anchorNode || !sheet.contains(anchorNode)) return;
-
+  if (!anchorNode) return;
   const el = anchorNode.nodeType === 1 ? anchorNode : anchorNode.parentElement;
-  const sentEl = el ? el.closest(".en-sentence") : null;
-  if (!sentEl) {
-    hideSelectionPopover();
-    return;
+  if (!el || el.closest("#selectionPopover") || el.closest(".modal-card")) return;
+
+  // Support global highlight-to-card across Reading, Listening, Exam Drill, Writing Feedback & Speaking!
+  const allowedContainer = el.closest(
+    "#readingSheet, #listenList, #drillPassageBox, #drillQuestionsList, #examGradingResult, #gradingResult, #speakingChatFeed, #speakingReportBox"
+  );
+  if (!allowedContainer) return;
+
+  let contextSentence = "";
+  let defaultTag = "Highlight";
+  const sentEl = el.closest(".en-sentence, .drill-q-stem, .sp-bubble-text, .rewrite-box, .fix-item");
+  if (sentEl) {
+    contextSentence = sentEl.textContent.trim().slice(0, 260);
+  } else if (allowedContainer.id === "drillPassageBox") {
+    const full = allowedContainer.textContent || "";
+    const idx = full.indexOf(text);
+    if (idx !== -1) {
+      const start = Math.max(0, full.lastIndexOf(".", idx) + 1);
+      const endPos = full.indexOf(".", idx + text.length);
+      contextSentence = full.slice(start, endPos === -1 ? Math.min(full.length, idx + 180) : endPos + 1).trim();
+    }
+  }
+  if (state.examStudioOpen) {
+    if (state.examMode === "exam_drill") {
+      defaultTag = state.drill.examFilter === "ielts" ? "IELTS" : "CET-6";
+    } else if (state.examMode === "ielts_writing") {
+      defaultTag = "IELTS Writing";
+    } else if (state.examMode === "cet6_translation") {
+      defaultTag = "CET-6 Trans";
+    } else if (state.examMode === "cet6_writing") {
+      defaultTag = "CET-6 Writing";
+    } else if (state.examMode === "ielts_speaking") {
+      defaultTag = "IELTS";
+    }
+  } else if (state.currentPassage) {
+    const catMap = { ielts: "IELTS", cet6: "CET-6", academic: "Academic" };
+    defaultTag = catMap[state.currentPassage.category] || "Highlight";
   }
 
   const range = sel.getRangeAt(0);
@@ -1026,7 +1099,8 @@ async function handleReadingSelection() {
   const reqId = (state.selectedHighlight.reqId || 0) + 1;
   state.selectedHighlight = {
     text,
-    context: sentEl.textContent.trim(),
+    context: contextSentence,
+    defaultTag,
     draft: null,
     reqId,
   };
@@ -1046,8 +1120,8 @@ async function handleReadingSelection() {
   saveBtn.disabled = false;
   pop.classList.remove("hidden");
 
-  // 1. Instant 0ms match against current passage's built-in vocab
-  const localMatch = findLocalVocabMatch(text);
+  // 1. Instant 0ms match against current passage's built-in vocab (when in daily reading)
+  const localMatch = !state.examStudioOpen ? findLocalVocabMatch(text) : null;
   if (localMatch) {
     state.selectedHighlight.draft = localMatch;
     $("#popPhoneticText").textContent = localMatch.phonetic || "";
@@ -1344,10 +1418,11 @@ function renderSubmissionHistory(subs) {
       .join("")}`;
 }
 
-/* ==================== STEP 4: SM-2 Flashcards ==================== */
+/* ==================== Standalone SM-2 Flashcards Studio & Mobile Cloud Sync ==================== */
 
 async function loadCards() {
-  const res = await api(`/api/cards?due_only=${state.cardDueOnly ? "true" : "false"}`);
+  const tagParam = state.cardTagFilter && state.cardTagFilter !== "all" ? `&tag=${encodeURIComponent(state.cardTagFilter)}` : "";
+  const res = await api(`/api/cards?due_only=${state.cardDueOnly ? "true" : "false"}${tagParam}`);
   state.cards = res.cards || [];
   state.activeCardIdx = 0;
   state.cardFlipped = false;
@@ -1355,7 +1430,8 @@ async function loadCards() {
   renderFlashcardStage();
 
   const allRes = await api("/api/cards?due_only=false");
-  renderCardLibrary(allRes.cards || []);
+  state.allCardsCache = allRes.cards || [];
+  renderCardLibrary(state.allCardsCache);
 }
 
 function renderFlashcardStage() {
@@ -1365,13 +1441,13 @@ function renderFlashcardStage() {
       <div class="card-surface" style="text-align:center;max-width:520px;width:100%;padding:34px 24px;">
         <div style="font-size:26px;margin-bottom:8px;">🌿</div>
         <div style="font-weight:600;margin-bottom:6px;">
-          ${state.cardDueOnly ? "今日到期卡片已全部复习完毕" : "卡片库还是空的"}
+          ${state.cardDueOnly ? "今日到期卡片已全部复习完毕" : "当前筛选下暂无卡片"}
         </div>
         <p class="hint-note">
           ${
             state.cardDueOnly
-              ? "节奏很稳。可以回精读区自由划词沉淀新表达，或切换到「全部卡片」随时温习。"
-              : "在「02 精读拆句」里直接划选任意好词/好句，或在「03 精炼输出」中点击「＋ 入卡」，即可进入遗忘曲线复习。"
+              ? "节奏很稳。全站任意精读/刷题/写译范文里均可自由划词入卡，或切到「全部卡片」随时温习。"
+              : "在日常精读、真题刷题或写译精批中划选任意英文表达即可一键入卡，也可点击右上角「＋ 手动建卡」。"
           }
         </p>
       </div>`;
@@ -1381,7 +1457,7 @@ function renderFlashcardStage() {
   const card = state.cards[state.activeCardIdx] || state.cards[0];
   stage.innerHTML = `
     <div class="hint-note" style="margin-bottom:10px;">
-      第 ${state.activeCardIdx + 1} / ${state.cards.length} 张 · 点击卡片翻转（电脑快捷键：空格翻转，1~4 评分）
+      第 ${state.activeCardIdx + 1} / ${state.cards.length} 张 · 点击卡片翻转
     </div>
     <div class="flashcard-box" id="activeFlashcard">
       <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -1451,20 +1527,31 @@ async function submitCardReview(cardId, quality) {
     state.cardFlipped = false;
     renderFlashcardStage();
     const allRes = await api("/api/cards?due_only=false");
-    renderCardLibrary(allRes.cards || []);
+    state.allCardsCache = allRes.cards || [];
+    renderCardLibrary(state.allCardsCache);
   } catch (err) {
     showToast("提交复习失败：" + err.message);
   }
 }
 
 function renderCardLibrary(allCards) {
-  $("#cardCountLabel").textContent = `共 ${allCards.length} 张`;
+  const q = (state.cardSearchQuery || "").trim().toLowerCase();
+  const filtered = allCards.filter((c) => {
+    const okTag = !state.cardTagFilter || state.cardTagFilter === "all" || (c.tag || "Academic") === state.cardTagFilter;
+    if (!okTag) return false;
+    if (!q) return true;
+    const hay = `${c.front || ""} ${c.back || ""} ${c.context_sentence || ""} ${c.tag || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+  $("#cardCountLabel").textContent = q || state.cardTagFilter !== "all"
+    ? `筛选出 ${filtered.length} / 共 ${allCards.length} 张`
+    : `共 ${allCards.length} 张`;
   const list = $("#cardLibraryList");
-  if (!allCards.length) {
-    list.innerHTML = `<div class="hint-note">暂无已保存的卡片。</div>`;
+  if (!filtered.length) {
+    list.innerHTML = `<div class="hint-note">${allCards.length ? "未搜到匹配的卡片，试试换个关键词或标签。" : "暂无已保存的卡片。全站任意文章/题干划词即可一键入卡！"}</div>`;
     return;
   }
-  list.innerHTML = allCards
+  list.innerHTML = filtered
     .map(
       (c) => `
       <div class="lib-card-row">
@@ -1472,7 +1559,7 @@ function renderCardLibrary(allCards) {
           <div>
             <strong style="font-family:var(--serif);font-size:15px;">${esc(c.front)}</strong>
             <span class="badge" style="margin-left:6px;">${esc(c.tag || "Academic")}</span>
-            <span class="label-muted" style="margin-left:6px;">下次复习：${esc((c.next_review || "").slice(0, 10))}</span>
+            <span class="label-muted" style="margin-left:6px;">下次：${esc((c.next_review || "").slice(0, 10))}</span>
           </div>
           <div class="hint-note">${esc(c.back)}</div>
         </div>
@@ -1494,32 +1581,136 @@ function renderCardLibrary(allCards) {
   );
 }
 
-/* ==================== Dedicated IELTS / CET-6 Writing & Translation Studio ==================== */
+function resolveDefaultMobileSyncCode() {
+  if (state.mobileSyncCode && state.mobileSyncCode.trim()) return state.mobileSyncCode.trim();
+  if (state.userSpace && state.userSpace !== "default") return state.userSpace;
+  const generated = `nh_${Math.random().toString(36).slice(2, 7)}`;
+  state.mobileSyncCode = generated;
+  localStorage.setItem("nh_mobile_sync_code", generated);
+  return generated;
+}
 
-async function toggleExamStudio(open) {
+function buildMobileCardsUrl(code) {
+  const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+  const cloudBase = isLocal ? "https://nh-english.onrender.com" : window.location.origin;
+  return `${cloudBase}/m?code=${encodeURIComponent(code)}`;
+}
+
+function refreshMobileSyncQr() {
+  const code = ($("#mobileSyncCodeInput")?.value || "").trim() || resolveDefaultMobileSyncCode();
+  const url = buildMobileCardsUrl(code);
+  if ($("#mobileSyncQrImg")) {
+    $("#mobileSyncQrImg").src = `/api/qr.svg?text=${encodeURIComponent(url)}`;
+  }
+  if ($("#mobileSyncUrlText")) $("#mobileSyncUrlText").textContent = url;
+  if ($("#openMobilePreviewLink")) {
+    const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+    $("#openMobilePreviewLink").href = isLocal ? `/m?code=${encodeURIComponent(code)}` : url;
+  }
+}
+
+function openMobileSyncModal() {
+  const code = resolveDefaultMobileSyncCode();
+  $("#mobileSyncCodeInput").value = code;
+  $("#mobileSyncStatus").textContent = "提示：点击「☁️ 立即双向同步」将本机词卡推至云端并合并手机进度，再扫码即可在手机断网离线背词。";
+  $("#mobileSyncStatus").style.color = "var(--ink-muted)";
+  refreshMobileSyncQr();
+  $("#mobileSyncModal").classList.remove("hidden");
+}
+
+async function runCloudCardSync() {
+  const code = $("#mobileSyncCodeInput").value.trim();
+  if (code.length < 2) {
+    showToast("请输入至少 2 位专属同步口令");
+    return;
+  }
+  state.mobileSyncCode = code;
+  localStorage.setItem("nh_mobile_sync_code", code);
+  refreshMobileSyncQr();
+
+  const btn = $("#runCloudSyncBtn");
+  const st = $("#mobileSyncStatus");
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "☁️ 正在双向同步…";
+  st.style.color = "var(--ink-muted)";
+  st.textContent = "正在连接云端中转站双向合并词卡与 SM-2 进度（若云端休眠首次唤醒约需 10 秒）…";
+
+  const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+  try {
+    if (isLocal) {
+      const res = await api("/api/cards/cloud-sync", {
+        method: "POST",
+        body: JSON.stringify({ sync_code: code, cloud_base_url: "https://nh-english.onrender.com" }),
+      });
+      updateTopStats(res.stats);
+      await loadCards();
+      st.style.color = "var(--accent)";
+      st.textContent = `✓ 双向同步成功！本机上传 ${res.pushed_count} 张，从手机合并新增 ${res.local_added} 张 / 更新进度 ${res.local_updated} 张，当前共 ${res.local_total} 张。现在手机扫码即可离线开刷！`;
+      showToast(`☁️ 同步完成（共 ${res.local_total} 张卡），手机扫码立即可刷！`, 3600);
+    } else {
+      const allRes = await api("/api/cards?due_only=false");
+      const res = await api("/api/cards/sync", {
+        method: "POST",
+        body: JSON.stringify({ sync_code: code, cards: allRes.cards || [] }),
+      });
+      await loadCards();
+      st.style.color = "var(--accent)";
+      st.textContent = `✓ 云端口令「${res.sync_code}」已同步就绪（共 ${res.total} 张卡片），手机扫下方二维码即可离线背词！`;
+      showToast(`☁️ 口令「${res.sync_code}」同步完成（共 ${res.total} 张卡）`);
+    }
+  } catch (err) {
+    st.style.color = "var(--danger)";
+    st.textContent = "✗ 同步暂未成功：" + err.message;
+    showToast(err.message, 5000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
+/* ==================== Unified 3-Module View Router (Reading / Exam / Cards) ==================== */
+
+async function setMainView(view) {
   hideSelectionPopover();
   closeUnifiedMenu();
-  state.examStudioOpen = open;
-  if ($("#navReadingBtn")) $("#navReadingBtn").classList.toggle("active", !open);
-  $("#toggleExamStudioBtn").classList.toggle("active", open);
+  const isReading = view === "reading";
+  const isExam = view === "exam";
+  const isCards = view === "cards";
 
-  // Automatically hide the listening/reading catalog sidebar when entering Exam Studio
+  state.examStudioOpen = isExam;
+  state.cardsStudioOpen = isCards;
+
+  if ($("#navReadingBtn")) $("#navReadingBtn").classList.toggle("active", isReading);
+  if ($("#toggleExamStudioBtn")) $("#toggleExamStudioBtn").classList.toggle("active", isExam);
+  if ($("#navCardsBtn")) $("#navCardsBtn").classList.toggle("active", isCards);
+
+  // Automatically hide the 43-passage bookshelf sidebar outside daily listening/reading
   const ws = $("#workspace");
-  if (ws) ws.classList.toggle("exam-full-mode", open);
-  if ($("#toggleSidebarBtn")) $("#toggleSidebarBtn").classList.toggle("hidden", open);
-  if (open) {
+  if (ws) ws.classList.toggle("exam-full-mode", !isReading);
+  if ($("#toggleSidebarBtn")) $("#toggleSidebarBtn").classList.toggle("hidden", !isReading);
+  if (!isReading) {
     $("#sidebar").classList.remove("open");
     $("#sidebarBackdrop").classList.add("hidden");
   }
 
-  $("#passageHero").classList.toggle("hidden", open);
-  $("#stepper").classList.toggle("hidden", open);
+  $("#passageHero").classList.toggle("hidden", !isReading);
+  $("#stepper").classList.toggle("hidden", !isReading);
   ["listen", "read", "write", "review"].forEach((s) => {
-    $(`#panel-${s}`).classList.toggle("hidden", open || s !== state.activeStep);
+    $(`#panel-${s}`).classList.toggle("hidden", !isReading || s !== state.activeStep);
   });
-  $("#examStudioView").classList.toggle("hidden", !open);
+  $("#examStudioView").classList.toggle("hidden", !isExam);
+  if ($("#cardsStudioView")) $("#cardsStudioView").classList.toggle("hidden", !isCards);
 
-  if (open) {
+  if (!isExam) {
+    stopSpeakingRecording();
+    clearInterval(state.speaking.prepTimerId);
+  }
+  if (!isReading && !isExam) {
+    stopAudio();
+  }
+
+  if (isExam) {
     if (!state.examPrompts.length) {
       const res = await api("/api/exam-studio/prompts");
       state.examPrompts = res.prompts || [];
@@ -1533,11 +1724,13 @@ async function toggleExamStudio(open) {
     syncExamSubWorkspace();
     await loadExamHistory();
     updateApiInlineHint();
-  } else {
-    stopAudio();
-    stopSpeakingRecording();
-    clearInterval(state.speaking.prepTimerId);
+  } else if (isCards) {
+    await loadCards();
   }
+}
+
+async function toggleExamStudio(open) {
+  await setMainView(open ? "exam" : "reading");
 }
 
 function checkCloudCampusWarning() {
@@ -2505,16 +2698,12 @@ function bindEvents() {
     applyTheme(cur === "ink" ? "paper" : "ink", true);
   });
 
-  // Plan B: Unified Menu Popover + Palette Switcher + Topbar Quick Nav
-  $("#navReadingBtn").addEventListener("click", () => {
-    closeUnifiedMenu();
-    if (state.examStudioOpen) toggleExamStudio(false);
-  });
-  $("#statDue").addEventListener("click", () => {
-    closeUnifiedMenu();
-    if (state.examStudioOpen) toggleExamStudio(false);
-    switchStep("review");
-  });
+  // Plan B: Unified Menu Popover + Palette Switcher + Topbar Quick Nav (3 Core Modules)
+  $("#navReadingBtn").addEventListener("click", () => setMainView("reading"));
+  if ($("#navCardsBtn")) {
+    $("#navCardsBtn").addEventListener("click", () => setMainView("cards"));
+  }
+  $("#statDue").addEventListener("click", () => setMainView("cards"));
   $("#unifiedMenuBtn").addEventListener("click", (e) => {
     e.stopPropagation();
     const pop = $("#unifiedMenuPopover");
@@ -2716,7 +2905,7 @@ function bindEvents() {
     $("#newCardFront").value = d?.front || state.selectedHighlight.text;
     $("#newCardBack").value = d?.back || "";
     $("#newCardCtx").value = d?.context_sentence || state.selectedHighlight.context;
-    $("#newCardTag").value = d?.tag || "Highlight";
+    $("#newCardTag").value = d?.tag || state.selectedHighlight.defaultTag || "Highlight";
     hideSelectionPopover();
     $("#newCardModal").classList.remove("hidden");
     setTimeout(() => $("#newCardBack").focus(), 60);
@@ -2735,7 +2924,7 @@ function bindEvents() {
       back: d.back,
       phonetic: d.phonetic || "",
       context_sentence: d.context_sentence || state.selectedHighlight.context,
-      tag: d.tag || "Highlight",
+      tag: d.tag || state.selectedHighlight.defaultTag || "Highlight",
       passage_id: p ? p.id : "",
     });
     $("#popSaveCardBtn").textContent = "✓ 已存入复习卡";
@@ -2841,7 +3030,7 @@ function bindEvents() {
     }
   });
 
-  // Step 4 card filter & keyboard
+  // Dedicated Cards Studio filter, search, mobile sync & keyboard
   $$("#cardFilterSwitch .seg-btn").forEach((b) => {
     b.addEventListener("click", () => {
       $$("#cardFilterSwitch .seg-btn").forEach((x) => x.classList.remove("active"));
@@ -2850,8 +3039,50 @@ function bindEvents() {
       loadCards();
     });
   });
+  if ($("#cardTagFilter")) {
+    $("#cardTagFilter").addEventListener("change", (e) => {
+      state.cardTagFilter = e.target.value;
+      loadCards();
+    });
+  }
+  if ($("#cardSearchInput")) {
+    $("#cardSearchInput").addEventListener("input", (e) => {
+      state.cardSearchQuery = e.target.value;
+      renderCardLibrary(state.allCardsCache || []);
+    });
+  }
+  if ($("#openMobileSyncBtn")) {
+    $("#openMobileSyncBtn").addEventListener("click", openMobileSyncModal);
+  }
+  if ($("#mobileSyncCodeInput")) {
+    $("#mobileSyncCodeInput").addEventListener("input", refreshMobileSyncQr);
+  }
+  if ($("#randomSyncCodeBtn")) {
+    $("#randomSyncCodeBtn").addEventListener("click", () => {
+      const code = `nh_${Math.random().toString(36).slice(2, 7)}`;
+      $("#mobileSyncCodeInput").value = code;
+      state.mobileSyncCode = code;
+      localStorage.setItem("nh_mobile_sync_code", code);
+      refreshMobileSyncQr();
+    });
+  }
+  if ($("#runCloudSyncBtn")) {
+    $("#runCloudSyncBtn").addEventListener("click", runCloudCardSync);
+  }
+  if ($("#copyMobileUrlBtn")) {
+    $("#copyMobileUrlBtn").addEventListener("click", async () => {
+      const url = $("#mobileSyncUrlText")?.textContent || "";
+      if (!url) return;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast("📋 已复制手机刷卡链接，发到微信打开即可！");
+      } catch (_) {
+        showToast("链接：" + url, 4000);
+      }
+    });
+  }
   document.addEventListener("keydown", (e) => {
-    if (state.activeStep !== "review") return;
+    if (!state.cardsStudioOpen) return;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
     if (!state.cards.length) return;
     const card = state.cards[state.activeCardIdx];
@@ -2859,6 +3090,9 @@ function bindEvents() {
       e.preventDefault();
       state.cardFlipped = !state.cardFlipped;
       renderFlashcardStage();
+    } else if (e.key === "r" || e.key === "R") {
+      e.preventDefault();
+      speakText(card.front);
     } else if (state.cardFlipped && ["1", "2", "3", "4"].includes(e.key)) {
       const map = { 1: 1, 2: 3, 3: 4, 4: 5 };
       submitCardReview(card.id, map[e.key]);
@@ -3250,7 +3484,7 @@ function bindEvents() {
     updateApiInlineHint();
     await loadPassages();
     if (state.passages.length > 0) await selectPassage(state.passages[0].id);
-    if (state.activeStep === "review") await loadCards();
+    if (state.cardsStudioOpen) await loadCards();
     showToast(`已切换至个人书房：${raw}`);
   });
 
@@ -3443,7 +3677,7 @@ function bindEvents() {
       passage_id: state.currentPassage ? state.currentPassage.id : "",
     });
     $("#newCardModal").classList.add("hidden");
-    if (state.activeStep === "review") await loadCards();
+    if (state.cardsStudioOpen) await loadCards();
   });
 }
 
