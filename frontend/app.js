@@ -252,15 +252,15 @@ function maybeShowWelcomeGuide(force = false) {
     modal.classList.remove("hidden");
     return;
   }
-  // New visitors see the crisp 4-slide feature overview FIRST, then choose their 1-of-3 goal
-  if (!localStorage.getItem("nh_welcome_seen")) {
+  // New visitors (or first time seeing the upgraded v2 panoramic tour) see the 4-slide overview FIRST, then 3-goal picker
+  if (!localStorage.getItem("nh_onboarding_v2_seen")) {
     openVisualTour(0, true);
   }
 }
 
 function dismissWelcomeGuide() {
   if ($("#welcomeDontShowCheck") && $("#welcomeDontShowCheck").checked) {
-    localStorage.setItem("nh_welcome_seen", "1");
+    localStorage.setItem("nh_onboarding_v2_seen", "1");
   }
   if ($("#welcomeModal")) $("#welcomeModal").classList.add("hidden");
 }
