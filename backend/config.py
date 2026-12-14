@@ -1,14 +1,24 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+if getattr(sys, "frozen", False):
+    # Running inside a PyInstaller standalone bundle:
+    # - writable data & .env live next to the .exe
+    # - bundled frontend assets live under sys._MEIPASS
+    BASE_DIR = Path(sys.executable).resolve().parent
+    BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
+    FRONTEND_DIR = BUNDLE_DIR / "frontend"
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+    FRONTEND_DIR = BASE_DIR / "frontend"
+
 DATA_DIR = BASE_DIR / "data"
 AUDIO_CACHE_DIR = DATA_DIR / "audio_cache"
 DB_PATH = DATA_DIR / "studio.db"
-FRONTEND_DIR = BASE_DIR / "frontend"
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
