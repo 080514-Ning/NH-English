@@ -3,10 +3,59 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
-from openai import AsyncOpenAI
+import httpx
+from openai import APIConnectionError, APITimeoutError, AsyncOpenAI
 
 from .database import get_settings
 from .research_service import search_academic_sources
+
+
+def _repair_json_quotes(text: str) -> str:
+    """Escape unescaped double quotes inside JSON string values (common in CJK LLM outputs)."""
+    out: list[str] = []
+    in_string = False
+    escaped = False
+    n = len(text)
+    i = 0
+    while i < n:
+        ch = text[i]
+        if escaped:
+            out.append(ch)
+            escaped = False
+            i += 1
+            continue
+        if ch == "\\":
+            out.append(ch)
+            escaped = True
+            i += 1
+            continue
+        if ch == '"':
+            if not in_string:
+                in_string = True
+                out.append(ch)
+            else:
+                # Look ahead to next non-whitespace char: valid closing quote is followed by : , } ] or end
+                j = i + 1
+                while j < n and text[j] in " \t\r\n":
+                    j += 1
+                if j >= n or text[j] in ":,}]":
+                    in_string = False
+                    out.append(ch)
+                else:
+                    # Unescaped internal quote inside a JSON string value
+                    out.append('\\"')
+            i += 1
+            continue
+        if in_string and ch == "\n":
+            out.append("\\n")
+            i += 1
+            continue
+        if in_string and ch == "\r":
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def _extract_json(raw: str) -> dict[str, Any]:
@@ -19,10 +68,38 @@ def _extract_json(raw: str) -> dict[str, Any]:
         end = text.rfind("}")
         if start != -1 and end != -1 and end > start:
             text = text[start : end + 1]
-    return json.loads(text)
+
+    # Pass 1: strict standard parse
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+
+    # Pass 2: strip trailing commas + allow control chars
+    cleaned = re.sub(r",\s*([}\]])", r"\1", text)
+    try:
+        return json.loads(cleaned, strict=False)
+    except json.JSONDecodeError:
+        pass
+
+    # Pass 3: repair unescaped internal double quotes & raw newlines inside strings
+    repaired = _repair_json_quotes(cleaned)
+    repaired = re.sub(r",\s*([}\]])", r"\1", repaired)
+    return json.loads(repaired, strict=False)
 
 
-def _get_client_and_model(llm_override: dict[str, str] | None = None) -> tuple[AsyncOpenAI, str]:
+def _format_llm_network_error(exc: Exception, base_url: str) -> RuntimeError:
+    if ".edu.cn" in base_url.lower():
+        return RuntimeError(
+            f"连接高校内网 API（{base_url}）超时或被拒。若你正在访问 Render 云端网页，海外云机房无法连通校园内网 API——请改用 DeepSeek / 硅基流动 / 阿里云百炼等公网 API，或在电脑本地版（127.0.0.1:8765）使用校园网免费 API。"
+        )
+    return RuntimeError(f"连接 AI 接口（{base_url}）超时或网络不可达，请检查 Base URL、Key 或稍后重试：{exc}")
+
+
+def _get_client_and_model(
+    llm_override: dict[str, str] | None = None,
+    fast_timeout: bool = False,
+) -> tuple[AsyncOpenAI, str, str]:
     override = llm_override or {}
     settings = get_settings()
     api_key = (override.get("api_key") or "").strip() or settings.get("llm_api_key", "").strip()
@@ -38,22 +115,103 @@ def _get_client_and_model(llm_override: dict[str, str] | None = None) -> tuple[A
     )
     if not api_key:
         raise RuntimeError(
-            "尚未配置 AI API Key。请点击右上角【设置】填入你的 DeepSeek API Key（或免费硅基流动 / OpenRouter / 高校免费 OpenAI 兼容接口）。密钥仅保存在你的个人浏览器本地。"
+            "尚未配置 AI API Key。请点击右上角【设置】填入你的 DeepSeek API Key（或免费硅基流动 / OpenRouter / 阿里云百炼接口）。密钥仅保存在你的个人浏览器本地。"
         )
-    client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=75.0)
-    return client, model
+    # Plain float timeout avoids httpx/httpx2 mismatch across Python/OpenAI SDK versions,
+    # and keeps short tasks well under Render's 30s gateway limit to prevent raw 502 errors.
+    timeout = 16.0 if fast_timeout else 45.0
+    client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=0)
+    return client, model, base_url
 
 
 async def test_connection(llm_override: dict[str, str] | None = None) -> dict[str, Any]:
-    client, model = _get_client_and_model(llm_override)
-    resp = await client.chat.completions.create(
-        model=model,
-        messages=[{"role": "user", "content": "Reply with exactly: OK"}],
-        max_tokens=10,
-        temperature=0,
-    )
-    reply = (resp.choices[0].message.content or "").strip()
-    return {"ok": True, "model": model, "reply": reply}
+    client, model, base_url = _get_client_and_model(llm_override, fast_timeout=True)
+    try:
+        resp = await client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": "Reply with exactly: OK"}],
+            max_tokens=10,
+            temperature=0,
+        )
+        reply = (resp.choices[0].message.content or "").strip()
+        return {"ok": True, "model": model, "reply": reply}
+    except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+        raise _format_llm_network_error(exc, base_url) from exc
+
+
+async def _free_public_translate_fallback(expression: str, context_sentence: str = "") -> dict[str, Any] | None:
+    """Zero-key public fallback (Google Translate GTX -> Youdao Suggest -> MyMemory + Free Dictionary) so highlight lookup never dead-ends."""
+    expr = expression.strip()
+    if not expr:
+        return None
+    phonetic = ""
+    meaning = ""
+    async with httpx.AsyncClient(timeout=4.5, follow_redirects=True) as client:
+        # 1. Optional phonetic lookup for single words
+        if " " not in expr and len(expr) <= 32:
+            try:
+                dr = await client.get(f"https://api.dictionaryapi.dev/api/v2/entries/en/{expr.lower()}")
+                if dr.status_code == 200:
+                    arr = dr.json()
+                    if isinstance(arr, list) and arr:
+                        phonetic = arr[0].get("phonetic") or ""
+                        if not phonetic:
+                            for ph in arr[0].get("phonetics") or []:
+                                if ph.get("text"):
+                                    phonetic = ph["text"]
+                                    break
+            except Exception:
+                pass
+
+        # 2. Tier 1: Google Translate public GTX endpoint (fast on Render US & handles multi-word phrases well)
+        try:
+            gr = await client.get(
+                "https://translate.googleapis.com/translate_a/single",
+                params={"client": "gtx", "sl": "en", "tl": "zh-CN", "dt": "t", "q": expr},
+            )
+            if gr.status_code == 200:
+                payload = gr.json()
+                if isinstance(payload, list) and payload and isinstance(payload[0], list):
+                    parts = [seg[0] for seg in payload[0] if isinstance(seg, list) and seg and seg[0]]
+                    meaning = "".join(parts).strip()
+        except Exception:
+            pass
+
+        # 3. Tier 2: Youdao Suggest dictionary (fast in China & overseas for words/collocations)
+        if not meaning:
+            try:
+                yr = await client.get(
+                    "https://dict.youdao.com/suggest",
+                    params={"num": "1", "ver": "3.0", "doctype": "json", "cache": "false", "le": "en", "q": expr},
+                )
+                if yr.status_code == 200:
+                    entries = ((yr.json().get("data") or {}).get("entries") or [])
+                    if entries and isinstance(entries[0], dict):
+                        meaning = (entries[0].get("explain") or "").strip()
+            except Exception:
+                pass
+
+        # 4. Tier 3: MyMemory free translation API
+        if not meaning:
+            try:
+                tr = await client.get(
+                    "https://api.mymemory.translated.net/get",
+                    params={"q": expr, "langpair": "en|zh-CN"},
+                )
+                if tr.status_code == 200:
+                    meaning = ((tr.json().get("responseData") or {}).get("translatedText") or "").strip()
+            except Exception:
+                pass
+
+    if not meaning:
+        return None
+    return {
+        "front": expr,
+        "phonetic": phonetic,
+        "back": f"{meaning}（基础词典兜底释义；配置公网 AI API 后可显示深度语境与学术搭配）",
+        "tag": "Highlight",
+        "context_sentence": context_sentence,
+    }
 
 
 async def explain_selected_expression(
@@ -63,25 +221,63 @@ async def explain_selected_expression(
     llm_override: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Quickly explain any user-highlighted word, collocation, or phrase in context for flashcard creation."""
-    client, model = _get_client_and_model(llm_override)
+    try:
+        client, model, base_url = _get_client_and_model(llm_override, fast_timeout=True)
+    except RuntimeError:
+        fb = await _free_public_translate_fallback(expression, context_sentence)
+        if fb:
+            return fb
+        raise
+
     prompt = f"""你是六级、雅思 7.5+ 与学术英语导师。学习者在精读文章（领域：{discipline}）时手动划选了以下表达，请结合所在原句给出简洁精准的记忆卡片释义。
 选中表达："{expression}"
 所在原句："{context_sentence}"
 
-严格返回合法 JSON，不要额外文字：
+严格返回合法单层 JSON（不要 Markdown 代码块外的多余文字，字符串值内部切勿出现英文双引号，如需引号请使用单引号或「」）：
 {{
-  "front": "规范整理后的英文表达（保留核心搭配或原形，不要冗长）",
+  "front": "规范整理后的英文表达",
   "phonetic": "音标（单词或短搭配可给，长片段留空）",
-  "back": "精准中文释义（结合本句语境）｜雅思或学术写作中的地道用法简注（35字以内）",
-  "tag": "从 IELTS / CET-6 / Academic / Collocation 中选最贴切的一个",
-  "context_sentence": "原句（若原句过长可保留最清晰的一句）"
+  "back": "精准中文释义（结合本句语境）｜雅思或学术写作地道用法简注（35字以内）",
+  "tag": "IELTS / CET-6 / Academic / Collocation 中选一个",
+  "context_sentence": "原句"
 }}"""
-    resp = await client.chat.completions.create(
-        model=model,
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.2,
-    )
-    return _extract_json(resp.choices[0].message.content or "{}")
+    try:
+        resp = await client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.2,
+            max_tokens=550,
+        )
+        raw_out = resp.choices[0].message.content or ""
+        try:
+            data = _extract_json(raw_out)
+            data["_is_fallback"] = False
+            return data
+        except Exception:
+            # Resilient recovery if a smaller model returns lightly malformed JSON
+            cleaned = re.sub(r"```(?:json)?|```", "", raw_out).strip()
+            back_m = re.search(r'"back"\s*:\s*"([^\n"]+)', cleaned)
+            ph_m = re.search(r'"phonetic"\s*:\s*"([^"\n]*)', cleaned)
+            back_txt = back_m.group(1).strip().rstrip('",') if back_m else cleaned[:160]
+            return {
+                "front": expression.strip(),
+                "phonetic": ph_m.group(1).strip() if ph_m else "",
+                "back": back_txt,
+                "tag": "Highlight",
+                "context_sentence": context_sentence,
+                "_is_fallback": False,
+            }
+    except Exception as exc:
+        fb = await _free_public_translate_fallback(expression, context_sentence)
+        if fb:
+            fb["_is_fallback"] = True
+            if ".edu.cn" in base_url.lower():
+                fb["back"] = fb["back"].replace(
+                    "基础词典兜底释义；配置公网 AI API 后可显示深度语境与学术搭配",
+                    "基础兜底释义｜提示：Render 云端无法连高校内网 API，建议云端改填 DeepSeek/硅基流动/百炼",
+                )
+            return fb
+        raise _format_llm_network_error(exc, base_url) from exc
 
 
 async def deconstruct_sentence(
@@ -89,7 +285,7 @@ async def deconstruct_sentence(
     discipline: str = "General Academic",
     llm_override: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    client, model = _get_client_and_model(llm_override)
+    client, model, base_url = _get_client_and_model(llm_override, fast_timeout=True)
     prompt = f"""你是专注六级、雅思 7.5+ 与学术英语的精读导师。请对下面这句英文进行精准、克制、高密度的拆解（所属学科语境：{discipline}）。
 句子："{sentence}"
 
@@ -109,12 +305,15 @@ async def deconstruct_sentence(
     }}
   ]
 }}"""
-    resp = await client.chat.completions.create(
-        model=model,
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.25,
-    )
-    return _extract_json(resp.choices[0].message.content or "{}")
+    try:
+        resp = await client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.25,
+        )
+        return _extract_json(resp.choices[0].message.content or "{}")
+    except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+        raise _format_llm_network_error(exc, base_url) from exc
 
 
 async def grade_writing(
@@ -124,7 +323,7 @@ async def grade_writing(
     discipline: str = "General Academic",
     llm_override: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    client, model = _get_client_and_model(llm_override)
+    client, model, base_url = _get_client_and_model(llm_override)
     sys_prompt = (
         "你是一位严苛、克制、拒绝敷衍夸奖的雅思前考官兼英文学术期刊编辑。"
         "你最擅长揪出中国大学生的 Chinglish（中式直译、搭配不地道、逻辑断层），并给出可直接迁移到六级、雅思写作和英文论文里的精准升级。"
@@ -158,15 +357,18 @@ async def grade_writing(
     }}
   ]
 }}"""
-    resp = await client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": sys_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        temperature=0.3,
-    )
-    return _extract_json(resp.choices[0].message.content or "{}")
+    try:
+        resp = await client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=0.3,
+        )
+        return _extract_json(resp.choices[0].message.content or "{}")
+    except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+        raise _format_llm_network_error(exc, base_url) from exc
 
 
 async def grade_exam_submission(
@@ -177,7 +379,7 @@ async def grade_exam_submission(
     llm_override: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Dedicated official-rubric grading for IELTS Writing, CET-6 Writing, and CET-6 Translation."""
-    client, model = _get_client_and_model(llm_override)
+    client, model, base_url = _get_client_and_model(llm_override)
 
     if mode == "ielts_writing":
         sys_prompt = (
@@ -266,15 +468,90 @@ async def grade_exam_submission(
 }"""
         user_msg = f"【六级写作题目】\n{prompt_text}\n\n【考生作文】\n\"\"\"{user_text}\"\"\"\n\n请严格返回合法 JSON，结构如下：\n{rubric_spec}"
 
-    resp = await client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": sys_prompt},
-            {"role": "user", "content": user_msg},
-        ],
-        temperature=0.3,
-    )
-    return _extract_json(resp.choices[0].message.content or "{}")
+    try:
+        resp = await client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_msg},
+            ],
+            temperature=0.3,
+        )
+        return _extract_json(resp.choices[0].message.content or "{}")
+    except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+        raise _format_llm_network_error(exc, base_url) from exc
+
+
+async def generate_exam_prompt_via_agent(
+    mode: str,
+    topic_hint: str = "",
+    length_style: str = "standard",
+    existing_titles: list[str] | None = None,
+    llm_override: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """
+    AI Exam Prompt Agent: generates fresh, non-repetitive, exam-authentic IELTS Writing,
+    CET-6 Writing, or full-length CET-6 Translation prompts on demand.
+    """
+    client, model, base_url = _get_client_and_model(llm_override)
+    avoid_list = "、".join((existing_titles or [])[-12:]) or "无"
+    topic_clause = f"用户指定主题方向：{topic_hint.strip()}" if topic_hint.strip() else "请自主挑选近三年真实考场高频、有思辨度且未重复的新话题"
+
+    if mode == "cet6_translation":
+        char_target = "220~270 个汉字（加长强化训练篇幅，5~6 个层次丰富的长短句）" if length_style == "extended" else "165~200 个汉字（严格对标大学英语六级真题段落翻译标准篇幅，4~5 句）"
+        prompt = f"""你是大学英语六级（CET-6）资深命题专家与智能寻题助手。请为考生命制一道高度还原真实六级考场风格的中文段落翻译题。
+{topic_clause}
+篇幅要求：{char_target}
+严禁重复以下已有题目：{avoid_list}
+命题要求：涵盖中国当代社会、科技发展、生态环保、传统文化、高等教育或公共基础设施等六级经典领域，自然埋入 4~6 个典型汉译英难点（无主句、四字格、长定语、专有文化/科技词汇）。
+
+严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，中文引号请用「」或“”）：
+{{
+  "badge": "AI 寻题 · 六级翻译（如：文化/科技/生态）",
+  "title": "简练中文标题（8~14字）",
+  "prompt": "请将以下中文段落翻译为地道、准确的英文（六级段落翻译标准）：",
+  "source_zh": "完整的中文翻译原文段落（严格达到要求字数，不要偷工减料）",
+  "tip": "3~4 个核心难点词提示与断句重构建议（40~70字）"
+}}"""
+    elif mode == "cet6_writing":
+        prompt = f"""你是大学英语六级（CET-6）资深命题专家。请为考生命制一道高度还原近年真实六级考场风格的英文写作题（观点论证、名言阐释或社会现象评述）。
+{topic_clause}
+严禁重复以下已有题目：{avoid_list}
+
+严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号或「」）：
+{{
+  "badge": "AI 寻题 · 六级写作",
+  "title": "简练英文标题（4~8词）",
+  "prompt": "完整的英文六级作文 Directions 题干（要求 at least 150 words）",
+  "source_zh": "",
+  "tip": "审题立意与三段式展开建议（40~70字）"
+}}"""
+    else:
+        sub_type = "IELTS Academic Task 1 数据图表/流程描述题（给出清晰具体数值以便纯文本练习）" if length_style == "task1" else "IELTS Academic Task 2 大作文议论文（Discuss both views / To what extent do you agree / Do advantages outweigh disadvantages / Problem & Solution 四选一）"
+        prompt = f"""你是资深雅思写作命题专家。请为考生命制一道高度还原剑桥雅思真题风格的英文写作题。
+题型定位：{sub_type}
+{topic_clause}
+严禁重复以下已有题目：{avoid_list}
+
+严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号或「」）：
+{{
+  "badge": "AI 寻题 · IELTS {'Task 1' if length_style == 'task1' else 'Task 2'}",
+  "title": "简练英文标题（4~8词）",
+  "prompt": "地道、严谨的完整雅思英文题干",
+  "source_zh": "",
+  "tip": "考官视角的审题破题点与扣分避坑提示（40~70字）"
+}}"""
+
+    try:
+        resp = await client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.7,
+        )
+        raw_out = resp.choices[0].message.content or "{}"
+        return _extract_json(raw_out)
+    except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+        raise _format_llm_network_error(exc, base_url) from exc
 
 
 async def _topic_to_english_query(client: AsyncOpenAI, model: str, topic: str) -> str:
@@ -315,7 +592,7 @@ async def discover_and_build_topic_passage(
     1. Automatically searches Crossref/arXiv/OpenAlex for real peer-reviewed English papers on the user's topic.
     2. Synthesizes an authentic, level-calibrated 5-sentence study passage grounded in those real papers.
     """
-    client, model = _get_client_and_model(llm_override)
+    client, model, base_url = _get_client_and_model(llm_override)
     clean_topic = topic.strip()
     if not clean_topic:
         raise ValueError("请输入你想探索的具体话题或专业关键词。")
@@ -417,7 +694,7 @@ async def parse_custom_text(
         settings = get_settings()
         has_key = bool((override.get("api_key") or "").strip() or settings.get("llm_api_key", "").strip())
         if has_key:
-            client, model = _get_client_and_model(llm_override)
+            client, model, base_url = _get_client_and_model(llm_override)
             joined = "\n".join(f"{i+1}. {s}" for i, s in enumerate(sentences_raw))
             prompt = f"""你是英语精读导师。用户导入了以下英文文本（领域：{discipline_label}），请保持原句逐字不变，为每句补充精读拆解，并提炼 5~6 个核心词汇卡和 1 道微写作任务。
 原文句子：

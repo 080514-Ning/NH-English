@@ -750,6 +750,34 @@ html, body {
   gap: 10px;
 }
 
+.agent-prompt-bar {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-bar-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.agent-bar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.agent-bar-controls input {
+  flex: 1;
+  min-width: 180px;
+}
+
 .subscore-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

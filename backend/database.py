@@ -192,6 +192,22 @@ def init_db() -> None:
         """
     )
 
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS exam_custom_prompts (
+            id TEXT PRIMARY KEY,
+            user_space TEXT NOT NULL DEFAULT 'default',
+            mode TEXT NOT NULL,
+            badge TEXT NOT NULL,
+            title TEXT NOT NULL,
+            prompt TEXT NOT NULL,
+            source_zh TEXT DEFAULT '',
+            tip TEXT DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
     for key, value in DEFAULT_SETTINGS.items():
         cur.execute(
             "INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)",
@@ -814,3 +830,65 @@ def delete_exam_practice_record(record_id: int, user_space: str = "default") -> 
     conn.commit()
     conn.close()
     return ok
+
+
+def save_custom_exam_prompt(
+    prompt_id: str,
+    mode: str,
+    badge: str,
+    title: str,
+    prompt: str,
+    source_zh: str = "",
+    tip: str = "",
+    user_space: str = "default",
+) -> dict[str, Any]:
+    space = sanitize_space(user_space)
+    now = datetime.now().isoformat(timespec="seconds")
+    conn = get_conn()
+    conn.execute(
+        """
+        INSERT INTO exam_custom_prompts (id, user_space, mode, badge, title, prompt, source_zh, tip, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (prompt_id, space, mode, badge, title, prompt, source_zh, tip, now),
+    )
+    conn.commit()
+    conn.close()
+    return {
+        "id": prompt_id,
+        "mode": mode,
+        "badge": badge,
+        "title": title,
+        "prompt": prompt,
+        "source_zh": source_zh,
+        "tip": tip,
+        "is_agent": True,
+        "created_at": now,
+    }
+
+
+def list_custom_exam_prompts(user_space: str = "default", mode: str | None = None) -> list[dict[str, Any]]:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    query = "SELECT * FROM exam_custom_prompts WHERE user_space = ?"
+    params: list[Any] = [space]
+    if mode and mode != "all":
+        query += " AND mode = ?"
+        params.append(mode)
+    query += " ORDER BY created_at DESC"
+    rows = conn.execute(query, params).fetchall()
+    conn.close()
+    return [
+        {
+            "id": r["id"],
+            "mode": r["mode"],
+            "badge": r["badge"],
+            "title": r["title"],
+            "prompt": r["prompt"],
+            "source_zh": r["source_zh"],
+            "tip": r["tip"],
+            "is_agent": True,
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]

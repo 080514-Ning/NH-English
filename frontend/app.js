@@ -651,44 +651,40 @@ async function handleReadingSelection() {
     return;
   }
 
-  // 2. If API key is configured (browser-private or server fallback), immediately fetch contextual meaning
-  if (effectiveHasApiKey()) {
-    bodyEl.classList.add("loading");
-    bodyEl.textContent = "正在结合本句语境查词释义…";
-    saveBtn.disabled = true;
-    try {
-      const p = state.currentPassage;
-      const res = await api("/api/cards/explain", {
-        method: "POST",
-        body: JSON.stringify({
-          expression: text,
-          context_sentence: state.selectedHighlight.context,
-          discipline: p ? p.discipline_label || p.discipline : "General Academic",
-        }),
-      });
-      if (state.selectedHighlight.reqId !== reqId) return; // stale selection
-      const d = res.draft || {};
-      state.selectedHighlight.draft = {
-        front: d.front || text,
-        phonetic: d.phonetic || "",
-        back: d.back || "",
-        tag: d.tag || "Highlight",
-        context_sentence: d.context_sentence || state.selectedHighlight.context,
-      };
-      $("#popTermText").textContent = state.selectedHighlight.draft.front;
-      $("#popPhoneticText").textContent = state.selectedHighlight.draft.phonetic;
-      bodyEl.classList.remove("loading");
-      bodyEl.textContent = state.selectedHighlight.draft.back || "已识别表达，点击下方可存入复习卡";
-      saveBtn.disabled = false;
-    } catch (err) {
-      if (state.selectedHighlight.reqId !== reqId) return;
-      bodyEl.classList.remove("loading");
-      bodyEl.textContent = `暂未查到释义（${err.message}），可点右侧「编辑后入卡」手动补充。`;
-      saveBtn.disabled = true;
-    }
-  } else {
+  // 2. Fetch contextual meaning (uses AI if configured, automatically falls back to free public dictionary if offline/unconfigured/unreachable)
+  bodyEl.classList.add("loading");
+  bodyEl.textContent = effectiveHasApiKey()
+    ? "正在结合本句语境查词释义…"
+    : "正在通过免费词典查询基础释义…";
+  saveBtn.disabled = true;
+  try {
+    const p = state.currentPassage;
+    const res = await api("/api/cards/explain", {
+      method: "POST",
+      body: JSON.stringify({
+        expression: text,
+        context_sentence: state.selectedHighlight.context,
+        discipline: p ? p.discipline_label || p.discipline : "General Academic",
+      }),
+    });
+    if (state.selectedHighlight.reqId !== reqId) return;
+    const d = res.draft || {};
+    state.selectedHighlight.draft = {
+      front: d.front || text,
+      phonetic: d.phonetic || "",
+      back: d.back || "",
+      tag: d.tag || "Highlight",
+      context_sentence: d.context_sentence || state.selectedHighlight.context,
+    };
+    $("#popTermText").textContent = state.selectedHighlight.draft.front;
+    $("#popPhoneticText").textContent = state.selectedHighlight.draft.phonetic;
     bodyEl.classList.remove("loading");
-    bodyEl.textContent = "未配置 AI API Key：配置 DeepSeek 或高校免费 Key 后划词即刻显示中文释义；现在可点右侧「编辑后入卡」手动录入。";
+    bodyEl.textContent = state.selectedHighlight.draft.back || "已识别表达，点击下方可存入复习卡";
+    saveBtn.disabled = false;
+  } catch (err) {
+    if (state.selectedHighlight.reqId !== reqId) return;
+    bodyEl.classList.remove("loading");
+    bodyEl.textContent = `暂未查到释义：${err.message}`;
     saveBtn.disabled = true;
   }
 }
@@ -1117,23 +1113,44 @@ async function toggleExamStudio(open) {
   }
 }
 
-function populateExamPrompts() {
+function checkCloudCampusWarning() {
+  const isCloud = !["127.0.0.1", "localhost"].includes(window.location.hostname);
+  const urlVal = ($("#setBaseUrl")?.value || "").toLowerCase();
+  if ($("#cloudCampusWarn")) {
+    $("#cloudCampusWarn").classList.toggle("hidden", !(isCloud && urlVal.includes(".edu.cn")));
+  }
+}
+
+function populateExamPrompts(selectId = null) {
   const mode = state.examMode;
   const list = state.examPrompts.filter((p) => p.mode === mode);
   const sel = $("#examPromptSelect");
   sel.innerHTML =
     list.map((p) => `<option value="${esc(p.id)}">${esc(p.badge)} — ${esc(p.title)}</option>`).join("") +
     `<option value="__custom__">＋ 自定义粘贴真题 / 自拟题目</option>`;
+  if (selectId && list.some((p) => p.id === selectId)) {
+    sel.value = selectId;
+  }
 
+  const lenSel = $("#examAgentLengthSelect");
   if (mode === "cet6_translation") {
-    $("#examPromptInputLabel").textContent = "六级翻译中文原文（可直接修改或粘贴任意真题中文段落）";
+    $("#examPromptInputLabel").textContent = "六级翻译中文原文（可直接修改、粘贴真题，或点上方智能体自动出新题）";
     $("#examAnswerLabel").textContent = "你的英文译文";
+    lenSel.innerHTML = `
+      <option value="standard">标准真题 (~180字)</option>
+      <option value="extended">加长强化 (~240字)</option>
+    `;
   } else if (mode === "cet6_writing") {
-    $("#examPromptInputLabel").textContent = "六级写作题目（可直接修改或粘贴任意六级真题）";
+    $("#examPromptInputLabel").textContent = "六级写作题目（可直接修改、粘贴真题，或点上方智能体出新题）";
     $("#examAnswerLabel").textContent = "你的六级英文作文（建议 150+ 词）";
+    lenSel.innerHTML = `<option value="standard">标准六级 (150+词)</option>`;
   } else {
-    $("#examPromptInputLabel").textContent = "雅思写作题目（Task 1 / Task 2，支持直接粘贴任意真题）";
+    $("#examPromptInputLabel").textContent = "雅思写作题目（Task 1 / Task 2，或点上方智能体自动出新题）";
     $("#examAnswerLabel").textContent = "你的雅思英文作文（Task 2 建议 250+ 词，也可先交单段精批）";
+    lenSel.innerHTML = `
+      <option value="standard">IELTS Task 2 议论文</option>
+      <option value="task1">IELTS Task 1 图表描述</option>
+    `;
   }
   applySelectedExamPrompt();
 }
@@ -1610,6 +1627,35 @@ function bindEvents() {
   });
 
   $("#examPromptSelect").addEventListener("change", applySelectedExamPrompt);
+
+  $("#examAgentGenBtn").addEventListener("click", async () => {
+    const btn = $("#examAgentGenBtn");
+    btn.disabled = true;
+    btn.textContent = "🤖 智能体正在出新题…";
+    try {
+      const res = await api("/api/exam-studio/agent-prompt", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: state.examMode,
+          topic_hint: $("#examAgentTopicInput").value.trim(),
+          length_style: $("#examAgentLengthSelect").value || "standard",
+        }),
+      });
+      const created = res.prompt;
+      state.examPrompts = [created, ...state.examPrompts];
+      $("#examAgentTopicInput").value = "";
+      populateExamPrompts(created.id);
+      $("#examAnswerInput").value = "";
+      $("#examWordCounter").textContent = "0 词";
+      $("#examGradingResult").classList.add("hidden");
+      showToast(`🤖 已生成新题：${created.title}`);
+    } catch (err) {
+      showToast(err.message, 5000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "🤖 智能体出新题";
+    }
+  });
   $("#examAnswerInput").addEventListener("input", (e) => {
     const words = e.target.value.trim() ? e.target.value.trim().split(/\s+/).length : 0;
     $("#examWordCounter").textContent = `${words} 词`;
@@ -1687,8 +1733,10 @@ function bindEvents() {
   $("#openSettingsBtn").addEventListener("click", () => {
     $("#settingsFeedback").textContent = "";
     $("#setApiKey").value = "";
+    checkCloudCampusWarning();
     $("#settingsModal").classList.remove("hidden");
   });
+  $("#setBaseUrl").addEventListener("input", checkCloudCampusWarning);
   $("#jumpToSettingsBtn").addEventListener("click", () => {
     $("#importModal").classList.add("hidden");
     $("#settingsModal").classList.remove("hidden");

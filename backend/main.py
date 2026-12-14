@@ -25,6 +25,7 @@ from .llm_service import (
     deconstruct_sentence,
     discover_and_build_topic_passage,
     explain_selected_expression,
+    generate_exam_prompt_via_agent,
     grade_exam_submission,
     grade_writing,
     parse_custom_text,
@@ -156,6 +157,12 @@ class ExamPracticeGradePayload(BaseModel):
     prompt_text: str = ""
     source_zh: str = ""
     user_text: str = Field(..., min_length=10)
+
+
+class ExamAgentPromptPayload(BaseModel):
+    mode: str = Field(..., pattern="^(ielts_writing|cet6_writing|cet6_translation)$")
+    topic_hint: str = ""
+    length_style: str = "standard"
 
 
 @app.get("/api/bootstrap")
@@ -373,8 +380,10 @@ async def api_explain_selection(
             discipline=payload.discipline,
             llm_override=override,
         )
-        db.save_cached_expression(payload.expression, card_draft)
-        return {"draft": card_draft, "cached": False}
+        is_fallback = bool(card_draft.pop("_is_fallback", False))
+        if not is_fallback:
+            db.save_cached_expression(payload.expression, card_draft)
+        return {"draft": card_draft, "cached": False, "fallback": is_fallback}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -554,12 +563,55 @@ def api_save_rhythm_note(
 
 
 @app.get("/api/exam-studio/prompts")
-def api_exam_studio_prompts(mode: str = Query(default="all")) -> dict[str, Any]:
-    if mode and mode != "all":
-        items = [p for p in EXAM_STUDIO_PROMPTS if p["mode"] == mode]
-    else:
-        items = EXAM_STUDIO_PROMPTS
-    return {"prompts": items}
+def api_exam_studio_prompts(
+    mode: str = Query(default="all"),
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    custom = db.list_custom_exam_prompts(user_space=space, mode=mode)
+    builtin = (
+        [p for p in EXAM_STUDIO_PROMPTS if p["mode"] == mode]
+        if (mode and mode != "all")
+        else EXAM_STUDIO_PROMPTS
+    )
+    return {"prompts": custom + builtin}
+
+
+@app.post("/api/exam-studio/agent-prompt")
+async def api_exam_agent_prompt(
+    payload: ExamAgentPromptPayload,
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    existing = [p["title"] for p in db.list_custom_exam_prompts(user_space=space, mode=payload.mode)] + [
+        p["title"] for p in EXAM_STUDIO_PROMPTS if p["mode"] == payload.mode
+    ]
+    try:
+        generated = await generate_exam_prompt_via_agent(
+            mode=payload.mode,
+            topic_hint=payload.topic_hint,
+            length_style=payload.length_style,
+            existing_titles=existing,
+            llm_override=override,
+        )
+        new_id = f"agent_{uuid.uuid4().hex[:8]}"
+        saved = db.save_custom_exam_prompt(
+            prompt_id=new_id,
+            mode=payload.mode,
+            badge=generated.get("badge", "AI 智能体出题"),
+            title=generated.get("title", payload.topic_hint or "AI 新题"),
+            prompt=generated.get("prompt", ""),
+            source_zh=generated.get("source_zh", ""),
+            tip=generated.get("tip", ""),
+            user_space=space,
+        )
+        return {"prompt": saved}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/exam-studio/history")

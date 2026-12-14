@@ -275,14 +275,23 @@
         </div>
 
         <div class="card-surface" style="margin-bottom: 14px;">
-          <div class="exam-prompt-toolbar">
-            <label for="examPromptSelect" class="label-muted" style="font-weight:600;">选题 / 自由贴题：</label>
+          <div class="agent-prompt-bar">
+            <div class="agent-bar-title">🤖 智能体无限出题 / 寻题（自动避开已做题目）</div>
+            <div class="agent-bar-controls">
+              <input id="examAgentTopicInput" class="input-field" placeholder="可选：输入想练的话题（如：量子计算 / 传统节日），留空则随机高频考点" />
+              <select id="examAgentLengthSelect" class="select-compact"></select>
+              <button class="btn btn-primary" id="examAgentGenBtn">🤖 智能体出新题</button>
+            </div>
+          </div>
+
+          <div class="exam-prompt-toolbar" style="margin-top: 12px;">
+            <label for="examPromptSelect" class="label-muted" style="font-weight:600;">已有题库 / 贴题：</label>
             <select id="examPromptSelect" class="input-field" style="flex:1;"></select>
           </div>
 
           <div class="field" style="margin-top:12px;">
             <label id="examPromptInputLabel">写作题目（可直接修改或粘贴你正在刷的雅思/六级真题）</label>
-            <textarea id="examPromptInput" class="input-field" rows="3" placeholder="粘贴任意雅思写作题目、六级写作题目，或六级翻译中文段落…"></textarea>
+            <textarea id="examPromptInput" class="input-field" rows="4" placeholder="粘贴任意雅思写作题目、六级写作题目，或六级翻译中文段落…"></textarea>
             <p class="hint-note" id="examPromptTip"></p>
           </div>
         </div>
@@ -442,6 +451,9 @@
             <label>模型名称（Model）</label>
             <input id="setModel" class="input-field" placeholder="deepseek-chat" />
           </div>
+        </div>
+        <div id="cloudCampusWarn" class="warn-banner hidden" style="margin-bottom: 12px;">
+          <span>提醒：当前为 Render 海外云端网页，高校内网 API（如天大 <code>ai.tju.edu.cn</code>）会拦截海外机房导致超时或 502。云端请改用公网可访问的 <strong>DeepSeek / 硅基流动免费版 / 阿里云百炼</strong>；天大校园网免费 API 请在本地电脑版（<code>127.0.0.1:8765</code>）使用。</span>
         </div>
 
         <div class="field">
