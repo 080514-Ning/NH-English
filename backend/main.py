@@ -1,0 +1,561 @@
+from __future__ import annotations
+
+import uuid
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import database as db
+from .config import (
+    DISCIPLINES,
+    FRONTEND_DIR,
+    HOST,
+    PORT,
+    PROVIDER_PRESETS,
+    TTS_VOICES,
+)
+from .difficulty_utils import LEVEL_META
+from .llm_service import (
+    deconstruct_sentence,
+    discover_and_build_topic_passage,
+    explain_selected_expression,
+    grade_writing,
+    parse_custom_text,
+    test_connection,
+)
+from .seed_data import BUILTIN_PASSAGES
+from .tts_service import synthesize_speech
+
+
+def _mask_key(key: str) -> str:
+    k = key.strip()
+    if not k:
+        return ""
+    if len(k) <= 8:
+        return "*" * len(k)
+    return f"{k[:4]}****{k[-4:]}"
+
+
+def _build_llm_override(
+    x_llm_api_key: str | None,
+    x_llm_base_url: str | None,
+    x_llm_model: str | None,
+) -> dict[str, str]:
+    override: dict[str, str] = {}
+    if x_llm_api_key and x_llm_api_key.strip():
+        override["api_key"] = x_llm_api_key.strip()
+    if x_llm_base_url and x_llm_base_url.strip():
+        override["base_url"] = x_llm_base_url.strip()
+    if x_llm_model and x_llm_model.strip():
+        override["model"] = x_llm_model.strip()
+    return override
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    db.init_db()
+    db.seed_passages_if_empty(BUILTIN_PASSAGES)
+    yield
+
+
+app = FastAPI(
+    title="NH English",
+    description="Open-source multi-user CET-6, IELTS & Cross-Disciplinary Academic English Studio.",
+    version="1.3.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class ProgressPayload(BaseModel):
+    step: str
+    done: bool = True
+
+
+class DeconstructPayload(BaseModel):
+    sentence_idx: int
+    sentence_text: str
+    discipline: str = "General Academic"
+
+
+class ExplainSelectionPayload(BaseModel):
+    expression: str = Field(..., min_length=1, max_length=300)
+    context_sentence: str = ""
+    discipline: str = "General Academic"
+
+
+class WritingGradePayload(BaseModel):
+    passage_id: str
+    passage_title: str
+    prompt_text: str
+    user_text: str = Field(..., min_length=5)
+    discipline: str = "General Academic"
+
+
+class ImportPassagePayload(BaseModel):
+    title: str = "Custom Reading Passage"
+    raw_text: str = Field(..., min_length=15)
+    discipline: str = "general"
+    discipline_label: str = "通用学术与社科"
+    category: str = "custom"
+    use_ai: bool = True
+
+
+class DiscoverTopicPayload(BaseModel):
+    topic: str = Field(..., min_length=2)
+    discipline: str = "general"
+    discipline_label: str = "通用学术与社科"
+    target_level: str = "C1 · IELTS 7.0"
+    search_real_papers: bool = True
+
+
+class CardCreatePayload(BaseModel):
+    front: str = Field(..., min_length=1)
+    back: str = Field(..., min_length=1)
+    phonetic: str = ""
+    context_sentence: str = ""
+    tag: str = "Academic"
+    passage_id: str = ""
+
+
+class CardReviewPayload(BaseModel):
+    quality: int = Field(..., ge=1, le=5)
+
+
+class SettingsPayload(BaseModel):
+    llm_provider: str | None = None
+    llm_base_url: str | None = None
+    llm_api_key: str | None = None
+    llm_model: str | None = None
+    tts_voice: str | None = None
+    user_discipline: str | None = None
+    custom_discipline_name: str | None = None
+    theme: str | None = None
+
+
+class RhythmNotePayload(BaseModel):
+    note: str = ""
+
+
+@app.get("/api/bootstrap")
+def api_bootstrap(
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    raw_settings = db.get_settings()
+    safe_settings = dict(raw_settings)
+    server_key = raw_settings.get("llm_api_key", "")
+    safe_settings["server_has_api_key"] = bool(server_key.strip())
+    safe_settings["llm_api_key_masked"] = _mask_key(server_key) if space == "default" else ""
+    safe_settings["has_api_key"] = bool(server_key.strip())
+    safe_settings.pop("llm_api_key", None)
+
+    return {
+        "user_space": space,
+        "settings": safe_settings,
+        "providers": PROVIDER_PRESETS,
+        "voices": TTS_VOICES,
+        "disciplines": DISCIPLINES,
+        "levels": list(LEVEL_META.values()),
+        "stats": db.get_stats(user_space=space),
+    }
+
+
+@app.get("/api/passages")
+def api_list_passages(
+    category: str = Query(default="all"),
+    discipline: str = Query(default="all"),
+    level: str = Query(default="all"),
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    return {
+        "passages": db.list_passages(
+            user_space=space, category=category, discipline=discipline, level=level
+        )
+    }
+
+
+@app.get("/api/passages/{passage_id}")
+def api_get_passage(
+    passage_id: str,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    passage = db.get_passage(passage_id, user_space=space)
+    if not passage:
+        raise HTTPException(status_code=404, detail="Passage not found")
+    return {"passage": passage}
+
+
+@app.post("/api/passages/discover")
+async def api_discover_topic_passage(
+    payload: DiscoverTopicPayload,
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        generated = await discover_and_build_topic_passage(
+            topic=payload.topic,
+            discipline_label=payload.discipline_label,
+            target_level=payload.target_level,
+            search_real_papers=payload.search_real_papers,
+            llm_override=override,
+        )
+        new_id = f"ai_{uuid.uuid4().hex[:8]}"
+        saved = db.insert_custom_passage(
+            {
+                "id": new_id,
+                "title": generated["title"],
+                "subtitle": generated.get("subtitle", payload.topic),
+                "category": "academic",
+                "discipline": payload.discipline,
+                "discipline_label": payload.discipline_label,
+                "difficulty": generated.get("difficulty", payload.target_level),
+                "sentences": generated["sentences"],
+                "vocab": generated.get("vocab", []),
+                "writing_prompt": generated["writing_prompt"],
+                "writing_hint": generated.get("writing_hint", ""),
+                "sample_rewrite": generated.get("sample_rewrite", ""),
+                "source_note": generated.get("source_note", ""),
+            },
+            user_space=space,
+        )
+        return {"passage": saved, "stats": db.get_stats(user_space=space)}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/passages/import")
+async def api_import_passage(
+    payload: ImportPassagePayload,
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        parsed = await parse_custom_text(
+            title=payload.title,
+            raw_text=payload.raw_text,
+            discipline_label=payload.discipline_label,
+            use_ai=payload.use_ai,
+            llm_override=override,
+        )
+        new_id = f"custom_{uuid.uuid4().hex[:8]}"
+        saved = db.insert_custom_passage(
+            {
+                "id": new_id,
+                "title": parsed.get("title", payload.title),
+                "subtitle": parsed.get("subtitle", payload.discipline_label),
+                "category": payload.category,
+                "discipline": payload.discipline,
+                "discipline_label": payload.discipline_label,
+                "difficulty": "Custom · Academic",
+                "sentences": parsed["sentences"],
+                "vocab": parsed.get("vocab", []),
+                "writing_prompt": parsed.get(
+                    "writing_prompt",
+                    "Summarize the main idea in 2–3 concise academic sentences.",
+                ),
+                "writing_hint": parsed.get("writing_hint", ""),
+                "sample_rewrite": parsed.get("sample_rewrite", ""),
+                "source_note": parsed.get("source_note", ""),
+            },
+            user_space=space,
+        )
+        return {"passage": saved, "stats": db.get_stats(user_space=space)}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/passages/{passage_id}")
+def api_delete_passage(
+    passage_id: str,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    ok = db.delete_custom_passage(passage_id, user_space=space)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Only your custom passages can be deleted")
+    return {"deleted": True, "stats": db.get_stats(user_space=space)}
+
+
+@app.post("/api/passages/{passage_id}/progress")
+def api_update_progress(
+    passage_id: str,
+    payload: ProgressPayload,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    try:
+        progress = db.update_progress(passage_id, payload.step, payload.done, user_space=space)
+        return {"progress": progress, "stats": db.get_stats(user_space=space)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/passages/{passage_id}/deconstruct")
+async def api_deconstruct_sentence(
+    passage_id: str,
+    payload: DeconstructPayload,
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        enriched = await deconstruct_sentence(
+            payload.sentence_text, payload.discipline, llm_override=override
+        )
+        updated = db.update_passage_sentence(
+            passage_id,
+            payload.sentence_idx,
+            {
+                "zh": enriched.get("zh", ""),
+                "core": enriched.get("core", ""),
+                "grammar": enriched.get("grammar", ""),
+                "linking": enriched.get("linking", ""),
+                "cloze_words": enriched.get("cloze_words", []),
+            },
+        )
+        return {"sentence": updated, "key_expressions": enriched.get("key_expressions", [])}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/cards/explain")
+async def api_explain_selection(
+    payload: ExplainSelectionPayload,
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        cached = db.get_cached_expression(payload.expression)
+        if cached:
+            result = dict(cached)
+            if payload.context_sentence and not result.get("context_sentence"):
+                result["context_sentence"] = payload.context_sentence
+            return {"draft": result, "cached": True}
+
+        card_draft = await explain_selected_expression(
+            expression=payload.expression,
+            context_sentence=payload.context_sentence,
+            discipline=payload.discipline,
+            llm_override=override,
+        )
+        db.save_cached_expression(payload.expression, card_draft)
+        return {"draft": card_draft, "cached": False}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/writing/grade")
+async def api_grade_writing(
+    payload: WritingGradePayload,
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        feedback = await grade_writing(
+            passage_title=payload.passage_title,
+            prompt_text=payload.prompt_text,
+            user_text=payload.user_text,
+            discipline=payload.discipline,
+            llm_override=override,
+        )
+        saved = db.save_writing_submission(
+            passage_id=payload.passage_id,
+            prompt=payload.prompt_text,
+            user_text=payload.user_text,
+            feedback=feedback,
+            user_space=space,
+        )
+        return {"submission": saved, "stats": db.get_stats(user_space=space)}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/tts")
+async def api_tts(
+    text: str = Query(..., min_length=1, max_length=2500),
+    voice: str = Query(default="en-GB-SoniaNeural"),
+    rate: float = Query(default=1.0, ge=0.65, le=1.4),
+):
+    try:
+        audio_path = await synthesize_speech(text=text, voice=voice, rate=rate)
+        return FileResponse(
+            str(audio_path),
+            media_type="audio/mpeg",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"TTS 语音合成暂时不可用：{exc}") from exc
+
+
+@app.get("/api/cards")
+def api_list_cards(
+    due_only: bool = Query(default=False),
+    tag: str = Query(default="all"),
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    return {
+        "cards": db.list_cards(user_space=space, due_only=due_only, tag=tag),
+        "stats": db.get_stats(user_space=space),
+    }
+
+
+@app.post("/api/cards")
+def api_add_card(
+    payload: CardCreatePayload,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    card = db.add_card(
+        front=payload.front,
+        back=payload.back,
+        phonetic=payload.phonetic,
+        context_sentence=payload.context_sentence,
+        tag=payload.tag,
+        passage_id=payload.passage_id,
+        user_space=space,
+    )
+    return {"card": card, "stats": db.get_stats(user_space=space)}
+
+
+@app.post("/api/cards/{card_id}/review")
+def api_review_card(
+    card_id: int,
+    payload: CardReviewPayload,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    updated = db.review_card_sm2(card_id, payload.quality, user_space=space)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Card not found")
+    return {"card": updated, "stats": db.get_stats(user_space=space)}
+
+
+@app.delete("/api/cards/{card_id}")
+def api_delete_card(
+    card_id: int,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    ok = db.delete_card(card_id, user_space=space)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Card not found")
+    return {"deleted": True, "stats": db.get_stats(user_space=space)}
+
+
+@app.get("/api/cards/export/anki")
+def api_export_anki(
+    space: str = Query(default="default"),
+    x_user_space: str | None = Header(default=None),
+):
+    resolved = db.sanitize_space(x_user_space or space)
+    cards = db.list_cards(user_space=resolved, due_only=False)
+    lines = []
+    for c in cards:
+        front = c["front"].replace("\t", " ").replace("\n", "<br>")
+        if c.get("phonetic"):
+            front = f"{front}<br><small>{c['phonetic']}</small>"
+        back = c["back"].replace("\t", " ").replace("\n", "<br>")
+        if c.get("context_sentence"):
+            ctx = c["context_sentence"].replace("\t", " ").replace("\n", " ")
+            back = f"{back}<br><br><i>{ctx}</i>"
+        tag = (c.get("tag") or "NH_English").replace(" ", "_")
+        lines.append(f"{front}\t{back}\t{tag}")
+    tsv = "\n".join(lines)
+    return PlainTextResponse(
+        content=tsv,
+        media_type="text/tab-separated-values; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="nh_english_anki_cards.tsv"'},
+    )
+
+
+@app.post("/api/settings")
+def api_save_settings(
+    payload: SettingsPayload,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    data = payload.model_dump(exclude_none=True)
+    # Only persist server-wide settings when on local default space; multi-user browsers keep private keys in localStorage
+    if space == "default":
+        if "llm_api_key" in data and "****" in data["llm_api_key"]:
+            data.pop("llm_api_key", None)
+        updated = db.save_settings(data)
+    else:
+        updated = db.get_settings()
+    safe = dict(updated)
+    raw_key = updated.get("llm_api_key", "")
+    safe["server_has_api_key"] = bool(raw_key.strip())
+    safe["llm_api_key_masked"] = _mask_key(raw_key) if space == "default" else ""
+    safe["has_api_key"] = bool(raw_key.strip())
+    safe.pop("llm_api_key", None)
+    return {"settings": safe}
+
+
+@app.post("/api/settings/test")
+async def api_test_settings(
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        return await test_connection(llm_override=override)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/rhythm/note")
+def api_save_rhythm_note(
+    payload: RhythmNotePayload,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    return db.save_today_note(payload.note, user_space=space)
+
+
+if FRONTEND_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+
+
+@app.get("/")
+def serve_index():
+    index_path = FRONTEND_DIR / "index.html"
+    if not index_path.exists():
+        raise HTTPException(status_code=404, detail="Frontend not built yet")
+    return FileResponse(str(index_path))
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("backend.main:app", host=HOST, port=PORT, reload=True)

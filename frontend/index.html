@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="paper">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2c5b4f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="NH English" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="apple-touch-icon" href="/static/icon.svg" />
+  <title>NH English · 六级 / 雅思 / 学术英语</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Top Quiet Header -->
+  <header class="topbar">
+    <div class="brand-area">
+      <button id="toggleSidebarBtn" class="icon-btn" title="收起 / 展开左侧书架目录" aria-label="收起或展开书架目录">◧</button>
+      <div class="brand-title">
+        <span class="brand-mark">NH</span>
+        <div>
+          <h1>NH English</h1>
+          <p class="brand-sub">CET-6 · IELTS · Academic Studio</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-stats" id="topStats">
+      <span class="stat-pill" id="statDue">待复习 0 卡</span>
+      <span class="stat-pill muted" id="statDone">已闭环 0 篇</span>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="btn btn-primary" id="openImportBtn"><span class="btn-icon">✦</span><span class="btn-label-full"> AI 话题寻源</span><span class="btn-label-short"> 寻源</span></button>
+      <button class="btn btn-subtle" id="openSpaceBtn" title="多用户书房口令登录与跨端同步">👤 <span id="spaceBtnLabel">书房</span></button>
+      <button class="btn btn-subtle hide-xs" id="openGuideBtn">能力地图</button>
+      <button class="btn btn-subtle" id="openSettingsBtn">设置</button>
+      <button class="icon-btn" id="themeToggleBtn" title="切换纸/墨主题" aria-label="切换主题">◐</button>
+    </div>
+  </header>
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+  <!-- Main Workspace -->
+  <div class="workspace" id="workspace">
+    <!-- Left Collapsible Bookshelf Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-mobile-head">
+          <span>书架与论文目录</span>
+          <button id="closeMobileSidebarBtn" class="icon-btn" aria-label="关闭目录">✕</button>
+        </div>
+        <div class="category-tabs" id="categoryTabs">
+          <button class="tab-pill active" data-cat="all">全部</button>
+          <button class="tab-pill" data-cat="ielts">雅思</button>
+          <button class="tab-pill" data-cat="cet6">六级</button>
+          <button class="tab-pill" data-cat="academic">学术</button>
+          <button class="tab-pill" data-cat="custom">自建</button>
+        </div>
+        <div class="filter-pair">
+          <select id="levelFilter" class="select-compact" title="按词汇与句法难度筛选">
+            <option value="all">全部难度 (Lv.1~4)</option>
+            <option value="1">Lv.1 · B2 六级打底</option>
+            <option value="2">Lv.2 · B2+ 雅思 6.5</option>
+            <option value="3">Lv.3 · C1 雅思 7.0</option>
+            <option value="4">Lv.4 · C1+ 学术/7.5+</option>
+          </select>
+          <select id="disciplineFilter" class="select-compact" title="按学科领域筛选"></select>
+        </div>
+      </div>
+
+      <div class="passage-list" id="passageList"></div>
+
+      <!-- Quiet Evening Rhythm Note -->
+      <div class="rhythm-box">
+        <div class="rhythm-head">
+          <span>今夜节律便签</span>
+          <span class="rhythm-saved" id="rhythmSavedTip"></span>
+        </div>
+        <textarea
+          id="rhythmNoteInput"
+          rows="2"
+          placeholder="写下明天的 1~3 件小事，或此刻的一句留白…"
+        ></textarea>
+      </div>
+    </aside>
+
+    <!-- Right Main Study Studio -->
+    <main class="studio" id="studioMain">
+      <!-- Passage Header + Objective Difficulty Profile -->
+      <section class="passage-hero" id="passageHero">
+        <div class="hero-meta" id="heroMeta"></div>
+        <h2 class="hero-title" id="heroTitle">正在载入书房…</h2>
+        <p class="hero-subtitle" id="heroSubtitle"></p>
+        <div class="difficulty-strip" id="difficultyStrip"></div>
+        <div class="source-note-bar hidden" id="sourceNoteBar"></div>
+      </section>
+
+      <!-- 4-Step Calm Stepper -->
+      <nav class="stepper" id="stepper">
+        <button class="step-btn active" data-step="listen">
+          <span class="step-num">01</span>
+          <span class="step-name">精听跟读</span>
+          <span class="step-dot" id="dot-listen"></span>
+        </button>
+        <button class="step-btn" data-step="read">
+          <span class="step-num">02</span>
+          <span class="step-name">精读拆句</span>
+          <span class="step-dot" id="dot-read"></span>
+        </button>
+        <button class="step-btn" data-step="write">
+          <span class="step-num">03</span>
+          <span class="step-name">精炼输出</span>
+          <span class="step-dot" id="dot-write"></span>
+        </button>
+        <button class="step-btn" data-step="review">
+          <span class="step-num">04</span>
+          <span class="step-name">卡片复习</span>
+          <span class="step-dot" id="dot-review"></span>
+        </button>
+      </nav>
+
+      <!-- STEP 1: Listen & Shadow -->
+      <section class="step-panel" id="panel-listen">
+        <div class="skill-callout">
+          <strong>本步提升：</strong>听力连读弱读辨音、核心实词捕捉与口语语音节奏（直击六级/雅思听力漏听与口语中式语调）
+        </div>
+        <div class="audio-toolbar card-surface">
+          <div class="audio-row">
+            <button class="btn btn-primary" id="playFullBtn">▶ 朗读全文</button>
+            <button class="btn btn-subtle" id="stopAudioBtn">■ 停止</button>
+            <select id="voiceSelect" class="select-compact" title="选择英音/美音"></select>
+            <div class="speed-group" id="speedGroup">
+              <button class="chip" data-rate="0.75">0.75x</button>
+              <button class="chip" data-rate="0.9">0.9x</button>
+              <button class="chip active" data-rate="1.0">1.0x</button>
+              <button class="chip" data-rate="1.15">1.15x</button>
+              <button class="chip" data-rate="1.25">1.25x</button>
+            </div>
+          </div>
+
+          <div class="listen-mode-row">
+            <span class="label-muted">听觉视图：</span>
+            <div class="segmented" id="listenModeSwitch">
+              <button class="seg-btn active" data-mode="blind">全盲听</button>
+              <button class="seg-btn" data-mode="cloze">挖空听写</button>
+              <button class="seg-btn" data-mode="script">原文 + 连读</button>
+            </div>
+            <button class="btn btn-xs btn-subtle hidden" id="resetBlindBtn">↺ 全部恢复盲听</button>
+            <button class="btn btn-xs btn-subtle hidden" id="checkClozeBtn">核对挖空</button>
+          </div>
+          <audio id="globalAudio" class="hidden"></audio>
+          <div class="audio-status" id="audioStatus">免费神经网络真人级发音（首次生成约 2 秒，随后永久缓存）</div>
+        </div>
+
+        <div id="listenSentenceList" class="sentence-stack"></div>
+
+        <div class="step-footer">
+          <span class="footer-tip">提示：盲听模式下，点一下看原文、再点一下即可收起恢复盲听。</span>
+          <button class="btn btn-primary" id="finishListenBtn">完成精听，进入 02 精读拆句 →</button>
+        </div>
+      </section>
+
+      <!-- STEP 2: Read & Deconstruct -->
+      <section class="step-panel hidden" id="panel-read">
+        <div class="skill-callout">
+          <strong>本步提升：</strong>英文长难句“一眼抓主干”阅读速度 + 精准学术词汇搭配积累（<strong>支持用鼠标或手指在正文中自由划选任意好词/好句直接入卡</strong>）
+        </div>
+        <div class="read-hint-bar">
+          <span>单击句子展开主干与语法剖析；<strong>划选正文任意单词或短语</strong>即可呼出悬浮栏一键入卡。</span>
+          <button class="btn btn-xs btn-subtle" id="toggleAllZhBtn">显示 / 隐藏全部译文</button>
+        </div>
+
+        <article class="reading-sheet card-surface" id="readingSheet"></article>
+
+        <div class="section-divider">
+          <h3>本篇精选词汇与学术表达</h3>
+          <span class="label-muted">也可直接在上方正文划选任意你欣赏的表达入卡</span>
+        </div>
+        <div class="vocab-grid" id="vocabGrid"></div>
+
+        <div class="step-footer">
+          <button class="btn btn-subtle" id="backToListenBtn">← 返回精听</button>
+          <button class="btn btn-primary" id="finishReadBtn">完成精读，进入 03 精炼输出 →</button>
+        </div>
+      </section>
+
+      <!-- STEP 3: Refine & Output -->
+      <section class="step-panel hidden" id="panel-write">
+        <div class="skill-callout">
+          <strong>本步提升：</strong>消除中式英语（Chinglish）、把“认识的词”升级为“写得出/说得出”的雅思 7.5+ 与学术论文表达
+        </div>
+        <div class="card-surface write-prompt-card">
+          <div class="prompt-badge">微输出任务 · 2~3 句即可</div>
+          <p class="prompt-text" id="writingPromptText"></p>
+          <p class="prompt-hint" id="writingHintText"></p>
+          <div class="sample-toggle-wrap">
+            <button class="btn btn-xs btn-subtle" id="toggleSampleBtn">查看母语级参考示范（建议先自己写）</button>
+            <div class="sample-box hidden" id="sampleRewriteBox"></div>
+          </div>
+        </div>
+
+        <div class="card-surface editor-card">
+          <div class="editor-head">
+            <span>你的英文输出（微写作或口语复述转写）</span>
+            <div class="editor-tools">
+              <button class="btn btn-xs btn-subtle" id="dictateBtn" title="使用浏览器语音输入口语复述">🎙 口语转写</button>
+              <span class="word-counter" id="wordCounter">0 词</span>
+            </div>
+          </div>
+          <textarea
+            id="writingInput"
+            rows="6"
+            placeholder="Write 2–3 clear sentences in English here. Focus on expressing your own thought cleanly; AI will help diagnose Chinglish and refine it into IELTS 7.5+ & Academic levels..."
+          ></textarea>
+          <div class="editor-actions">
+            <span class="label-muted" id="apiHintInline"></span>
+            <button class="btn btn-primary" id="gradeWritingBtn">提交 AI 精批与三档改写</button>
+          </div>
+        </div>
+
+        <div id="gradingResult" class="grading-result hidden"></div>
+        <div id="submissionHistory" class="submission-history"></div>
+
+        <div class="step-footer">
+          <button class="btn btn-subtle" id="backToReadBtn">← 返回精读</button>
+          <button class="btn btn-primary" id="finishWriteBtn">进入 04 卡片复习与沉淀 →</button>
+        </div>
+      </section>
+
+      <!-- STEP 4: SM-2 Flashcard Review -->
+      <section class="step-panel hidden" id="panel-review">
+        <div class="skill-callout">
+          <strong>本步提升：</strong>语境化长期记忆留存——把精读划词和写作改写里沉淀的高级表达，按 SM-2 遗忘曲线固化进主动语库
+        </div>
+        <div class="review-toolbar">
+          <div class="segmented" id="cardFilterSwitch">
+            <button class="seg-btn active" data-due="true">今日到期</button>
+            <button class="seg-btn" data-due="false">全部卡片</button>
+          </div>
+          <div class="review-actions">
+            <button class="btn btn-xs btn-primary" id="openNewCardBtn">＋ 手动建卡</button>
+            <a class="btn btn-xs btn-subtle" id="exportAnkiLink" href="/api/cards/export/anki" download>导出 Anki (.tsv)</a>
+          </div>
+        </div>
+
+        <div id="flashcardStage" class="flashcard-stage"></div>
+
+        <div class="section-divider">
+          <h3>已沉淀卡片库</h3>
+          <span class="label-muted" id="cardCountLabel">共 0 张</span>
+        </div>
+        <div id="cardLibraryList" class="card-library-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Floating Instant Meaning & Highlight-to-Card Popover in Reading View -->
+  <div id="selectionPopover" class="selection-popover hidden">
+    <div class="pop-header">
+      <div class="pop-term-wrap">
+        <span class="pop-term" id="popTermText"></span>
+        <span class="pop-phonetic" id="popPhoneticText"></span>
+      </div>
+      <div class="pop-head-actions">
+        <button class="pop-icon-btn" id="popSpeakBtn" title="朗读选中表达">🔊</button>
+        <button class="pop-icon-btn" id="popCloseBtn" title="关闭">✕</button>
+      </div>
+    </div>
+    <div class="pop-meaning" id="popMeaningBody">正在结合语境解析释义…</div>
+    <div class="pop-footer">
+      <button class="btn btn-xs btn-primary" id="popSaveCardBtn">＋ 确认存入复习卡</button>
+      <button class="btn btn-xs btn-subtle" id="popEditCardBtn">编辑后入卡</button>
+    </div>
+  </div>
+
+  <!-- MODAL 1: AI Auto Topic Discovery (Primary) & Manual Paste (Secondary) -->
+  <div class="modal-backdrop hidden" id="importModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <h3>✦ AI 话题自动寻源 &amp; 素材导入</h3>
+        <button class="icon-btn close-modal" data-close="importModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="segmented full-width" id="importTabSwitch">
+          <button class="seg-btn active" data-tab="discover">给定话题 · AI 自动检索文献并生成（推荐）</button>
+          <button class="seg-btn" data-tab="paste">手动粘贴已有英文原文</button>
+        </div>
+
+        <!-- Tab A: AI Auto Discovery -->
+        <div id="importTabDiscover" class="tab-pane" style="margin-top: 14px;">
+          <div id="discoverKeyWarn" class="warn-banner hidden">
+            <span>尚未配置 DeepSeek / 高校免费 API Key，请先填入 Key 即可解锁全学科自动寻源。</span>
+            <button class="btn btn-xs btn-primary" id="jumpToSettingsBtn">去填写 API Key</button>
+          </div>
+
+          <div class="field">
+            <label>输入任意你想读的话题、专业或论文方向（中英文皆可）</label>
+            <input
+              id="discoverTopicInput"
+              class="input-field"
+              placeholder="例如：大模型推理加速 / 肠道菌群与抑郁症 / 行为金融学 / 固态电池热管理 / 国际贸易摩擦"
+            />
+            <div class="quick-topic-chips" id="quickTopicChips">
+              <button type="button" class="chip" data-topic="大语言模型幻觉与评测" data-disc="cs_ai">大模型幻觉</button>
+              <button type="button" class="chip" data-topic="CRISPR gene editing ethics" data-disc="bio_med">基因编辑伦理</button>
+              <button type="button" class="chip" data-topic="Behavioral finance and market bubbles" data-disc="econ_fin">行为金融泡沫</button>
+              <button type="button" class="chip" data-topic="Solid-state battery thermal safety" data-disc="phys_eng">固态电池安全</button>
+              <button type="button" class="chip" data-topic="Climate adaptation in coastal cities" data-disc="env_energy">沿海气候适应</button>
+              <button type="button" class="chip" data-topic="Cognitive effects of music on memory" data-disc="humanities">音乐与记忆认知</button>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label>目标词汇与句法难度</label>
+              <select id="discoverLevelSelect" class="input-field">
+                <option value="B2 · CET-6 Core">Lv.1 · 六级打底（B2，句长适中易上手）</option>
+                <option value="B2+ · IELTS 6.5">Lv.2 · 六级高分 / 雅思 6.5（B2+）</option>
+                <option value="C1 · IELTS 7.0" selected>Lv.3 · 雅思 7.0 核心主力（C1，推荐）</option>
+                <option value="C1+ · IELTS 7.5 / Academic">Lv.4 · 雅思 7.5+ / 学术期刊级（C1+）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>归类学科标签（方便后续在书架筛选）</label>
+              <select id="discoverDisciplineSelect" class="input-field"></select>
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="discoverSearchPapers" checked />
+            <span>先自动检索免费开放学术库（Crossref / arXiv / OpenAlex）中的真实英文论文摘要，再由 AI 提炼为精读闭环短文（附真实文献参考）</span>
+          </label>
+
+          <div class="modal-footer">
+            <button class="btn btn-primary" id="submitDiscoverBtn">✦ 自动寻源并生成精读篇</button>
+          </div>
+        </div>
+
+        <!-- Tab B: Manual Paste -->
+        <div id="importTabPaste" class="tab-pane hidden" style="margin-top: 14px;">
+          <div class="form-grid">
+            <div class="field">
+              <label>文章标题</label>
+              <input id="importTitle" class="input-field" placeholder="例如：IELTS Reading / 某论文 Abstract" />
+            </div>
+            <div class="field">
+              <label>归类学科</label>
+              <select id="importDisciplineSelect" class="input-field"></select>
+            </div>
+          </div>
+          <div class="field">
+            <label>粘贴英文原文（建议 3~10 句）</label>
+            <textarea id="importRawText" class="input-field" rows="5" placeholder="Paste any English passage or paper abstract here..."></textarea>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="importUseAi" checked />
+            <span>若已配置 API Key，导入时自动调用 AI 拆解长难句与提取词卡（未配 Key 也可离线导入）</span>
+          </label>
+          <div class="modal-footer">
+            <button class="btn btn-primary" id="submitImportBtn">导入到我的书架</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Settings -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <h3>NH English 设置 · DeepSeek 与多接口配置</h3>
+        <button class="icon-btn close-modal" data-close="settingsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label>AI 接口预设（默认推荐 DeepSeek，亦支持免费 OpenAI 兼容平台或高校免费接口）</label>
+          <select id="setProvider" class="input-field"></select>
+          <p class="hint-note" id="providerHint"></p>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>Base URL</label>
+            <input id="setBaseUrl" class="input-field" placeholder="https://api.deepseek.com" />
+          </div>
+          <div class="field">
+            <label>模型名称（Model）</label>
+            <input id="setModel" class="input-field" placeholder="deepseek-chat" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>API Key（仅保存在本地 data/studio.db，绝不会上传至 GitHub）</label>
+          <input id="setApiKey" type="password" class="input-field" placeholder="填入你的 API Key（不修改请留空）" />
+          <p class="hint-note" id="currentKeyStatus"></p>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>默认精听口音（免费 edge-tts 神经网络语音）</label>
+            <select id="setVoice" class="input-field"></select>
+          </div>
+          <div class="field">
+            <label>默认关注学科</label>
+            <select id="setDiscipline" class="input-field"></select>
+          </div>
+        </div>
+
+        <div class="modal-footer space-between">
+          <button class="btn btn-subtle" id="testApiBtn">测试 API 连通性</button>
+          <button class="btn btn-primary" id="saveSettingsBtn">保存设置</button>
+        </div>
+        <div id="settingsFeedback" class="feedback-line"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: Skill Map Guide -->
+  <div class="modal-backdrop hidden" id="guideModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <h3>NH English · 能力提升地图</h3>
+        <button class="icon-btn close-modal" data-close="guideModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="guide-item">
+          <h4>01 精听跟读 → 听力辨音与口语语流</h4>
+          <p><strong>对应提分：</strong>六级/雅思听力 Section 3–4 学术讲座听不懂、雅思口语中式平调。通过 <strong>0.9x~1.15x 英美音可逆盲听 + 实词挖空 + 连读弱读标注 + 录音自听对比</strong>，专门打通“看着认识、听着反应不过来”的堵点。</p>
+        </div>
+        <div class="guide-item">
+          <h4>02 精读拆句 → 长难句解析力与学术词汇深度</h4>
+          <p><strong>对应提分：</strong>六级/雅思学术阅读做不完、读英文原版论文慢。通过 <strong>主干提取 + 从句结构拆解 + 自由划词入卡</strong>，把被动“看大意”升级为精准拆结构并沉淀任意优秀表达。</p>
+        </div>
+        <div class="guide-item">
+          <h4>03 精炼输出 → 去中式表达（Chinglish）与学术写作</h4>
+          <p><strong>对应提分：</strong>六级/雅思 Task 2 写作卡在 6.0、英文论文摘要写得像直译。每天只需 <strong>2~3 句低阻力微输出</strong>，让 AI 逐点纠偏中式表达并对照 <strong>自然 / 雅思 7.5+ / 学术论文级</strong> 三档改写。</p>
+        </div>
+        <div class="guide-item">
+          <h4>04 卡片复习 → 语境化长期留存</h4>
+          <p><strong>对应提分：</strong>背完就忘、写作时想不起高级词。只复习你亲手在精读划词和写作批改中挑出的高价值表达，带原句语境按 <strong>SM-2 遗忘曲线</strong> 调度，部署到 Render 后在手机网页随时随地都能流畅使用全套功能。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: Manual / Highlighted New Card -->
+  <div class="modal-backdrop hidden" id="newCardModal">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h3>新建复习卡片</h3>
+        <button class="icon-btn close-modal" data-close="newCardModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label>正面（英文单词 / 搭配 / 划选表达）</label>
+          <input id="newCardFront" class="input-field" placeholder="例如：hinge less on A than on B" />
+        </div>
+        <div class="field">
+          <label>背面（精准中文释义与用法提示）</label>
+          <textarea id="newCardBack" class="input-field" rows="3" placeholder="与其说取决于A，不如说取决于B（雅思结尾段高分句型）"></textarea>
+        </div>
+        <div class="field">
+          <label>原句语境（可选）</label>
+          <textarea id="newCardCtx" class="input-field" rows="2" placeholder="放入一句完整英文例句加深记忆"></textarea>
+        </div>
+        <div class="field">
+          <label>标签</label>
+          <input id="newCardTag" class="input-field" value="IELTS / Academic" />
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" id="submitNewCardBtn">加入复习队列</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 5: Personal User Space (Multi-User Login / Sync Code) -->
+  <div class="modal-backdrop hidden" id="spaceModal">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h3>👤 个人书房口令（多人隔离 / 跨端登录）</h3>
+        <button class="icon-btn close-modal" data-close="spaceModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint-note" style="margin-top:0;margin-bottom:12px;">
+          每位扫码访客都拥有独立隔离的书房空间，互不干扰。输入一个你记得住的专属口令（如昵称 + 数字），在手机与电脑输入<strong>同一口令</strong>即可同步你的卡片、进度与自建文章。
+        </p>
+        <div class="field">
+          <label>当前书房口令</label>
+          <input id="spaceCodeInput" class="input-field" placeholder="例如：ning2026（字母/数字/汉字，建议 4 位以上）" />
+        </div>
+        <div class="modal-footer space-between">
+          <button class="btn btn-subtle" id="randomSpaceBtn">随机生成独立口令</button>
+          <button class="btn btn-primary" id="switchSpaceBtn">切换 / 登录该书房</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

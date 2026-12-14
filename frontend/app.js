@@ -1,0 +1,1599 @@
+/* NH English — Frontend Application (Desktop + Mobile Full Studio) */
+
+function resolveInitialSpace() {
+  const saved = localStorage.getItem("nh_user_space");
+  if (saved && saved.trim()) return saved.trim();
+  const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+  const initial = isLocal ? "default" : `reader_${Math.random().toString(36).slice(2, 8)}`;
+  localStorage.setItem("nh_user_space", initial);
+  return initial;
+}
+
+function loadLocalLlmConfig() {
+  try {
+    return JSON.parse(localStorage.getItem("nh_llm_config") || "{}");
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveLocalLlmConfig(cfg) {
+  localStorage.setItem("nh_llm_config", JSON.stringify(cfg));
+}
+
+const state = {
+  userSpace: resolveInitialSpace(),
+  localLlm: loadLocalLlmConfig(),
+  bootstrap: null,
+  passages: [],
+  currentPassage: null,
+  activeStep: "listen",
+  categoryFilter: "all",
+  disciplineFilter: "all",
+  levelFilter: "all",
+  sidebarCollapsed: localStorage.getItem("nh_sidebar_collapsed") === "1",
+  listenMode: "blind",
+  revealedListenSet: new Set(),
+  rate: 1.0,
+  voice: "en-GB-SoniaNeural",
+  showAllZh: false,
+  expandedSentenceIdx: 0,
+  selectedHighlight: { text: "", context: "", draft: null, reqId: 0 },
+  cards: [],
+  cardDueOnly: true,
+  activeCardIdx: 0,
+  cardFlipped: false,
+  mediaRecorder: null,
+  recordingIdx: null,
+  recordings: {},
+  activeRewriteTab: "ielts",
+  lastGrading: null,
+};
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+function esc(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function showToast(msg, duration = 2600) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.add("hidden"), duration);
+}
+
+async function api(url, options = {}) {
+  const llmHeaders = {};
+  if (state.localLlm && state.localLlm.api_key) {
+    llmHeaders["X-LLM-API-Key"] = state.localLlm.api_key;
+  }
+  if (state.localLlm && state.localLlm.base_url) {
+    llmHeaders["X-LLM-Base-URL"] = state.localLlm.base_url;
+  }
+  if (state.localLlm && state.localLlm.model) {
+    llmHeaders["X-LLM-Model"] = state.localLlm.model;
+  }
+  const res = await fetch(url, {
+    headers: {
+      "Content-Type": "application/json",
+      "X-User-Space": state.userSpace || "default",
+      ...llmHeaders,
+      ...(options.headers || {}),
+    },
+    ...options,
+  });
+  if (!res.ok) {
+    let detail = `请求失败 (${res.status})`;
+    try {
+      const err = await res.json();
+      if (err.detail) detail = err.detail;
+    } catch (_) {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+function effectiveHasApiKey() {
+  return Boolean(
+    (state.localLlm && state.localLlm.api_key) ||
+      (state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.server_has_api_key)
+  );
+}
+
+function effectiveModelName() {
+  return (
+    (state.localLlm && state.localLlm.model) ||
+    (state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.llm_model) ||
+    "deepseek-chat"
+  );
+}
+
+function updateSpaceUi() {
+  const label = state.userSpace === "default" ? "本地书房" : state.userSpace.slice(0, 10);
+  if ($("#spaceBtnLabel")) $("#spaceBtnLabel").textContent = label;
+  if ($("#spaceCodeInput")) $("#spaceCodeInput").value = state.userSpace;
+  if ($("#exportAnkiLink")) {
+    $("#exportAnkiLink").href = `/api/cards/export/anki?space=${encodeURIComponent(state.userSpace)}`;
+  }
+}
+
+function renderLevelBars(rank = 2) {
+  return `<span class="lv-bars r${rank}" title="难度等级 Lv.${rank}/4"><i></i><i></i><i></i><i></i></span>`;
+}
+
+/* ==================== Bootstrap & Layout ==================== */
+
+async function init() {
+  try {
+    updateSpaceUi();
+    state.bootstrap = await api("/api/bootstrap");
+    const s = state.bootstrap.settings;
+    state.voice = localStorage.getItem("nh_tts_voice") || s.tts_voice || "en-GB-SoniaNeural";
+    applyTheme(localStorage.getItem("nh_theme") || s.theme || "paper", false);
+    applySidebarState();
+    populateDropdowns();
+    updateTopStats(state.bootstrap.stats);
+    $("#rhythmNoteInput").value = state.bootstrap.stats.today_note || "";
+    updateApiInlineHint();
+
+    bindEvents();
+    await loadPassages();
+
+    if (state.passages.length > 0) {
+      await selectPassage(state.passages[0].id);
+    }
+  } catch (err) {
+    showToast("初始化失败：" + err.message, 4000);
+  }
+}
+
+function applySidebarState() {
+  const ws = $("#workspace");
+  const btn = $("#toggleSidebarBtn");
+  ws.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
+  btn.classList.toggle("active-state", !state.sidebarCollapsed);
+  btn.title = state.sidebarCollapsed ? "展开左侧书架目录" : "收起左侧书架目录";
+}
+
+function setMobileDrawer(open) {
+  $("#sidebar").classList.toggle("open", open);
+  $("#sidebarBackdrop").classList.toggle("hidden", !open);
+}
+
+function applyTheme(theme, persist = true) {
+  const t = theme === "ink" ? "ink" : "paper";
+  document.documentElement.setAttribute("data-theme", t);
+  localStorage.setItem("nh_theme", t);
+  if (persist) {
+    api("/api/settings", { method: "POST", body: JSON.stringify({ theme: t }) }).catch(() => {});
+  }
+}
+
+function populateDropdowns() {
+  const { voices, disciplines, providers, settings } = state.bootstrap;
+
+  const voiceOpts = voices.map((v) => `<option value="${v.id}">${esc(v.label)}</option>`).join("");
+  $("#voiceSelect").innerHTML = voiceOpts;
+  $("#setVoice").innerHTML = voiceOpts;
+  $("#voiceSelect").value = state.voice;
+  $("#setVoice").value = state.voice;
+
+  $("#disciplineFilter").innerHTML = disciplines
+    .map((d) => `<option value="${d.id}">${esc(d.label)}</option>`)
+    .join("");
+  const nonAll = disciplines.filter((d) => d.id !== "all");
+  const discOpts = nonAll.map((d) => `<option value="${d.id}">${esc(d.label)}</option>`).join("");
+  $("#discoverDisciplineSelect").innerHTML = discOpts;
+  $("#importDisciplineSelect").innerHTML = discOpts;
+  $("#setDiscipline").innerHTML = discOpts;
+  const defDisc = settings.user_discipline || "general";
+  $("#setDiscipline").value = defDisc;
+  $("#discoverDisciplineSelect").value = defDisc;
+  $("#importDisciplineSelect").value = defDisc;
+
+  $("#setProvider").innerHTML = Object.entries(providers)
+    .map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`)
+    .join("");
+  $("#setProvider").value = state.localLlm.provider || settings.llm_provider || "deepseek";
+  $("#setBaseUrl").value = state.localLlm.base_url || settings.llm_base_url || "https://api.deepseek.com";
+  $("#setModel").value = state.localLlm.model || settings.llm_model || "deepseek-chat";
+  refreshProviderHint();
+  updateKeyStatusText();
+}
+
+function refreshProviderHint() {
+  const preset = state.bootstrap.providers[$("#setProvider").value];
+  $("#providerHint").textContent = preset ? preset.hint : "";
+}
+
+function updateKeyStatusText() {
+  const s = state.bootstrap.settings;
+  const localKey = state.localLlm.api_key || "";
+  if (localKey) {
+    const masked = localKey.length > 8 ? `${localKey.slice(0, 4)}****${localKey.slice(-4)}` : "****";
+    $("#currentKeyStatus").textContent = `当前使用你的浏览器私密密钥：${masked}（模型：${effectiveModelName()}，不会与他人共享）`;
+  } else if (s.server_has_api_key) {
+    $("#currentKeyStatus").textContent = `当前已连通站点默认密钥（模型：${effectiveModelName()}）；也可在此填入你自己的 API Key 覆盖。`;
+  } else {
+    $("#currentKeyStatus").textContent =
+      "当前未配置 API Key：内置 43 篇素材的精听、精读、划词手动入卡与刷卡均可免费使用；填入个人 API Key（仅存本机浏览器）可解锁 AI 划词即译、寻源与精批。";
+  }
+  $("#discoverKeyWarn").classList.toggle("hidden", effectiveHasApiKey());
+}
+
+function updateApiInlineHint() {
+  $("#apiHintInline").textContent = effectiveHasApiKey()
+    ? `当前批改引擎：${effectiveModelName()}`
+    : "提示：尚未配置 API Key，点击右上角【设置】填入即可解锁 AI 精批";
+}
+
+function updateTopStats(stats) {
+  if (!stats) return;
+  $("#statDue").textContent = `待复习 ${stats.due_cards} 卡 · 今日已刷 ${stats.today_cards_reviewed}`;
+  $("#statDone").textContent = `已闭环 ${stats.completed_passages} / ${stats.total_passages} 篇`;
+}
+
+/* ==================== Bookshelf & Passage Loading ==================== */
+
+async function loadPassages() {
+  const qs = new URLSearchParams({
+    category: state.categoryFilter,
+    discipline: state.disciplineFilter,
+    level: state.levelFilter,
+  });
+  const data = await api(`/api/passages?${qs.toString()}`);
+  state.passages = data.passages || [];
+  renderPassageList();
+}
+
+function renderPassageList() {
+  const el = $("#passageList");
+  if (!state.passages.length) {
+    el.innerHTML = `<div class="hint-note" style="padding:18px;text-align:center;">该筛选下暂无文章，可点击右上「✦ AI 话题寻源」让 AI 自动检索文献生成。</div>`;
+    return;
+  }
+  const catMap = { ielts: "雅思", cet6: "六级", academic: "学术", custom: "自建" };
+  const academicBanner =
+    state.categoryFilter === "academic"
+      ? `<div class="academic-tip-box">
+           <span>内置仅保留 3 篇跨学科示例，点下方按钮输入任意专业话题，由 AI 自动检索真实论文生成精读篇：</span>
+           <button class="btn btn-xs btn-primary" id="inlineDiscoverBtn">✦ 按我的专业自动寻源</button>
+         </div>`
+      : "";
+  el.innerHTML =
+    academicBanner +
+    state.passages
+      .map((p) => {
+        const active = state.currentPassage && state.currentPassage.id === p.id ? "active" : "";
+        const prog = p.progress || {};
+        const dp = p.difficulty_profile || { rank: 2, cefr: "B2+", adv_word_ratio: 20, vocab_preview: [] };
+        const previewHtml = (dp.vocab_preview || [])
+          .map((w) => `<span class="vocab-mini-tag">${esc(w)}</span>`)
+          .join("");
+        return `
+          <div class="passage-item ${active}" data-id="${esc(p.id)}">
+            <div class="passage-item-top">
+              <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+                <span class="badge lv-badge lv-${dp.rank}">${renderLevelBars(dp.rank)} Lv.${dp.rank} ${esc(dp.cefr)}</span>
+                <span class="badge badge-accent">${catMap[p.category] || p.category}</span>
+              </div>
+              <span class="mini-dots" title="精听 / 精读 / 输出 / 复习">
+                <span class="mini-dot ${prog.listen ? "done" : ""}"></span>
+                <span class="mini-dot ${prog.read ? "done" : ""}"></span>
+                <span class="mini-dot ${prog.write ? "done" : ""}"></span>
+                <span class="mini-dot ${prog.review ? "done" : ""}"></span>
+              </span>
+            </div>
+            <div class="passage-item-title">${esc(p.title)}</div>
+            <div class="passage-item-sub">${esc(p.subtitle)} · ${p.word_count}词 · 高阶词${dp.adv_word_ratio}%</div>
+            ${previewHtml ? `<div class="vocab-preview-row">${previewHtml}</div>` : ""}
+          </div>`;
+      })
+      .join("");
+
+  if ($("#inlineDiscoverBtn")) {
+    $("#inlineDiscoverBtn").addEventListener("click", () => {
+      setMobileDrawer(false);
+      updateKeyStatusText();
+      $("#importModal").classList.remove("hidden");
+    });
+  }
+
+  $$(".passage-item").forEach((node) => {
+    node.addEventListener("click", () => {
+      selectPassage(node.dataset.id);
+      setMobileDrawer(false);
+    });
+  });
+}
+
+async function selectPassage(passageId) {
+  stopAudio();
+  hideSelectionPopover();
+  const data = await api(`/api/passages/${passageId}`);
+  state.currentPassage = data.passage;
+  state.expandedSentenceIdx = 0;
+  state.revealedListenSet = new Set();
+  state.lastGrading = null;
+  state.recordings = {};
+  renderPassageList();
+  renderCurrentPassage();
+}
+
+function renderCurrentPassage() {
+  const p = state.currentPassage;
+  if (!p) return;
+
+  const dp = p.difficulty_profile || { rank: 2, cefr: "B2+", label: "Lv.2", desc: "", avg_sentence_len: 22, adv_word_ratio: 22 };
+  const catMap = { ielts: "IELTS 雅思", cet6: "CET-6 六级", academic: "跨学科学术", custom: "自定义素材" };
+
+  $("#heroMeta").innerHTML = `
+    <span class="badge lv-badge lv-${dp.rank}">${renderLevelBars(dp.rank)} ${esc(dp.label)} (${esc(dp.cefr)})</span>
+    <span class="badge badge-accent">${catMap[p.category] || p.category}</span>
+    <span class="badge badge-warm">${esc(p.discipline_label || p.discipline)}</span>
+    ${p.is_custom ? `<button class="btn btn-xs btn-subtle" id="deletePassageBtn" style="margin-left:auto;">删除此篇</button>` : ""}
+  `;
+  $("#heroTitle").textContent = p.title;
+  $("#heroSubtitle").textContent = p.subtitle || "";
+
+  $("#difficultyStrip").innerHTML = `
+    <span class="diff-metric"><strong>词数：</strong>${p.word_count} 词</span>
+    <span class="diff-metric"><strong>平均句长：</strong>${dp.avg_sentence_len} 词/句</span>
+    <span class="diff-metric"><strong>高阶长词占比：</strong>${dp.adv_word_ratio}%</span>
+    <span class="diff-metric" style="color:var(--ink-muted);">· ${esc(dp.desc)}</span>
+  `;
+
+  const srcBar = $("#sourceNoteBar");
+  if (p.source_note) {
+    srcBar.textContent = `📚 ${p.source_note}`;
+    srcBar.classList.remove("hidden");
+  } else {
+    srcBar.classList.add("hidden");
+  }
+
+  if ($("#deletePassageBtn")) {
+    $("#deletePassageBtn").addEventListener("click", async () => {
+      if (!confirm("确定删除这篇自定义 / AI 生成的素材吗？")) return;
+      await api(`/api/passages/${p.id}`, { method: "DELETE" });
+      showToast("已删除素材");
+      await loadPassages();
+      if (state.passages.length) await selectPassage(state.passages[0].id);
+    });
+  }
+
+  updateStepperDots(p.progress);
+  renderListenPanel();
+  renderReadPanel();
+  renderWritePanel();
+}
+
+function updateStepperDots(progress = {}) {
+  ["listen", "read", "write", "review"].forEach((k) => {
+    const dot = $(`#dot-${k}`);
+    if (dot) dot.classList.toggle("done", Boolean(progress[k]));
+  });
+}
+
+function switchStep(step) {
+  hideSelectionPopover();
+  state.activeStep = step;
+  $$(".step-btn").forEach((b) => b.classList.toggle("active", b.dataset.step === step));
+  ["listen", "read", "write", "review"].forEach((s) => {
+    $(`#panel-${s}`).classList.toggle("hidden", s !== step);
+  });
+  if (step === "review") loadCards();
+}
+
+/* ==================== TTS Audio Engine ==================== */
+
+function stopAudio() {
+  const audio = $("#globalAudio");
+  audio.pause();
+  audio.currentTime = 0;
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
+}
+
+async function speakText(text, highlightIdx = null) {
+  stopAudio();
+  const statusEl = $("#audioStatus");
+  if (statusEl) statusEl.textContent = "正在加载神经网络真人语音…";
+  if (highlightIdx !== null) {
+    const card = $(`#listen-card-${highlightIdx}`);
+    if (card) card.classList.add("playing");
+  }
+
+  const qs = new URLSearchParams({ text, voice: state.voice, rate: String(state.rate) });
+  const audio = $("#globalAudio");
+
+  try {
+    audio.src = `/api/tts?${qs.toString()}`;
+    await audio.play();
+    if (statusEl) statusEl.textContent = `正在播放（${state.voice.includes("GB") ? "英音" : state.voice.includes("AU") ? "澳音" : "美音"} · ${state.rate}x）`;
+    audio.onended = () => {
+      if (statusEl) statusEl.textContent = "播放结束（音频已缓存，再次点击即点即播）";
+      $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
+    };
+  } catch (err) {
+    if (statusEl) statusEl.textContent = "离线回退：正在使用浏览器内置语音朗读";
+    if (window.speechSynthesis) {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = state.voice.startsWith("en-GB") ? "en-GB" : "en-US";
+      utter.rate = state.rate;
+      window.speechSynthesis.speak(utter);
+    } else {
+      showToast("无法播放语音：" + err.message);
+    }
+  }
+}
+
+/* ==================== STEP 1: Listen & Shadow (Reversible Blind Mode!) ==================== */
+
+function buildClozeHtml(sentenceObj, idx) {
+  let html = esc(sentenceObj.text);
+  (sentenceObj.cloze_words || []).forEach((w) => {
+    if (!w) return;
+    const escapedWord = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`\\b(${escapedWord})\\b`, "i");
+    html = html.replace(
+      regex,
+      `<input class="cloze-input" data-sidx="${idx}" data-answer="$1" placeholder="${w[0]}___" autocomplete="off" />`
+    );
+  });
+  return html;
+}
+
+function renderListenPanel() {
+  const p = state.currentPassage;
+  if (!p) return;
+  $("#checkClozeBtn").classList.toggle("hidden", state.listenMode !== "cloze");
+  $("#resetBlindBtn").classList.toggle(
+    "hidden",
+    !(state.listenMode === "blind" && state.revealedListenSet.size > 0)
+  );
+
+  $("#listenSentenceList").innerHTML = p.sentences
+    .map((s, idx) => {
+      let bodyHtml = "";
+      if (state.listenMode === "blind") {
+        if (state.revealedListenSet.has(idx)) {
+          bodyHtml = `
+            <div class="revealed-blind-box" data-toggle-blind="${idx}" title="再次点击恢复盲听">
+              <div class="en-sentence">${esc(s.text)}</div>
+              <div class="linking-cue"><strong>连读 / 断句提示：</strong>${esc(s.linking || "")}</div>
+              <div class="rehide-hint">↺ 再次单击此处即可收起，恢复盲听状态</div>
+            </div>`;
+        } else {
+          bodyHtml = `<div class="blind-mask" data-toggle-blind="${idx}">🎧 盲听中（单击查看原文与连读提示，再次单击恢复盲听）</div>`;
+        }
+      } else if (state.listenMode === "cloze") {
+        bodyHtml = `<div class="en-sentence">${buildClozeHtml(s, idx)}</div>`;
+      } else {
+        bodyHtml = `
+          <div class="en-sentence">${esc(s.text)}</div>
+          <div class="linking-cue"><strong>连读 / 断句提示：</strong>${esc(s.linking || "注意介词短语断句与虚词弱读")}</div>
+        `;
+      }
+
+      const recUrl = state.recordings[idx];
+      const isRec = state.recordingIdx === idx;
+      const recHtml = recUrl
+        ? `<div class="shadow-playback"><span>你的跟读录音：</span><audio controls src="${recUrl}"></audio></div>`
+        : "";
+
+      return `
+        <div class="listen-card" id="listen-card-${idx}">
+          <div class="listen-card-head">
+            <span class="listen-idx">Sentence 0${idx + 1}</span>
+            <div class="listen-controls">
+              <button class="btn btn-xs btn-subtle play-sent-btn" data-idx="${idx}">▶ 精听本句</button>
+              <button class="btn btn-xs ${isRec ? "btn-primary" : "btn-subtle"} shadow-rec-btn" data-idx="${idx}">
+                ${isRec ? "⏹ 停止录音" : "🎙 跟读录音"}
+              </button>
+            </div>
+          </div>
+          ${bodyHtml}
+          ${recHtml}
+        </div>`;
+    })
+    .join("");
+
+  $$(".play-sent-btn").forEach((btn) =>
+    btn.addEventListener("click", () => speakText(p.sentences[Number(btn.dataset.idx)].text, Number(btn.dataset.idx)))
+  );
+
+  // Reversible toggle: click to reveal, click again to hide back into blind listening!
+  $$("[data-toggle-blind]").forEach((box) => {
+    box.addEventListener("click", () => {
+      if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
+      const idx = Number(box.dataset.toggleBlind);
+      if (state.revealedListenSet.has(idx)) {
+        state.revealedListenSet.delete(idx);
+      } else {
+        state.revealedListenSet.add(idx);
+      }
+      renderListenPanel();
+    });
+  });
+
+  $$(".shadow-rec-btn").forEach((btn) =>
+    btn.addEventListener("click", () => toggleShadowRecord(Number(btn.dataset.idx)))
+  );
+}
+
+async function toggleShadowRecord(idx) {
+  if (state.mediaRecorder && state.mediaRecorder.state === "recording") {
+    state.mediaRecorder.stop();
+    state.recordingIdx = null;
+    renderListenPanel();
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showToast("当前浏览器/非 HTTPS 链接不支持录音，请在本地或 HTTPS 站点（如 Render）使用。");
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks = [];
+    const mr = new MediaRecorder(stream);
+    mr.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+    mr.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      state.recordings[idx] = URL.createObjectURL(new Blob(chunks, { type: "audio/webm" }));
+      state.recordingIdx = null;
+      renderListenPanel();
+      showToast("跟读录音完成，可与原声并排对比回放");
+    };
+    state.mediaRecorder = mr;
+    state.recordingIdx = idx;
+    mr.start();
+    renderListenPanel();
+  } catch (err) {
+    showToast("无法开启麦克风：" + err.message);
+  }
+}
+
+/* ==================== STEP 2: Read, Deconstruct & Highlight-to-Card ==================== */
+
+function hideSelectionPopover() {
+  $("#selectionPopover").classList.add("hidden");
+}
+
+function findLocalVocabMatch(selectedText) {
+  const p = state.currentPassage;
+  if (!p || !p.vocab) return null;
+  const target = selectedText.toLowerCase().trim();
+  for (const v of p.vocab) {
+    const term = (v.term || "").toLowerCase().trim();
+    if (!term) continue;
+    if (term === target || term.includes(target) || target.includes(term)) {
+      return {
+        front: v.term,
+        phonetic: v.phonetic || "",
+        back: `${v.pos ? v.pos + " " : ""}${v.meaning}${v.academic_note ? "｜" + v.academic_note : ""}`,
+        tag: v.level || "Academic",
+        context_sentence: v.example || state.selectedHighlight.context,
+      };
+    }
+  }
+  return null;
+}
+
+async function handleReadingSelection() {
+  if (state.activeStep !== "read") return;
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed) return;
+  const text = sel.toString().trim().replace(/\s+/g, " ");
+  if (text.length < 2 || text.length > 260) {
+    hideSelectionPopover();
+    return;
+  }
+  const sheet = $("#readingSheet");
+  const anchorNode = sel.anchorNode;
+  if (!sheet || !anchorNode || !sheet.contains(anchorNode)) return;
+
+  const el = anchorNode.nodeType === 1 ? anchorNode : anchorNode.parentElement;
+  const sentEl = el ? el.closest(".en-sentence") : null;
+  if (!sentEl) {
+    hideSelectionPopover();
+    return;
+  }
+
+  const range = sel.getRangeAt(0);
+  const rect = range.getBoundingClientRect();
+  if (!rect || (rect.width === 0 && rect.height === 0)) return;
+
+  const reqId = (state.selectedHighlight.reqId || 0) + 1;
+  state.selectedHighlight = {
+    text,
+    context: sentEl.textContent.trim(),
+    draft: null,
+    reqId,
+  };
+
+  const pop = $("#selectionPopover");
+  const centerX = Math.max(185, Math.min(window.innerWidth - 185, rect.left + rect.width / 2));
+  const showBelow = rect.top < 210;
+  pop.classList.toggle("below", showBelow);
+  pop.style.left = `${centerX}px`;
+  pop.style.top = `${showBelow ? rect.bottom : rect.top}px`;
+
+  $("#popTermText").textContent = text;
+  $("#popPhoneticText").textContent = "";
+  const bodyEl = $("#popMeaningBody");
+  const saveBtn = $("#popSaveCardBtn");
+  saveBtn.textContent = "＋ 确认存入复习卡";
+  saveBtn.disabled = false;
+  pop.classList.remove("hidden");
+
+  // 1. Instant 0ms match against current passage's built-in vocab
+  const localMatch = findLocalVocabMatch(text);
+  if (localMatch) {
+    state.selectedHighlight.draft = localMatch;
+    $("#popPhoneticText").textContent = localMatch.phonetic || "";
+    bodyEl.classList.remove("loading");
+    bodyEl.textContent = localMatch.back;
+    return;
+  }
+
+  // 2. If API key is configured (browser-private or server fallback), immediately fetch contextual meaning
+  if (effectiveHasApiKey()) {
+    bodyEl.classList.add("loading");
+    bodyEl.textContent = "正在结合本句语境查词释义…";
+    saveBtn.disabled = true;
+    try {
+      const p = state.currentPassage;
+      const res = await api("/api/cards/explain", {
+        method: "POST",
+        body: JSON.stringify({
+          expression: text,
+          context_sentence: state.selectedHighlight.context,
+          discipline: p ? p.discipline_label || p.discipline : "General Academic",
+        }),
+      });
+      if (state.selectedHighlight.reqId !== reqId) return; // stale selection
+      const d = res.draft || {};
+      state.selectedHighlight.draft = {
+        front: d.front || text,
+        phonetic: d.phonetic || "",
+        back: d.back || "",
+        tag: d.tag || "Highlight",
+        context_sentence: d.context_sentence || state.selectedHighlight.context,
+      };
+      $("#popTermText").textContent = state.selectedHighlight.draft.front;
+      $("#popPhoneticText").textContent = state.selectedHighlight.draft.phonetic;
+      bodyEl.classList.remove("loading");
+      bodyEl.textContent = state.selectedHighlight.draft.back || "已识别表达，点击下方可存入复习卡";
+      saveBtn.disabled = false;
+    } catch (err) {
+      if (state.selectedHighlight.reqId !== reqId) return;
+      bodyEl.classList.remove("loading");
+      bodyEl.textContent = `暂未查到释义（${err.message}），可点右侧「编辑后入卡」手动补充。`;
+      saveBtn.disabled = true;
+    }
+  } else {
+    bodyEl.classList.remove("loading");
+    bodyEl.textContent = "未配置 AI API Key：配置 DeepSeek 或高校免费 Key 后划词即刻显示中文释义；现在可点右侧「编辑后入卡」手动录入。";
+    saveBtn.disabled = true;
+  }
+}
+
+function renderReadPanel() {
+  const p = state.currentPassage;
+  if (!p) return;
+
+  $("#readingSheet").innerHTML = p.sentences
+    .map((s, idx) => {
+      const expanded = state.expandedSentenceIdx === idx;
+      return `
+        <div class="read-sentence-block ${expanded ? "expanded" : ""}" data-ridx="${idx}">
+          <div class="en-sentence">${esc(s.text)}</div>
+          ${state.showAllZh && !expanded ? `<div class="read-zh-inline">${esc(s.zh || "")}</div>` : ""}
+          ${
+            expanded
+              ? `<div class="deconstruct-drawer" onclick="event.stopPropagation()">
+                  <div class="deconstruct-row"><strong>译文：</strong>${esc(s.zh || "")}</div>
+                  <div class="deconstruct-row"><strong>主干：</strong>${esc(s.core || "")}</div>
+                  <div class="deconstruct-row"><strong>结构：</strong>${esc(s.grammar || "")}</div>
+                  <div class="deconstruct-row"><strong>连读：</strong>${esc(s.linking || "")}</div>
+                  <div class="deconstruct-actions">
+                    <button class="btn btn-xs btn-subtle read-play-btn" data-idx="${idx}">🔊 听本句</button>
+                    <button class="btn btn-xs btn-subtle save-sent-card-btn" data-idx="${idx}">＋ 存整句为卡</button>
+                    <button class="btn btn-xs btn-warm ai-deconstruct-btn" data-idx="${idx}">✦ AI 深度拆解</button>
+                  </div>
+                </div>`
+              : ""
+          }
+        </div>`;
+    })
+    .join("");
+
+  $$(".read-sentence-block").forEach((el) => {
+    el.addEventListener("click", () => {
+      // Do not toggle collapse/expand if the user is highlighting text!
+      const selText = window.getSelection ? window.getSelection().toString().trim() : "";
+      if (selText.length > 0) return;
+      const idx = Number(el.dataset.ridx);
+      state.expandedSentenceIdx = state.expandedSentenceIdx === idx ? -1 : idx;
+      renderReadPanel();
+    });
+  });
+
+  $$(".read-play-btn").forEach((btn) =>
+    btn.addEventListener("click", () => speakText(p.sentences[Number(btn.dataset.idx)].text))
+  );
+  $$(".save-sent-card-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const s = p.sentences[Number(btn.dataset.idx)];
+      await quickAddCard({
+        front: s.text,
+        back: `${s.zh || ""}\n【主干】${s.core || ""}`,
+        context_sentence: s.grammar || "",
+        tag: "Sentence",
+        passage_id: p.id,
+      });
+    });
+  });
+  $$(".ai-deconstruct-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const idx = Number(btn.dataset.idx);
+      btn.disabled = true;
+      btn.textContent = "拆解中…";
+      try {
+        const res = await api(`/api/passages/${p.id}/deconstruct`, {
+          method: "POST",
+          body: JSON.stringify({
+            sentence_idx: idx,
+            sentence_text: p.sentences[idx].text,
+            discipline: p.discipline_label || p.discipline,
+          }),
+        });
+        if (res.sentence) {
+          p.sentences[idx] = res.sentence;
+          renderReadPanel();
+          showToast("AI 深度拆解已更新并保存");
+        }
+      } catch (err) {
+        showToast(err.message, 4000);
+        btn.disabled = false;
+        btn.textContent = "✦ AI 深度拆解";
+      }
+    });
+  });
+
+  const vocab = p.vocab || [];
+  $("#vocabGrid").innerHTML = vocab.length
+    ? vocab
+        .map(
+          (v, vIdx) => `
+          <div class="vocab-card">
+            <div class="vocab-head">
+              <div>
+                <span class="vocab-term">${esc(v.term)}</span>
+                <span class="vocab-phonetic">${esc(v.phonetic || "")}</span>
+                <span class="badge">${esc(v.level || "Academic")}</span>
+              </div>
+              <div style="display:flex;gap:5px;">
+                <button class="btn btn-xs btn-subtle vocab-play-btn" data-vidx="${vIdx}" title="听发音">🔊</button>
+                <button class="btn btn-xs btn-warm vocab-save-btn" data-vidx="${vIdx}">＋ 入卡</button>
+              </div>
+            </div>
+            <div class="vocab-meaning"><strong>${esc(v.pos || "")}</strong> ${esc(v.meaning)}</div>
+            ${v.example ? `<div class="vocab-example">${esc(v.example)}</div>` : ""}
+            ${v.academic_note ? `<div class="vocab-note">✦ ${esc(v.academic_note)}</div>` : ""}
+          </div>`
+        )
+        .join("")
+    : `<div class="hint-note">可直接在上方正文中划选任意好词或好句呼出入卡菜单。</div>`;
+
+  $$(".vocab-play-btn").forEach((btn) =>
+    btn.addEventListener("click", () => speakText(vocab[Number(btn.dataset.vidx)].term))
+  );
+  $$(".vocab-save-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const v = vocab[Number(btn.dataset.vidx)];
+      await quickAddCard({
+        front: v.term,
+        back: `${v.pos ? v.pos + " " : ""}${v.meaning}${v.academic_note ? "｜" + v.academic_note : ""}`,
+        phonetic: v.phonetic || "",
+        context_sentence: v.example || "",
+        tag: v.level || "Academic",
+        passage_id: p.id,
+      });
+    });
+  });
+}
+
+async function quickAddCard(payload) {
+  try {
+    const res = await api("/api/cards", { method: "POST", body: JSON.stringify(payload) });
+    updateTopStats(res.stats);
+    showToast(`已收入复习卡：${payload.front.slice(0, 30)}`);
+  } catch (err) {
+    showToast("入卡失败：" + err.message);
+  }
+}
+
+/* ==================== STEP 3: Refine & Output ==================== */
+
+function renderWritePanel() {
+  const p = state.currentPassage;
+  if (!p) return;
+  $("#writingPromptText").textContent = p.writing_prompt || "";
+  $("#writingHintText").textContent = p.writing_hint ? `建议尝试融入：${p.writing_hint}` : "";
+  $("#sampleRewriteBox").textContent = p.sample_rewrite || "（可提交你的输出让 AI 生成三档改写示范）";
+  $("#sampleRewriteBox").classList.add("hidden");
+  $("#writingInput").value = "";
+  $("#wordCounter").textContent = "0 词";
+  $("#gradingResult").classList.add("hidden");
+  renderSubmissionHistory(p.submissions || []);
+}
+
+function renderGradingResult(feedback) {
+  state.lastGrading = feedback;
+  const el = $("#gradingResult");
+  el.classList.remove("hidden");
+
+  const fixesHtml = (feedback.chinglish_fixes || [])
+    .map(
+      (f) => `
+      <div class="fix-item">
+        <div><span class="fix-orig">${esc(f.original)}</span> → <span class="fix-new">${esc(f.improved)}</span></div>
+        <div class="hint-note" style="margin-top:3px;">${esc(f.reason)}</div>
+      </div>`
+    )
+    .join("");
+
+  const rewrites = feedback.rewrites || {};
+  const activeRewrite = rewrites[state.activeRewriteTab] || rewrites.ielts || rewrites.natural || "";
+
+  const recCardsHtml = (feedback.recommended_cards || [])
+    .map(
+      (c, i) => `
+      <div class="lib-card-row" style="margin-top:8px;">
+        <div>
+          <strong style="font-family:var(--serif);">${esc(c.front)}</strong>
+          <div class="hint-note">${esc(c.back)}</div>
+        </div>
+        <button class="btn btn-xs btn-warm rec-card-save-btn" data-rcidx="${i}">＋ 入卡</button>
+      </div>`
+    )
+    .join("");
+
+  el.innerHTML = `
+    <div class="card-surface">
+      <div class="band-banner">
+        <div class="band-score">Band ${esc(feedback.estimated_band || "6.5")}</div>
+        <div>
+          <div style="font-weight:600;margin-bottom:4px;">精准诊断总评</div>
+          <div style="font-size:14px;color:var(--ink-secondary);">${esc(feedback.overall_comment || "")}</div>
+        </div>
+      </div>
+      ${fixesHtml ? `<div style="margin-top:16px;"><strong>中式表达（Chinglish）与搭配修正</strong>${fixesHtml}</div>` : ""}
+      <div style="margin-top:18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <strong>三档示范改写</strong>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <div class="segmented" id="rewriteTabSwitch">
+              <button class="seg-btn ${state.activeRewriteTab === "natural" ? "active" : ""}" data-rt="natural">自然流畅</button>
+              <button class="seg-btn ${state.activeRewriteTab === "ielts" ? "active" : ""}" data-rt="ielts">雅思 7.5+</button>
+              <button class="seg-btn ${state.activeRewriteTab === "academic" ? "active" : ""}" data-rt="academic">学术论文级</button>
+            </div>
+            <button class="btn btn-xs btn-subtle" id="playRewriteBtn">🔊 朗读改写</button>
+          </div>
+        </div>
+        <div class="rewrite-box">${esc(activeRewrite)}</div>
+      </div>
+      ${recCardsHtml ? `<div style="margin-top:16px;"><strong>推荐沉淀表达</strong>${recCardsHtml}</div>` : ""}
+    </div>`;
+
+  $$("#rewriteTabSwitch .seg-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.activeRewriteTab = b.dataset.rt;
+      renderGradingResult(feedback);
+    })
+  );
+  $("#playRewriteBtn").addEventListener("click", () => { if (activeRewrite) speakText(activeRewrite); });
+  $$(".rec-card-save-btn").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const c = feedback.recommended_cards[Number(b.dataset.rcidx)];
+      await quickAddCard({
+        front: c.front,
+        back: c.back,
+        context_sentence: c.context_sentence || "",
+        tag: "Writing Upgrade",
+        passage_id: state.currentPassage ? state.currentPassage.id : "",
+      });
+    })
+  );
+}
+
+function renderSubmissionHistory(subs) {
+  const el = $("#submissionHistory");
+  if (!subs.length) { el.innerHTML = ""; return; }
+  el.innerHTML = `
+    <div class="section-divider"><h3>本篇历史练习记录</h3><span class="label-muted">${subs.length} 条</span></div>
+    ${subs
+      .map(
+        (s) => `
+        <div class="history-item">
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+            <span class="badge badge-accent">Band ${esc(s.feedback?.estimated_band || "-")}</span>
+            <span class="label-muted">${esc(s.created_at)}</span>
+          </div>
+          <div style="font-family:var(--serif);margin-bottom:4px;">${esc(s.user_text)}</div>
+          <div class="hint-note">${esc(s.feedback?.overall_comment || "")}</div>
+        </div>`
+      )
+      .join("")}`;
+}
+
+/* ==================== STEP 4: SM-2 Flashcards ==================== */
+
+async function loadCards() {
+  const res = await api(`/api/cards?due_only=${state.cardDueOnly ? "true" : "false"}`);
+  state.cards = res.cards || [];
+  state.activeCardIdx = 0;
+  state.cardFlipped = false;
+  updateTopStats(res.stats);
+  renderFlashcardStage();
+
+  const allRes = await api("/api/cards?due_only=false");
+  renderCardLibrary(allRes.cards || []);
+}
+
+function renderFlashcardStage() {
+  const stage = $("#flashcardStage");
+  if (!state.cards.length) {
+    stage.innerHTML = `
+      <div class="card-surface" style="text-align:center;max-width:520px;width:100%;padding:34px 24px;">
+        <div style="font-size:26px;margin-bottom:8px;">🌿</div>
+        <div style="font-weight:600;margin-bottom:6px;">
+          ${state.cardDueOnly ? "今日到期卡片已全部复习完毕" : "卡片库还是空的"}
+        </div>
+        <p class="hint-note">
+          ${
+            state.cardDueOnly
+              ? "节奏很稳。可以回精读区自由划词沉淀新表达，或切换到「全部卡片」随时温习。"
+              : "在「02 精读拆句」里直接划选任意好词/好句，或在「03 精炼输出」中点击「＋ 入卡」，即可进入遗忘曲线复习。"
+          }
+        </p>
+      </div>`;
+    return;
+  }
+
+  const card = state.cards[state.activeCardIdx] || state.cards[0];
+  stage.innerHTML = `
+    <div class="hint-note" style="margin-bottom:10px;">
+      第 ${state.activeCardIdx + 1} / ${state.cards.length} 张 · 点击卡片翻转（电脑快捷键：空格翻转，1~4 评分）
+    </div>
+    <div class="flashcard-box" id="activeFlashcard">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span class="badge badge-accent">${esc(card.tag || "Academic")}</span>
+        <button class="btn btn-xs btn-subtle" id="fcSpeakFrontBtn" onclick="event.stopPropagation()">🔊 听发音</button>
+      </div>
+      <div>
+        <div class="fc-front">${esc(card.front)}</div>
+        ${card.phonetic ? `<div class="fc-phonetic">${esc(card.phonetic)}</div>` : ""}
+      </div>
+      ${
+        state.cardFlipped
+          ? `<div class="fc-back-area">
+              <div class="fc-meaning">${esc(card.back)}</div>
+              ${
+                card.context_sentence
+                  ? `<div class="fc-context">${esc(card.context_sentence)}
+                      <button class="btn btn-xs btn-subtle" id="fcSpeakCtxBtn" onclick="event.stopPropagation()" style="margin-left:6px;">🔊</button>
+                     </div>`
+                  : ""
+              }
+             </div>`
+          : `<div class="hint-note" style="text-align:center;margin-top:20px;">轻触此处查看释义与语境</div>`
+      }
+    </div>
+    ${
+      state.cardFlipped
+        ? `<div class="sm2-row">
+            <button class="sm2-btn" data-q="1"><strong>1 重来</strong><small>10 分钟后</small></button>
+            <button class="sm2-btn" data-q="3"><strong>2 模糊</strong><small>较短间隔</small></button>
+            <button class="sm2-btn" data-q="4"><strong>3 记住</strong><small>标准间隔</small></button>
+            <button class="sm2-btn" data-q="5"><strong>4 熟练</strong><small>拉长间隔</small></button>
+          </div>`
+        : ""
+    }`;
+
+  $("#activeFlashcard").addEventListener("click", () => {
+    state.cardFlipped = !state.cardFlipped;
+    renderFlashcardStage();
+  });
+  $("#fcSpeakFrontBtn").addEventListener("click", () => speakText(card.front));
+  if ($("#fcSpeakCtxBtn")) $("#fcSpeakCtxBtn").addEventListener("click", () => speakText(card.context_sentence));
+  $$(".sm2-btn").forEach((b) =>
+    b.addEventListener("click", () => submitCardReview(card.id, Number(b.dataset.q)))
+  );
+}
+
+async function submitCardReview(cardId, quality) {
+  try {
+    const res = await api(`/api/cards/${cardId}/review`, {
+      method: "POST",
+      body: JSON.stringify({ quality }),
+    });
+    updateTopStats(res.stats);
+    if (state.currentPassage) {
+      api(`/api/passages/${state.currentPassage.id}/progress`, {
+        method: "POST",
+        body: JSON.stringify({ step: "review", done: true }),
+      }).catch(() => {});
+    }
+    if (state.cardDueOnly) {
+      state.cards.splice(state.activeCardIdx, 1);
+      if (state.activeCardIdx >= state.cards.length) state.activeCardIdx = 0;
+    } else {
+      state.activeCardIdx = (state.activeCardIdx + 1) % state.cards.length;
+    }
+    state.cardFlipped = false;
+    renderFlashcardStage();
+    const allRes = await api("/api/cards?due_only=false");
+    renderCardLibrary(allRes.cards || []);
+  } catch (err) {
+    showToast("提交复习失败：" + err.message);
+  }
+}
+
+function renderCardLibrary(allCards) {
+  $("#cardCountLabel").textContent = `共 ${allCards.length} 张`;
+  const list = $("#cardLibraryList");
+  if (!allCards.length) {
+    list.innerHTML = `<div class="hint-note">暂无已保存的卡片。</div>`;
+    return;
+  }
+  list.innerHTML = allCards
+    .map(
+      (c) => `
+      <div class="lib-card-row">
+        <div style="flex:1;">
+          <div>
+            <strong style="font-family:var(--serif);font-size:15px;">${esc(c.front)}</strong>
+            <span class="badge" style="margin-left:6px;">${esc(c.tag || "Academic")}</span>
+            <span class="label-muted" style="margin-left:6px;">下次复习：${esc((c.next_review || "").slice(0, 10))}</span>
+          </div>
+          <div class="hint-note">${esc(c.back)}</div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-xs btn-subtle lib-speak-btn" data-text="${esc(c.front)}">🔊</button>
+          <button class="btn btn-xs btn-subtle lib-del-btn" data-cid="${c.id}">删除</button>
+        </div>
+      </div>`
+    )
+    .join("");
+
+  $$(".lib-speak-btn").forEach((b) => b.addEventListener("click", () => speakText(b.dataset.text)));
+  $$(".lib-del-btn").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await api(`/api/cards/${b.dataset.cid}`, { method: "DELETE" });
+      showToast("已删除卡片");
+      await loadCards();
+    })
+  );
+}
+
+/* ==================== Event Bindings ==================== */
+
+function bindEvents() {
+  // Collapsible Sidebar (Desktop collapse + Mobile drawer with backdrop)
+  $("#toggleSidebarBtn").addEventListener("click", () => {
+    if (window.innerWidth <= 900) {
+      setMobileDrawer(!$("#sidebar").classList.contains("open"));
+    } else {
+      state.sidebarCollapsed = !state.sidebarCollapsed;
+      localStorage.setItem("nh_sidebar_collapsed", state.sidebarCollapsed ? "1" : "0");
+      applySidebarState();
+    }
+  });
+  $("#closeMobileSidebarBtn").addEventListener("click", () => setMobileDrawer(false));
+  $("#sidebarBackdrop").addEventListener("click", () => setMobileDrawer(false));
+
+  $("#themeToggleBtn").addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme");
+    applyTheme(cur === "ink" ? "paper" : "ink", true);
+  });
+
+  // Filters
+  $$("#categoryTabs .tab-pill").forEach((b) => {
+    b.addEventListener("click", () => {
+      $$("#categoryTabs .tab-pill").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      state.categoryFilter = b.dataset.cat;
+      loadPassages();
+    });
+  });
+  $("#disciplineFilter").addEventListener("change", (e) => {
+    state.disciplineFilter = e.target.value;
+    loadPassages();
+  });
+  $("#levelFilter").addEventListener("change", (e) => {
+    state.levelFilter = e.target.value;
+    loadPassages();
+  });
+
+  // Rhythm note autosave
+  let noteTimer = null;
+  $("#rhythmNoteInput").addEventListener("input", (e) => {
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(async () => {
+      await api("/api/rhythm/note", { method: "POST", body: JSON.stringify({ note: e.target.value }) });
+      $("#rhythmSavedTip").textContent = "已保存";
+      setTimeout(() => ($("#rhythmSavedTip").textContent = ""), 1500);
+    }, 600);
+  });
+
+  // Stepper
+  $$(".step-btn").forEach((b) => b.addEventListener("click", () => switchStep(b.dataset.step)));
+
+  // Step 1 controls
+  $("#playFullBtn").addEventListener("click", () => {
+    if (!state.currentPassage) return;
+    speakText(state.currentPassage.sentences.map((s) => s.text).join(" "));
+  });
+  $("#stopAudioBtn").addEventListener("click", stopAudio);
+  $("#voiceSelect").addEventListener("change", (e) => {
+    state.voice = e.target.value;
+    api("/api/settings", { method: "POST", body: JSON.stringify({ tts_voice: state.voice }) }).catch(() => {});
+  });
+  $$("#speedGroup .chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      $$("#speedGroup .chip").forEach((x) => x.classList.remove("active"));
+      c.classList.add("active");
+      state.rate = Number(c.dataset.rate);
+    });
+  });
+  $$("#listenModeSwitch .seg-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      $$("#listenModeSwitch .seg-btn").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      state.listenMode = b.dataset.mode;
+      renderListenPanel();
+    });
+  });
+  $("#resetBlindBtn").addEventListener("click", () => {
+    state.revealedListenSet.clear();
+    renderListenPanel();
+  });
+  $("#checkClozeBtn").addEventListener("click", () => {
+    let total = 0, right = 0;
+    $$(".cloze-input").forEach((inp) => {
+      total++;
+      const expected = (inp.dataset.answer || "").trim().toLowerCase();
+      if (inp.value.trim().toLowerCase() === expected) {
+        right++;
+        inp.classList.add("correct");
+        inp.classList.remove("wrong");
+      } else {
+        inp.classList.add("wrong");
+        inp.classList.remove("correct");
+        inp.value = `${inp.value ? inp.value + " → " : ""}${inp.dataset.answer}`;
+      }
+    });
+    showToast(`挖空核对完成：${right} / ${total} 准确`);
+  });
+
+  // Step 2 Instant Meaning & Highlight-to-Card listeners
+  document.addEventListener("mouseup", (e) => {
+    if (e.target.closest("#selectionPopover")) return;
+    setTimeout(handleReadingSelection, 15);
+  });
+  document.addEventListener("touchend", (e) => {
+    if (e.target.closest("#selectionPopover")) return;
+    setTimeout(handleReadingSelection, 140);
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (!e.target.closest("#selectionPopover")) hideSelectionPopover();
+  });
+
+  $("#popCloseBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    hideSelectionPopover();
+  });
+
+  $("#popSpeakBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const target = state.selectedHighlight.draft?.front || state.selectedHighlight.text;
+    if (target) speakText(target);
+  });
+
+  $("#popEditCardBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const d = state.selectedHighlight.draft;
+    $("#newCardFront").value = d?.front || state.selectedHighlight.text;
+    $("#newCardBack").value = d?.back || "";
+    $("#newCardCtx").value = d?.context_sentence || state.selectedHighlight.context;
+    $("#newCardTag").value = d?.tag || "Highlight";
+    hideSelectionPopover();
+    $("#newCardModal").classList.remove("hidden");
+    setTimeout(() => $("#newCardBack").focus(), 60);
+  });
+
+  $("#popSaveCardBtn").addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const d = state.selectedHighlight.draft;
+    if (!d || !d.back) {
+      $("#popEditCardBtn").click();
+      return;
+    }
+    const p = state.currentPassage;
+    await quickAddCard({
+      front: d.front || state.selectedHighlight.text,
+      back: d.back,
+      phonetic: d.phonetic || "",
+      context_sentence: d.context_sentence || state.selectedHighlight.context,
+      tag: d.tag || "Highlight",
+      passage_id: p ? p.id : "",
+    });
+    $("#popSaveCardBtn").textContent = "✓ 已存入复习卡";
+    $("#popSaveCardBtn").disabled = true;
+    setTimeout(() => {
+      hideSelectionPopover();
+      if (window.getSelection) window.getSelection().removeAllRanges();
+    }, 650);
+  });
+
+  // Step transitions
+  $("#finishListenBtn").addEventListener("click", async () => {
+    if (state.currentPassage) {
+      const res = await api(`/api/passages/${state.currentPassage.id}/progress`, {
+        method: "POST",
+        body: JSON.stringify({ step: "listen", done: true }),
+      });
+      state.currentPassage.progress = res.progress;
+      updateStepperDots(res.progress);
+      updateTopStats(res.stats);
+      loadPassages();
+    }
+    switchStep("read");
+  });
+  $("#backToListenBtn").addEventListener("click", () => switchStep("listen"));
+  $("#finishReadBtn").addEventListener("click", async () => {
+    if (state.currentPassage) {
+      const res = await api(`/api/passages/${state.currentPassage.id}/progress`, {
+        method: "POST",
+        body: JSON.stringify({ step: "read", done: true }),
+      });
+      state.currentPassage.progress = res.progress;
+      updateStepperDots(res.progress);
+      updateTopStats(res.stats);
+      loadPassages();
+    }
+    switchStep("write");
+  });
+  $("#backToReadBtn").addEventListener("click", () => switchStep("read"));
+  $("#finishWriteBtn").addEventListener("click", () => switchStep("review"));
+
+  $("#toggleAllZhBtn").addEventListener("click", () => {
+    state.showAllZh = !state.showAllZh;
+    renderReadPanel();
+  });
+
+  // Step 3 editor
+  $("#toggleSampleBtn").addEventListener("click", () => $("#sampleRewriteBox").classList.toggle("hidden"));
+  $("#writingInput").addEventListener("input", (e) => {
+    const words = e.target.value.trim() ? e.target.value.trim().split(/\s+/).length : 0;
+    $("#wordCounter").textContent = `${words} 词`;
+  });
+  $("#dictateBtn").addEventListener("click", () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { showToast("当前浏览器不支持原生英文语音转写（推荐 Edge / Chrome）"); return; }
+    const rec = new SR();
+    rec.lang = state.voice.startsWith("en-GB") ? "en-GB" : "en-US";
+    rec.interimResults = false;
+    $("#dictateBtn").textContent = "🎙 正在聆听英文…";
+    rec.onresult = (ev) => {
+      const box = $("#writingInput");
+      box.value = (box.value ? box.value.trim() + " " : "") + ev.results[0][0].transcript;
+      box.dispatchEvent(new Event("input"));
+      showToast("语音转写已填入");
+    };
+    rec.onerror = (ev) => showToast("语音转写出错：" + ev.error);
+    rec.onend = () => ($("#dictateBtn").textContent = "🎙 口语转写");
+    rec.start();
+  });
+
+  $("#gradeWritingBtn").addEventListener("click", async () => {
+    const p = state.currentPassage;
+    const text = $("#writingInput").value.trim();
+    if (!p) return;
+    if (text.split(/\s+/).length < 5) { showToast("请至少写出一句完整英文再提交精批"); return; }
+    const btn = $("#gradeWritingBtn");
+    btn.disabled = true;
+    btn.textContent = "AI 正在精批…";
+    try {
+      const res = await api("/api/writing/grade", {
+        method: "POST",
+        body: JSON.stringify({
+          passage_id: p.id,
+          passage_title: p.title,
+          prompt_text: p.writing_prompt,
+          user_text: text,
+          discipline: p.discipline_label || p.discipline,
+        }),
+      });
+      renderGradingResult(res.submission.feedback);
+      p.submissions = [res.submission, ...(p.submissions || [])];
+      renderSubmissionHistory(p.submissions);
+      p.progress.write = true;
+      updateStepperDots(p.progress);
+      updateTopStats(res.stats);
+      loadPassages();
+      showToast("AI 精批完成！");
+    } catch (err) {
+      showToast(err.message, 4500);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "提交 AI 精批与三档改写";
+    }
+  });
+
+  // Step 4 card filter & keyboard
+  $$("#cardFilterSwitch .seg-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      $$("#cardFilterSwitch .seg-btn").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      state.cardDueOnly = b.dataset.due === "true";
+      loadCards();
+    });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (state.activeStep !== "review") return;
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+    if (!state.cards.length) return;
+    const card = state.cards[state.activeCardIdx];
+    if (e.code === "Space") {
+      e.preventDefault();
+      state.cardFlipped = !state.cardFlipped;
+      renderFlashcardStage();
+    } else if (state.cardFlipped && ["1", "2", "3", "4"].includes(e.key)) {
+      const map = { 1: 1, 2: 3, 3: 4, 4: 5 };
+      submitCardReview(card.id, map[e.key]);
+    }
+  });
+
+  // Modals
+  $$(".close-modal").forEach((b) => b.addEventListener("click", () => $(`#${b.dataset.close}`).classList.add("hidden")));
+  $$(".modal-backdrop").forEach((bg) => bg.addEventListener("click", (e) => { if (e.target === bg) bg.classList.add("hidden"); }));
+
+  $("#openImportBtn").addEventListener("click", () => {
+    updateKeyStatusText();
+    $("#importModal").classList.remove("hidden");
+  });
+  $("#openGuideBtn").addEventListener("click", () => $("#guideModal").classList.remove("hidden"));
+  $("#openNewCardBtn").addEventListener("click", () => {
+    $("#newCardFront").value = "";
+    $("#newCardBack").value = "";
+    $("#newCardCtx").value = "";
+    $("#newCardTag").value = "IELTS / Academic";
+    $("#newCardModal").classList.remove("hidden");
+  });
+  $("#openSpaceBtn").addEventListener("click", () => {
+    $("#spaceCodeInput").value = state.userSpace;
+    $("#spaceModal").classList.remove("hidden");
+  });
+  $("#randomSpaceBtn").addEventListener("click", () => {
+    $("#spaceCodeInput").value = `reader_${Math.random().toString(36).slice(2, 8)}`;
+  });
+  $("#switchSpaceBtn").addEventListener("click", async () => {
+    const raw = $("#spaceCodeInput").value.trim();
+    if (!raw) {
+      showToast("请输入有效的书房口令");
+      return;
+    }
+    state.userSpace = raw;
+    localStorage.setItem("nh_user_space", raw);
+    updateSpaceUi();
+    $("#spaceModal").classList.add("hidden");
+    state.bootstrap = await api("/api/bootstrap");
+    updateTopStats(state.bootstrap.stats);
+    $("#rhythmNoteInput").value = state.bootstrap.stats.today_note || "";
+    updateKeyStatusText();
+    updateApiInlineHint();
+    await loadPassages();
+    if (state.passages.length > 0) await selectPassage(state.passages[0].id);
+    if (state.activeStep === "review") await loadCards();
+    showToast(`已切换至个人书房：${raw}`);
+  });
+
+  $("#openSettingsBtn").addEventListener("click", () => {
+    $("#settingsFeedback").textContent = "";
+    $("#setApiKey").value = "";
+    $("#settingsModal").classList.remove("hidden");
+  });
+  $("#jumpToSettingsBtn").addEventListener("click", () => {
+    $("#importModal").classList.add("hidden");
+    $("#settingsModal").classList.remove("hidden");
+  });
+
+  // Import modal tabs
+  $$("#importTabSwitch .seg-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      $$("#importTabSwitch .seg-btn").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      const tab = b.dataset.tab;
+      $("#importTabDiscover").classList.toggle("hidden", tab !== "discover");
+      $("#importTabPaste").classList.toggle("hidden", tab !== "paste");
+    });
+  });
+
+  // Quick topic chips
+  $$("#quickTopicChips .chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      $("#discoverTopicInput").value = c.dataset.topic;
+      if (c.dataset.disc) $("#discoverDisciplineSelect").value = c.dataset.disc;
+    });
+  });
+
+  // Submit AI Topic Discovery
+  $("#submitDiscoverBtn").addEventListener("click", async () => {
+    const topic = $("#discoverTopicInput").value.trim();
+    if (topic.length < 2) { showToast("请先输入你想探索的具体话题"); return; }
+    const sel = $("#discoverDisciplineSelect");
+    const discLabel = sel.options[sel.selectedIndex].text;
+    const btn = $("#submitDiscoverBtn");
+    btn.disabled = true;
+    btn.textContent = "正在检索真实学术文献并由 AI 编写精读篇（约 10~15 秒）…";
+    try {
+      const res = await api("/api/passages/discover", {
+        method: "POST",
+        body: JSON.stringify({
+          topic,
+          discipline: sel.value,
+          discipline_label: discLabel,
+          target_level: $("#discoverLevelSelect").value,
+          search_real_papers: $("#discoverSearchPapers").checked,
+        }),
+      });
+      $("#importModal").classList.add("hidden");
+      $("#discoverTopicInput").value = "";
+      updateTopStats(res.stats);
+      await loadPassages();
+      await selectPassage(res.passage.id);
+      switchStep("listen");
+      showToast(`已生成「${topic}」专属精读短文！`);
+    } catch (err) {
+      showToast(err.message, 5000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "✦ 自动寻源并生成精读篇";
+    }
+  });
+
+  // Submit manual paste
+  $("#submitImportBtn").addEventListener("click", async () => {
+    const raw = $("#importRawText").value.trim();
+    if (raw.length < 15) { showToast("请粘贴至少一句完整英文"); return; }
+    const sel = $("#importDisciplineSelect");
+    const discLabel = sel.options[sel.selectedIndex].text;
+    const btn = $("#submitImportBtn");
+    btn.disabled = true;
+    btn.textContent = "正在解析并入库…";
+    try {
+      const res = await api("/api/passages/import", {
+        method: "POST",
+        body: JSON.stringify({
+          title: $("#importTitle").value.trim() || `${discLabel} · 精读`,
+          raw_text: raw,
+          discipline: sel.value,
+          discipline_label: discLabel,
+          category: "custom",
+          use_ai: $("#importUseAi").checked,
+        }),
+      });
+      $("#importModal").classList.add("hidden");
+      $("#importRawText").value = "";
+      $("#importTitle").value = "";
+      updateTopStats(res.stats);
+      await loadPassages();
+      await selectPassage(res.passage.id);
+      switchStep("listen");
+      showToast("已导入书架！");
+    } catch (err) {
+      showToast(err.message, 4000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "导入到我的书架";
+    }
+  });
+
+  // Settings
+  $("#setProvider").addEventListener("change", () => {
+    const preset = state.bootstrap.providers[$("#setProvider").value];
+    if (preset) {
+      if (preset.base_url) $("#setBaseUrl").value = preset.base_url;
+      if (preset.default_model) $("#setModel").value = preset.default_model;
+    }
+    refreshProviderHint();
+  });
+
+  $("#saveSettingsBtn").addEventListener("click", async () => {
+    const provider = $("#setProvider").value;
+    const base_url = $("#setBaseUrl").value.trim();
+    const model = $("#setModel").value.trim();
+    const voice = $("#setVoice").value;
+    const keyVal = $("#setApiKey").value.trim();
+
+    // Always store personal API settings privately in this user's own browser localStorage
+    const nextLocal = {
+      provider,
+      base_url,
+      model,
+      api_key: keyVal || state.localLlm.api_key || "",
+    };
+    state.localLlm = nextLocal;
+    saveLocalLlmConfig(nextLocal);
+    localStorage.setItem("nh_tts_voice", voice);
+
+    const payload = {
+      llm_provider: provider,
+      llm_base_url: base_url,
+      llm_model: model,
+      tts_voice: voice,
+      user_discipline: $("#setDiscipline").value,
+    };
+    if (keyVal && state.userSpace === "default") payload.llm_api_key = keyVal;
+
+    try {
+      const res = await api("/api/settings", { method: "POST", body: JSON.stringify(payload) });
+      state.bootstrap.settings = res.settings;
+      state.voice = voice;
+      $("#voiceSelect").value = state.voice;
+      updateKeyStatusText();
+      updateApiInlineHint();
+      $("#settingsFeedback").style.color = "var(--accent)";
+      $("#settingsFeedback").textContent = "✓ 设置已私密保存至你的浏览器本地。";
+      showToast("设置已保存");
+    } catch (err) {
+      $("#settingsFeedback").style.color = "var(--danger)";
+      $("#settingsFeedback").textContent = "保存失败：" + err.message;
+    }
+  });
+
+  $("#testApiBtn").addEventListener("click", async () => {
+    const fb = $("#settingsFeedback");
+    fb.style.color = "var(--ink-muted)";
+    fb.textContent = "正在先保存当前配置并测试连通性…";
+    $("#saveSettingsBtn").click();
+    setTimeout(async () => {
+      try {
+        const res = await api("/api/settings/test", { method: "POST" });
+        fb.style.color = "var(--accent)";
+        fb.textContent = `✓ 连接成功！模型 ${res.model} 返回：${res.reply}`;
+      } catch (err) {
+        fb.style.color = "var(--danger)";
+        fb.textContent = "✗ 连接失败：" + err.message;
+      }
+    }, 350);
+  });
+
+  // Manual / Highlighted card submit
+  $("#submitNewCardBtn").addEventListener("click", async () => {
+    const front = $("#newCardFront").value.trim();
+    const back = $("#newCardBack").value.trim();
+    if (!front || !back) { showToast("请填写正面英文与背面释义"); return; }
+    await quickAddCard({
+      front,
+      back,
+      context_sentence: $("#newCardCtx").value.trim(),
+      tag: $("#newCardTag").value.trim() || "Academic",
+      passage_id: state.currentPassage ? state.currentPassage.id : "",
+    });
+    $("#newCardModal").classList.add("hidden");
+    if (state.activeStep === "review") await loadCards();
+  });
+}
+
+window.addEventListener("DOMContentLoaded", init);

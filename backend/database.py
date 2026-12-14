@@ -1,0 +1,715 @@
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from datetime import datetime, timedelta
+from typing import Any
+
+from .config import DB_PATH, DEFAULT_SETTINGS
+from .difficulty_utils import compute_difficulty_profile
+
+
+def sanitize_space(raw: str | None) -> str:
+    val = (raw or "").strip()
+    if not val:
+        return "default"
+    cleaned = re.sub(r"[^A-Za-z0-9_\-\u4e00-\u9fff]", "", val)[:40]
+    return cleaned or "default"
+
+
+def get_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    conn = get_conn()
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS passages (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            subtitle TEXT DEFAULT '',
+            category TEXT NOT NULL,
+            discipline TEXT NOT NULL,
+            discipline_label TEXT DEFAULT '',
+            difficulty TEXT DEFAULT 'IELTS 6.5-7.5',
+            word_count INTEGER DEFAULT 0,
+            paragraphs_json TEXT NOT NULL,
+            vocab_json TEXT NOT NULL,
+            writing_prompt TEXT NOT NULL,
+            writing_hint TEXT DEFAULT '',
+            sample_rewrite TEXT DEFAULT '',
+            source_note TEXT DEFAULT '',
+            is_custom INTEGER DEFAULT 0,
+            user_space TEXT NOT NULL DEFAULT 'global',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+    p_cols = {r["name"] for r in cur.execute("PRAGMA table_info(passages)").fetchall()}
+    if "source_note" not in p_cols:
+        cur.execute("ALTER TABLE passages ADD COLUMN source_note TEXT DEFAULT ''")
+    if "user_space" not in p_cols:
+        cur.execute("ALTER TABLE passages ADD COLUMN user_space TEXT NOT NULL DEFAULT 'global'")
+        cur.execute("UPDATE passages SET user_space = 'default' WHERE is_custom = 1")
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS cards (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_space TEXT NOT NULL DEFAULT 'default',
+            front TEXT NOT NULL,
+            back TEXT NOT NULL,
+            phonetic TEXT DEFAULT '',
+            context_sentence TEXT DEFAULT '',
+            tag TEXT DEFAULT 'Academic',
+            passage_id TEXT DEFAULT '',
+            ease_factor REAL DEFAULT 2.5,
+            interval_days INTEGER DEFAULT 0,
+            repetitions INTEGER DEFAULT 0,
+            next_review TEXT NOT NULL,
+            last_reviewed TEXT DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    c_cols = {r["name"] for r in cur.execute("PRAGMA table_info(cards)").fetchall()}
+    if "user_space" not in c_cols:
+        cur.execute("ALTER TABLE cards ADD COLUMN user_space TEXT NOT NULL DEFAULT 'default'")
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS writing_submissions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_space TEXT NOT NULL DEFAULT 'default',
+            passage_id TEXT NOT NULL,
+            prompt TEXT NOT NULL,
+            user_text TEXT NOT NULL,
+            feedback_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    w_cols = {r["name"] for r in cur.execute("PRAGMA table_info(writing_submissions)").fetchall()}
+    if "user_space" not in w_cols:
+        cur.execute("ALTER TABLE writing_submissions ADD COLUMN user_space TEXT NOT NULL DEFAULT 'default'")
+
+    # Multi-user study_progress (migrate legacy table seamlessly if needed)
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS study_progress_v2 (
+            user_space TEXT NOT NULL DEFAULT 'default',
+            passage_id TEXT NOT NULL,
+            step_listen INTEGER DEFAULT 0,
+            step_read INTEGER DEFAULT 0,
+            step_write INTEGER DEFAULT 0,
+            step_review INTEGER DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_space, passage_id)
+        )
+        """
+    )
+    old_sp = cur.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='study_progress'"
+    ).fetchone()
+    if old_sp:
+        cur.execute(
+            """
+            INSERT OR IGNORE INTO study_progress_v2
+                (user_space, passage_id, step_listen, step_read, step_write, step_review, updated_at)
+            SELECT 'default', passage_id, step_listen, step_read, step_write, step_review, updated_at
+            FROM study_progress
+            """
+        )
+        cur.execute("DROP TABLE study_progress")
+
+    # Multi-user daily_rhythm (migrate legacy table seamlessly if needed)
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS daily_rhythm_v2 (
+            user_space TEXT NOT NULL DEFAULT 'default',
+            date_str TEXT NOT NULL,
+            minutes_logged INTEGER DEFAULT 0,
+            cards_reviewed INTEGER DEFAULT 0,
+            passages_touched INTEGER DEFAULT 0,
+            note TEXT DEFAULT '',
+            PRIMARY KEY (user_space, date_str)
+        )
+        """
+    )
+    old_dr = cur.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='daily_rhythm'"
+    ).fetchone()
+    if old_dr:
+        cur.execute(
+            """
+            INSERT OR IGNORE INTO daily_rhythm_v2
+                (user_space, date_str, minutes_logged, cards_reviewed, passages_touched, note)
+            SELECT 'default', date_str, minutes_logged, cards_reviewed, passages_touched, note
+            FROM daily_rhythm
+            """
+        )
+        cur.execute("DROP TABLE daily_rhythm")
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+        """
+    )
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS expression_cache (
+            expr_key TEXT PRIMARY KEY,
+            draft_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+    for key, value in DEFAULT_SETTINGS.items():
+        cur.execute(
+            "INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)",
+            (key, str(value)),
+        )
+
+    conn.commit()
+    conn.close()
+
+
+def seed_passages_if_empty(passages: list[dict[str, Any]]) -> None:
+    conn = get_conn()
+    cur = conn.cursor()
+    now = datetime.now().isoformat(timespec="seconds")
+    valid_builtin_ids = {p["id"] for p in passages}
+
+    existing_builtins = [
+        r["id"]
+        for r in cur.execute("SELECT id FROM passages WHERE is_custom = 0").fetchall()
+    ]
+    for old_id in existing_builtins:
+        if old_id not in valid_builtin_ids:
+            cur.execute("DELETE FROM passages WHERE id = ? AND is_custom = 0", (old_id,))
+
+    for p in passages:
+        cur.execute("SELECT id FROM passages WHERE id = ?", (p["id"],))
+        if cur.fetchone() is not None:
+            cur.execute(
+                "UPDATE passages SET sample_rewrite = ?, subtitle = ?, user_space = 'global' WHERE id = ? AND is_custom = 0",
+                (p.get("sample_rewrite", ""), p.get("subtitle", ""), p["id"]),
+            )
+            continue
+        word_count = sum(len(s["text"].split()) for s in p["sentences"])
+        cur.execute(
+            """
+            INSERT INTO passages (
+                id, title, subtitle, category, discipline, discipline_label,
+                difficulty, word_count, paragraphs_json, vocab_json,
+                writing_prompt, writing_hint, sample_rewrite, source_note, is_custom, user_space, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'global', ?)
+            """,
+            (
+                p["id"],
+                p["title"],
+                p.get("subtitle", ""),
+                p["category"],
+                p["discipline"],
+                p.get("discipline_label", ""),
+                p.get("difficulty", "IELTS 6.5-7.5"),
+                word_count,
+                json.dumps(p["sentences"], ensure_ascii=False),
+                json.dumps(p["vocab"], ensure_ascii=False),
+                p["writing_prompt"],
+                p.get("writing_hint", ""),
+                p.get("sample_rewrite", ""),
+                p.get("source_note", ""),
+                now,
+            ),
+        )
+    conn.commit()
+    conn.close()
+
+
+def _row_to_passage(row: sqlite3.Row, include_detail: bool = True) -> dict[str, Any]:
+    sentences = json.loads(row["paragraphs_json"])
+    vocab = json.loads(row["vocab_json"])
+    diff_profile = compute_difficulty_profile(
+        sentences=sentences,
+        vocab=vocab,
+        category=row["category"],
+        difficulty_str=row["difficulty"],
+    )
+    item: dict[str, Any] = {
+        "id": row["id"],
+        "title": row["title"],
+        "subtitle": row["subtitle"],
+        "category": row["category"],
+        "discipline": row["discipline"],
+        "discipline_label": row["discipline_label"],
+        "difficulty": row["difficulty"],
+        "difficulty_profile": diff_profile,
+        "word_count": diff_profile["word_count"],
+        "source_note": row["source_note"] or "",
+        "is_custom": bool(row["is_custom"]),
+        "created_at": row["created_at"],
+    }
+    if include_detail:
+        item["sentences"] = sentences
+        item["vocab"] = vocab
+        item["writing_prompt"] = row["writing_prompt"]
+        item["writing_hint"] = row["writing_hint"]
+        item["sample_rewrite"] = row["sample_rewrite"]
+    return item
+
+
+def list_passages(
+    user_space: str = "default",
+    category: str | None = None,
+    discipline: str | None = None,
+    level: str | None = None,
+) -> list[dict[str, Any]]:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    query = (
+        "SELECT p.*, sp.step_listen, sp.step_read, sp.step_write, sp.step_review "
+        "FROM passages p "
+        "LEFT JOIN study_progress_v2 sp ON p.id = sp.passage_id AND sp.user_space = ? "
+        "WHERE (p.is_custom = 0 OR p.user_space = ?)"
+    )
+    params: list[Any] = [space, space]
+    if category and category != "all":
+        query += " AND p.category = ?"
+        params.append(category)
+    if discipline and discipline != "all":
+        query += " AND p.discipline = ?"
+        params.append(discipline)
+    query += " ORDER BY p.is_custom DESC, p.created_at ASC, p.id ASC"
+    rows = cur.execute(query, params).fetchall()
+    conn.close()
+
+    results = []
+    for row in rows:
+        item = _row_to_passage(row, include_detail=False)
+        if level and level != "all":
+            try:
+                if item["difficulty_profile"]["rank"] != int(level):
+                    continue
+            except ValueError:
+                pass
+        item["progress"] = {
+            "listen": bool(row["step_listen"]),
+            "read": bool(row["step_read"]),
+            "write": bool(row["step_write"]),
+            "review": bool(row["step_review"]),
+        }
+        results.append(item)
+    return results
+
+
+def get_passage(passage_id: str, user_space: str = "default") -> dict[str, Any] | None:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute(
+        "SELECT * FROM passages WHERE id = ? AND (is_custom = 0 OR user_space = ?)",
+        (passage_id, space),
+    ).fetchone()
+    if not row:
+        conn.close()
+        return None
+    prog = cur.execute(
+        "SELECT * FROM study_progress_v2 WHERE passage_id = ? AND user_space = ?",
+        (passage_id, space),
+    ).fetchone()
+    submissions = cur.execute(
+        "SELECT * FROM writing_submissions WHERE passage_id = ? AND user_space = ? ORDER BY id DESC LIMIT 5",
+        (passage_id, space),
+    ).fetchall()
+    conn.close()
+
+    item = _row_to_passage(row, include_detail=True)
+    item["progress"] = {
+        "listen": bool(prog["step_listen"]) if prog else False,
+        "read": bool(prog["step_read"]) if prog else False,
+        "write": bool(prog["step_write"]) if prog else False,
+        "review": bool(prog["step_review"]) if prog else False,
+    }
+    item["submissions"] = [
+        {
+            "id": s["id"],
+            "user_text": s["user_text"],
+            "feedback": json.loads(s["feedback_json"]),
+            "created_at": s["created_at"],
+        }
+        for s in submissions
+    ]
+    return item
+
+
+def insert_custom_passage(passage: dict[str, Any], user_space: str = "default") -> dict[str, Any]:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    now = datetime.now().isoformat(timespec="seconds")
+    word_count = sum(len(s["text"].split()) for s in passage["sentences"])
+    cur.execute(
+        """
+        INSERT INTO passages (
+            id, title, subtitle, category, discipline, discipline_label,
+            difficulty, word_count, paragraphs_json, vocab_json,
+            writing_prompt, writing_hint, sample_rewrite, source_note, is_custom, user_space, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+        """,
+        (
+            passage["id"],
+            passage["title"],
+            passage.get("subtitle", ""),
+            passage.get("category", "custom"),
+            passage.get("discipline", "general"),
+            passage.get("discipline_label", ""),
+            passage.get("difficulty", "IELTS 7.0"),
+            word_count,
+            json.dumps(passage["sentences"], ensure_ascii=False),
+            json.dumps(passage.get("vocab", []), ensure_ascii=False),
+            passage["writing_prompt"],
+            passage.get("writing_hint", ""),
+            passage.get("sample_rewrite", ""),
+            passage.get("source_note", ""),
+            space,
+            now,
+        ),
+    )
+    conn.commit()
+    conn.close()
+    return get_passage(passage["id"], user_space=space)  # type: ignore[return-value]
+
+
+def update_passage_sentence(passage_id: str, sentence_idx: int, enriched: dict[str, Any]) -> dict[str, Any] | None:
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute("SELECT paragraphs_json FROM passages WHERE id = ?", (passage_id,)).fetchone()
+    if not row:
+        conn.close()
+        return None
+    sentences = json.loads(row["paragraphs_json"])
+    if 0 <= sentence_idx < len(sentences):
+        sentences[sentence_idx].update(enriched)
+        cur.execute(
+            "UPDATE passages SET paragraphs_json = ? WHERE id = ?",
+            (json.dumps(sentences, ensure_ascii=False), passage_id),
+        )
+        conn.commit()
+    conn.close()
+    return sentences[sentence_idx] if 0 <= sentence_idx < len(sentences) else None
+
+
+def delete_custom_passage(passage_id: str, user_space: str = "default") -> bool:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        "DELETE FROM passages WHERE id = ? AND is_custom = 1 AND user_space = ?",
+        (passage_id, space),
+    )
+    deleted = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted
+
+
+def update_progress(passage_id: str, step: str, done: bool = True, user_space: str = "default") -> dict[str, bool]:
+    valid = {"listen": "step_listen", "read": "step_read", "write": "step_write", "review": "step_review"}
+    if step not in valid:
+        raise ValueError(f"Unknown step: {step}")
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    now = datetime.now().isoformat(timespec="seconds")
+    cur.execute(
+        "INSERT OR IGNORE INTO study_progress_v2 (user_space, passage_id, updated_at) VALUES (?, ?, ?)",
+        (space, passage_id, now),
+    )
+    cur.execute(
+        f"UPDATE study_progress_v2 SET {valid[step]} = ?, updated_at = ? WHERE user_space = ? AND passage_id = ?",
+        (1 if done else 0, now, space, passage_id),
+    )
+    today = datetime.now().strftime("%Y-%m-%d")
+    cur.execute("INSERT OR IGNORE INTO daily_rhythm_v2 (user_space, date_str) VALUES (?, ?)", (space, today))
+    if done:
+        cur.execute(
+            "UPDATE daily_rhythm_v2 SET passages_touched = passages_touched + 1 WHERE user_space = ? AND date_str = ?",
+            (space, today),
+        )
+    row = cur.execute(
+        "SELECT * FROM study_progress_v2 WHERE user_space = ? AND passage_id = ?",
+        (space, passage_id),
+    ).fetchone()
+    conn.commit()
+    conn.close()
+    return {
+        "listen": bool(row["step_listen"]),
+        "read": bool(row["step_read"]),
+        "write": bool(row["step_write"]),
+        "review": bool(row["step_review"]),
+    }
+
+
+def save_writing_submission(
+    passage_id: str,
+    prompt: str,
+    user_text: str,
+    feedback: dict[str, Any],
+    user_space: str = "default",
+) -> dict[str, Any]:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    now = datetime.now().isoformat(timespec="seconds")
+    cur.execute(
+        """
+        INSERT INTO writing_submissions (user_space, passage_id, prompt, user_text, feedback_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (space, passage_id, prompt, user_text, json.dumps(feedback, ensure_ascii=False), now),
+    )
+    sub_id = cur.lastrowid
+    conn.commit()
+    conn.close()
+    update_progress(passage_id, "write", True, user_space=space)
+    return {
+        "id": sub_id,
+        "passage_id": passage_id,
+        "user_text": user_text,
+        "feedback": feedback,
+        "created_at": now,
+    }
+
+
+def add_card(
+    front: str,
+    back: str,
+    phonetic: str = "",
+    context_sentence: str = "",
+    tag: str = "Academic",
+    passage_id: str = "",
+    user_space: str = "default",
+) -> dict[str, Any]:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    now = datetime.now().isoformat(timespec="seconds")
+    existing = cur.execute(
+        "SELECT * FROM cards WHERE user_space = ? AND LOWER(TRIM(front)) = LOWER(TRIM(?))",
+        (space, front),
+    ).fetchone()
+    if existing:
+        conn.close()
+        return dict(existing)
+
+    cur.execute(
+        """
+        INSERT INTO cards (user_space, front, back, phonetic, context_sentence, tag, passage_id, next_review, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (space, front.strip(), back.strip(), phonetic.strip(), context_sentence.strip(), tag.strip(), passage_id, now, now),
+    )
+    card_id = cur.lastrowid
+    row = cur.execute("SELECT * FROM cards WHERE id = ?", (card_id,)).fetchone()
+    conn.commit()
+    conn.close()
+    return dict(row)
+
+
+def list_cards(user_space: str = "default", due_only: bool = False, tag: str | None = None) -> list[dict[str, Any]]:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    now = datetime.now().isoformat(timespec="seconds")
+    query = "SELECT * FROM cards WHERE user_space = ?"
+    params: list[Any] = [space]
+    if due_only:
+        query += " AND next_review <= ?"
+        params.append(now)
+    if tag and tag != "all":
+        query += " AND tag = ?"
+        params.append(tag)
+    query += " ORDER BY next_review ASC, id DESC"
+    rows = cur.execute(query, params).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def review_card_sm2(card_id: int, quality: int, user_space: str = "default") -> dict[str, Any] | None:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute(
+        "SELECT * FROM cards WHERE id = ? AND user_space = ?", (card_id, space)
+    ).fetchone()
+    if not row:
+        conn.close()
+        return None
+
+    ef = float(row["ease_factor"])
+    reps = int(row["repetitions"])
+    interval = int(row["interval_days"])
+
+    if quality < 3:
+        reps = 0
+        interval = 0
+        next_dt = datetime.now() + timedelta(minutes=10)
+    else:
+        if reps == 0:
+            interval = 1 if quality <= 4 else 3
+        elif reps == 1:
+            interval = 3 if quality == 3 else (6 if quality == 4 else 8)
+        else:
+            factor = ef * (0.85 if quality == 3 else (1.0 if quality == 4 else 1.25))
+            interval = max(1, round(interval * factor))
+        reps += 1
+        ef = max(1.3, ef + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)))
+        next_dt = datetime.now() + timedelta(days=interval)
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    next_iso = next_dt.isoformat(timespec="seconds")
+    cur.execute(
+        """
+        UPDATE cards
+        SET ease_factor = ?, interval_days = ?, repetitions = ?, next_review = ?, last_reviewed = ?
+        WHERE id = ? AND user_space = ?
+        """,
+        (round(ef, 3), interval, reps, next_iso, now_iso, card_id, space),
+    )
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    cur.execute("INSERT OR IGNORE INTO daily_rhythm_v2 (user_space, date_str) VALUES (?, ?)", (space, today))
+    cur.execute(
+        "UPDATE daily_rhythm_v2 SET cards_reviewed = cards_reviewed + 1 WHERE user_space = ? AND date_str = ?",
+        (space, today),
+    )
+
+    updated = cur.execute("SELECT * FROM cards WHERE id = ?", (card_id,)).fetchone()
+    conn.commit()
+    conn.close()
+    return dict(updated)
+
+
+def delete_card(card_id: int, user_space: str = "default") -> bool:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM cards WHERE id = ? AND user_space = ?", (card_id, space))
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
+def get_settings() -> dict[str, str]:
+    conn = get_conn()
+    rows = conn.execute("SELECT key, value FROM app_settings").fetchall()
+    conn.close()
+    merged = dict(DEFAULT_SETTINGS)
+    for r in rows:
+        merged[r["key"]] = r["value"]
+    return merged
+
+
+def save_settings(updates: dict[str, Any]) -> dict[str, str]:
+    conn = get_conn()
+    cur = conn.cursor()
+    for k, v in updates.items():
+        if k in DEFAULT_SETTINGS and v is not None:
+            cur.execute(
+                "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
+                (k, str(v)),
+            )
+    conn.commit()
+    conn.close()
+    return get_settings()
+
+
+def get_stats(user_space: str = "default") -> dict[str, Any]:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    now = datetime.now().isoformat(timespec="seconds")
+    today = datetime.now().strftime("%Y-%m-%d")
+    total_passages = cur.execute(
+        "SELECT COUNT(*) FROM passages WHERE is_custom = 0 OR user_space = ?", (space,)
+    ).fetchone()[0]
+    completed_passages = cur.execute(
+        "SELECT COUNT(*) FROM study_progress_v2 WHERE user_space = ? AND step_listen=1 AND step_read=1 AND step_write=1",
+        (space,),
+    ).fetchone()[0]
+    total_cards = cur.execute("SELECT COUNT(*) FROM cards WHERE user_space = ?", (space,)).fetchone()[0]
+    due_cards = cur.execute(
+        "SELECT COUNT(*) FROM cards WHERE user_space = ? AND next_review <= ?", (space, now)
+    ).fetchone()[0]
+    total_writings = cur.execute(
+        "SELECT COUNT(*) FROM writing_submissions WHERE user_space = ?", (space,)
+    ).fetchone()[0]
+    today_row = cur.execute(
+        "SELECT * FROM daily_rhythm_v2 WHERE user_space = ? AND date_str = ?", (space, today)
+    ).fetchone()
+    conn.close()
+    return {
+        "user_space": space,
+        "total_passages": total_passages,
+        "completed_passages": completed_passages,
+        "total_cards": total_cards,
+        "due_cards": due_cards,
+        "total_writings": total_writings,
+        "today_cards_reviewed": today_row["cards_reviewed"] if today_row else 0,
+        "today_note": today_row["note"] if today_row else "",
+        "today_date": today,
+    }
+
+
+def save_today_note(note: str, user_space: str = "default") -> dict[str, str]:
+    space = sanitize_space(user_space)
+    today = datetime.now().strftime("%Y-%m-%d")
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("INSERT OR IGNORE INTO daily_rhythm_v2 (user_space, date_str) VALUES (?, ?)", (space, today))
+    cur.execute(
+        "UPDATE daily_rhythm_v2 SET note = ? WHERE user_space = ? AND date_str = ?",
+        (note, space, today),
+    )
+    conn.commit()
+    conn.close()
+    return {"date": today, "note": note, "user_space": space}
+
+
+def get_cached_expression(expr: str) -> dict[str, Any] | None:
+    key = " ".join(expr.strip().lower().split())
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT draft_json FROM expression_cache WHERE expr_key = ?", (key,)
+    ).fetchone()
+    conn.close()
+    if not row:
+        return None
+    return json.loads(row["draft_json"])
+
+
+def save_cached_expression(expr: str, draft: dict[str, Any]) -> None:
+    key = " ".join(expr.strip().lower().split())
+    now = datetime.now().isoformat(timespec="seconds")
+    conn = get_conn()
+    conn.execute(
+        "INSERT OR REPLACE INTO expression_cache (expr_key, draft_json, created_at) VALUES (?, ?, ?)",
+        (key, json.dumps(draft, ensure_ascii=False), now),
+    )
+    conn.commit()
+    conn.close()

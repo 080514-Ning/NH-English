@@ -1,0 +1,17 @@
+{
+  "name": "NH English",
+  "short_name": "NH English",
+  "description": "六级 · 雅思 · 跨学科学术英语精听精读工作台",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f1e8",
+  "theme_color": "#2c5b4f",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
