@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" width="800" height="400">
+  <defs>
+    <filter id="s5" x="-5%" y="-5%" width="110%" height="120%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#24211c" flood-opacity="0.14"/>
+    </filter>
+  </defs>
+  <rect width="800" height="400" rx="16" fill="#f5f1e8"/>
+
+  <!-- Full realistic Topbar replica -->
+  <rect x="20" y="22" width="760" height="54" rx="12" fill="#fcfaf4" stroke="#e3dac8"/>
+  <!-- Left: sidebar + NH -->
+  <rect x="34" y="34" width="30" height="30" rx="8" fill="#efe9dc" stroke="#2c5b4f" stroke-width="1.5"/>
+  <text x="49" y="54" text-anchor="middle" font-size="14" fill="#2c5b4f" font-family="sans-serif">◧</text>
+  <rect x="72" y="34" width="30" height="30" rx="8" fill="#3a2054"/>
+  <text x="87" y="53" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="Georgia,serif">NH</text>
+  <text x="110" y="54" font-size="14" font-weight="700" fill="#24211c" font-family="Georgia,serif">NH English</text>
+
+  <!-- Center 3-pill nav -->
+  <rect x="278" y="32" width="244" height="34" rx="17" fill="#f5f1e8" stroke="#e3dac8"/>
+  <rect x="282" y="35" width="72" height="28" rx="14" fill="#2c5b4f"/>
+  <text x="318" y="53" text-anchor="middle" font-size="12" font-weight="600" fill="#fff" font-family="sans-serif">📖 精读</text>
+  <text x="394" y="53" text-anchor="middle" font-size="12" fill="#5f584d" font-family="sans-serif">✎ 应试考场</text>
+  <text x="478" y="53" text-anchor="middle" font-size="12" fill="#5f584d" font-family="sans-serif">✦ 寻源</text>
+
+  <!-- Right controls -->
+  <rect x="598" y="35" width="90" height="28" rx="14" fill="#2c5b4f" fill-opacity="0.12" stroke="#2c5b4f"/>
+  <text x="643" y="53" text-anchor="middle" font-size="11.5" font-weight="600" fill="#2c5b4f" font-family="sans-serif">待复习 4 卡</text>
+  <rect x="696" y="34" width="30" height="30" rx="8" fill="#efe9dc" stroke="#cfc3ab"/>
+  <text x="711" y="54" text-anchor="middle" font-size="14" fill="#24211c" font-family="sans-serif">◐</text>
+  <rect x="734" y="34" width="32" height="30" rx="8" fill="#2c5b4f" fill-opacity="0.16" stroke="#2c5b4f" stroke-width="1.8"/>
+  <text x="750" y="54" text-anchor="middle" font-size="15" fill="#2c5b4f" font-family="sans-serif">⚙</text>
+
+  <!-- Left callout cards explaining border buttons -->
+  <rect x="26" y="102" width="388" height="74" rx="11" fill="#fcfaf4" stroke="#e3dac8"/>
+  <text x="44" y="128" font-size="13.5" font-weight="700" fill="#2c5b4f" font-family="sans-serif">① 左上角 ◧ 按钮 · 随时呼出 / 隐藏书架</text>
+  <text x="44" y="152" font-size="12.5" fill="#5f584d" font-family="sans-serif">学习时自动收起保持专注；想切换内置 43 篇文章或按难度筛选时点它即可。</text>
+
+  <rect x="26" y="190" width="388" height="82" rx="11" fill="#fcfaf4" stroke="#e3dac8"/>
+  <text x="44" y="216" font-size="13.5" font-weight="700" fill="#24211c" font-family="sans-serif">② 顶栏居中 3 胶囊 · 秒切三大主战场</text>
+  <text x="44" y="240" font-size="12.5" fill="#5f584d" font-family="sans-serif">「精读」四步日常输入 ｜「应试考场」写译+口语模考 ｜「寻源」AI 找论文</text>
+  <text x="44" y="259" font-size="12" fill="#8a8173" font-family="sans-serif">右侧「待复习 X 卡」点击直达刷卡，◐ 一键切浅色纸面 / 深色暗夜。</text>
+
+  <rect x="26" y="286" width="388" height="88" rx="11" fill="#4c2e6f" fill-opacity="0.08" stroke="#4c2e6f"/>
+  <text x="44" y="313" font-size="13.5" font-weight="700" fill="#4c2e6f" font-family="sans-serif">③ 右上角 ⚙ 菜单 · 个性配色与个人同步中心 →</text>
+  <text x="44" y="336" font-size="12.5" fill="#5f584d" font-family="sans-serif">支持 4 套高级色系 × 明暗自由组合、自定义跨端书房口令、</text>
+  <text x="44" y="356" font-size="12.5" fill="#5f584d" font-family="sans-serif">切换个人 AI 密钥，还可直接下载本地一键整合包！</text>
+
+  <!-- Right: Magnified open Unified Menu Dropdown -->
+  <rect x="444" y="90" width="330" height="286" rx="14" fill="#fcfaf4" stroke="#2c5b4f" stroke-width="1.6" filter="url(#s5)"/>
+  <!-- Section 1: 4 Color Palettes -->
+  <text x="464" y="116" font-size="11.5" font-weight="700" fill="#8a8173" font-family="sans-serif">书房主题配色（自由搭配 ◐ 明暗）</text>
+  <circle cx="478" cy="142" r="13" fill="#2c5b4f" stroke="#2c5b4f" stroke-width="3" stroke-opacity="0.3"/>
+  <circle cx="516" cy="142" r="12" fill="#4c2e6f"/>
+  <circle cx="554" cy="142" r="12" fill="#2b4c7e"/>
+  <circle cx="592" cy="142" r="12" fill="#8c4a32"/>
+  <text x="754" y="146" text-anchor="end" font-size="12" font-weight="600" fill="#5f584d" font-family="sans-serif">松绿 / 暗紫 / 靛青 / 赤陶</text>
+  <line x1="464" y1="168" x2="754" y2="168" stroke="#e3dac8" stroke-dasharray="4 4"/>
+
+  <!-- Section 2: Menu items -->
+  <rect x="458" y="178" width="302" height="34" rx="8" fill="#f5f1e8"/>
+  <text x="470" y="200" font-size="13" font-weight="600" fill="#24211c" font-family="sans-serif">👤 个人书房口令</text>
+  <text x="748" y="200" text-anchor="end" font-size="11.5" fill="#8a8173" font-family="sans-serif">手机电脑跨端同步</text>
+
+  <text x="470" y="236" font-size="13" font-weight="600" fill="#24211c" font-family="sans-serif">🔑 AI 模型与密钥</text>
+  <rect x="652" y="220" width="98" height="22" rx="11" fill="#2c5b4f" fill-opacity="0.14"/>
+  <text x="701" y="235" text-anchor="middle" font-size="11" font-weight="700" fill="#2c5b4f" font-family="sans-serif">免费通道 100次</text>
+
+  <text x="470" y="272" font-size="13" fill="#24211c" font-family="sans-serif">🗺 能力提升地图</text>
+  <text x="748" y="272" text-anchor="end" font-size="11.5" fill="#8a8173" font-family="sans-serif">各板块提分原理 →</text>
+
+  <text x="470" y="306" font-size="13" fill="#24211c" font-family="sans-serif">🖼 5 图功能全景导览 / 🎯 选目标</text>
+  <text x="748" y="306" text-anchor="end" font-size="11.5" fill="#8a8173" font-family="sans-serif">随时重看 →</text>
+
+  <rect x="458" y="324" width="302" height="36" rx="8" fill="#4c2e6f" fill-opacity="0.1"/>
+  <text x="470" y="347" font-size="13" font-weight="700" fill="#4c2e6f" font-family="sans-serif">💻 下载本地部署整合包</text>
+  <text x="748" y="347" text-anchor="end" font-size="11.5" font-weight="600" fill="#4c2e6f" font-family="sans-serif">高校免费直连 ↓</text>
+</svg>

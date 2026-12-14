@@ -252,43 +252,49 @@ function maybeShowWelcomeGuide(force = false) {
     modal.classList.remove("hidden");
     return;
   }
-  // New visitors (or first time seeing the upgraded v2 panoramic tour) see the 4-slide overview FIRST, then 3-goal picker
-  if (!localStorage.getItem("nh_onboarding_v2_seen")) {
+  // New visitors (or first time seeing the v3 5-slide panoramic tour) see the overview FIRST, then 3-goal picker
+  if (!localStorage.getItem("nh_onboarding_v3_seen")) {
     openVisualTour(0, true);
   }
 }
 
 function dismissWelcomeGuide() {
   if ($("#welcomeDontShowCheck") && $("#welcomeDontShowCheck").checked) {
-    localStorage.setItem("nh_onboarding_v2_seen", "1");
+    localStorage.setItem("nh_onboarding_v3_seen", "1");
   }
   if ($("#welcomeModal")) $("#welcomeModal").classList.add("hidden");
 }
 
 const TOUR_SLIDES = [
   {
-    badge: "功能全景 · 1 / 4",
+    badge: "功能全景 · 1 / 5",
     title: "📚 43 篇分级书架 + AI 学术文献寻源",
     img: "/static/tour_p1_library.svg",
     desc: "左上角 ◧ 内置 16 篇雅思 + 24 篇近十年六级 + 3 篇学术示例（均标 Lv.1~4 难度）；顶部「✦ AI 寻源」可输入任意专业话题，自动检索真实论文并生成专属精读。",
   },
   {
-    badge: "功能全景 · 2 / 4",
+    badge: "功能全景 · 2 / 5",
     title: "🎧 盲听跟读 AI 评分 + 自由划词入卡",
     img: "/static/tour_p2_input.svg",
     desc: "免费英美真人发音、单击可逆盲听，跟读即出绿/橙/红逐词发音热力图；精读区拖选任意好词秒译入卡，按 SM-2 遗忘曲线自动提醒复习。",
   },
   {
-    badge: "功能全景 · 3 / 4",
+    badge: "功能全景 · 3 / 5",
     title: "✍️ 六级 / 雅思写译精批 + 指定年份寻真题",
     img: "/static/tour_p3_exam.svg",
     desc: "切入顶部「✎ 应试考场」：可直接让智能体按年份找真题（如 25 年 12 月六级翻译），提交后按官方四维或 15 分制逐句纠偏并给双档范文。",
   },
   {
-    badge: "功能全景 · 4 / 4",
+    badge: "功能全景 · 4 / 5",
     title: "🎙 雅思全真口语模拟考官",
     img: "/static/tour_p4_speaking.svg",
     desc: "支持 Part 1 / Part 2（含 1 分钟准备卡）/ Part 3 与三段全真联考：谷歌语音实时开口对话、英音考官动态追问，结束后生成四维成绩单与 7.5+ 自然口语示范。",
+  },
+  {
+    badge: "功能全景 · 5 / 5",
+    title: "⚙ 顶栏边框与右上角设置控制区一览",
+    img: "/static/tour_p5_controls.svg",
+    desc: "左上角 ◧ 收放书架，中间 3 胶囊切主模块，右上角 ◐ 切明暗；点 ⚙ 可换 4 套个性配色、设跨端书房口令、切换 AI 密钥或下载高校本地一键整合包。",
   },
 ];
 
