@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261215v9" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261215v10" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -1023,20 +1023,20 @@
       </div>
       <div class="modal-body">
         <div class="sync-benefits-banner">
-          <div><strong>为什么无需局域网也能手机刷卡？</strong></div>
+          <div><strong>打开本窗口已自动双向同步，直接扫码即可刷卡：</strong></div>
           <p style="margin:4px 0 0;font-size:12.5px;line-height:1.6;">
-            ① 电脑本地版用天大免费 API 刷题攒词 → 点击下方「☁️ 双向同步」，卡包秒推云端中转站；<br/>
-            ② 手机微信扫码打开 <code>/m</code> 专属极简刷卡页，自动<strong>永久离线缓存到手机</strong>（电脑关机、在食堂/寝室熄灯、甚至断网都能照常背词发音）；<br/>
-            ③ 手机背完进度自动推回，回电脑再点「☁️ 双向同步」即智能合并 SM-2 记忆曲线！
+            ① 每次点开「📱 手机同步」或新增/复习卡片后，系统都会<strong>自动在后台把卡包双向同步到云端</strong>，无需再手动点击；<br/>
+            ② 手机微信扫码打开 <code>/m</code> 专属刷卡页，自动<strong>永久离线缓存到手机</strong>（电脑关机、熄灯或断网都能照常背词发音）；<br/>
+            ③ 手机背完的进度也会自动回传，回到电脑自动合并 SM-2 记忆曲线！
           </p>
         </div>
 
         <div class="field" style="margin-top:12px;">
-          <label>你的专属同步口令（手机和电脑填同一串即可，建议昵称+数字防撞车）</label>
+          <label>你的专属同步口令（手机和电脑填同一串即可，修改口令后点右侧「↻ 重新同步」）</label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <input id="mobileSyncCodeInput" class="input-field" style="flex:1;min-width:160px;" placeholder="例如：ning2026" />
-            <button type="button" class="btn btn-subtle" id="randomSyncCodeBtn">随机生成</button>
-            <button type="button" class="btn btn-primary" id="runCloudSyncBtn">☁️ 立即双向同步</button>
+            <button type="button" class="btn btn-subtle" id="randomSyncCodeBtn">随机换码</button>
+            <button type="button" class="btn btn-subtle" id="runCloudSyncBtn">↻ 重新同步</button>
           </div>
           <div class="hint-note" id="mobileSyncStatus" style="margin-top:6px;"></div>
         </div>
@@ -1063,6 +1063,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261215v9"></script>
+  <script src="/static/app.js?v=20261215v10"></script>
 </body>
 </html>

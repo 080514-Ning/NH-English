@@ -1419,6 +1419,7 @@ async function quickAddCard(payload) {
     const res = await api("/api/cards", { method: "POST", body: JSON.stringify(payload) });
     updateTopStats(res.stats);
     completeStarterTask("card");
+    scheduleSilentCloudSync();
     showToast(`已收入复习卡：${payload.front.slice(0, 30)}`);
   } catch (err) {
     showToast("入卡失败：" + err.message);
@@ -1667,6 +1668,7 @@ async function submitCardReview(cardId, quality) {
     state.cardFlipped = false;
     renderFlashcardStage();
     completeStarterTask("review");
+    scheduleSilentCloudSync();
     const allRes = await api("/api/cards?due_only=false");
     state.allCardsCache = allRes.cards || [];
     renderCardLibrary(state.allCardsCache);
@@ -1750,20 +1752,47 @@ function refreshMobileSyncQr() {
   }
 }
 
+let _silentSyncTimer = null;
+
+function scheduleSilentCloudSync() {
+  const code = (state.mobileSyncCode || localStorage.getItem("nh_mobile_sync_code") || "").trim();
+  if (!code || code.length < 2) return;
+  clearTimeout(_silentSyncTimer);
+  _silentSyncTimer = setTimeout(async () => {
+    const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+    try {
+      if (isLocal) {
+        await api("/api/cards/cloud-sync", {
+          method: "POST",
+          body: JSON.stringify({ sync_code: code, cloud_base_url: "https://nh-english.onrender.com" }),
+        });
+      } else {
+        const allRes = await api("/api/cards?due_only=false");
+        await api("/api/cards/sync", {
+          method: "POST",
+          body: JSON.stringify({ sync_code: code, cards: allRes.cards || [] }),
+        });
+      }
+    } catch (_) {
+      // Silent background sync never interrupts study flow
+    }
+  }, 2500);
+}
+
 function openMobileSyncModal() {
   const code = resolveDefaultMobileSyncCode();
   $("#mobileSyncCodeInput").value = code;
-  $("#mobileSyncStatus").textContent = "提示：点击「☁️ 立即双向同步」将本机词卡推至云端并合并手机进度，再扫码即可在手机断网离线背词。";
-  $("#mobileSyncStatus").style.color = "var(--ink-muted)";
   refreshMobileSyncQr();
   $("#mobileSyncModal").classList.remove("hidden");
   completeStarterTask("review");
+  // Automatically sync immediately upon opening so users never have to remember a second click
+  runCloudCardSync(false);
 }
 
-async function runCloudCardSync() {
+async function runCloudCardSync(showErrorToast = true) {
   const code = $("#mobileSyncCodeInput").value.trim();
   if (code.length < 2) {
-    showToast("请输入至少 2 位专属同步口令");
+    if (showErrorToast) showToast("请输入至少 2 位专属同步口令");
     return;
   }
   state.mobileSyncCode = code;
@@ -1774,9 +1803,9 @@ async function runCloudCardSync() {
   const st = $("#mobileSyncStatus");
   const orig = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "☁️ 正在双向同步…";
+  btn.textContent = "同步中…";
   st.style.color = "var(--ink-muted)";
-  st.textContent = "正在连接云端中转站双向合并词卡与 SM-2 进度（若云端休眠首次唤醒约需 10 秒）…";
+  st.textContent = "☁️ 正在自动双向同步电脑与云端卡包（若云端休眠首次唤醒约需 10 秒，同步完直接扫码即可）…";
 
   const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
   try {
@@ -1788,8 +1817,8 @@ async function runCloudCardSync() {
       updateTopStats(res.stats);
       await loadCards();
       st.style.color = "var(--accent)";
-      st.textContent = `✓ 双向同步成功！本机上传 ${res.pushed_count} 张，从手机合并新增 ${res.local_added} 张 / 更新进度 ${res.local_updated} 张，当前共 ${res.local_total} 张。现在手机扫码即可离线开刷！`;
-      showToast(`☁️ 同步完成（共 ${res.local_total} 张卡），手机扫码立即可刷！`, 3600);
+      st.textContent = `✓ 已自动双向同步！本机上传 ${res.pushed_count} 张，从手机合并新增 ${res.local_added} 张 / 更新进度 ${res.local_updated} 张，当前共 ${res.local_total} 张。现在直接扫码即可在手机离线刷卡！`;
+      showToast(`☁️ 已自动同步（共 ${res.local_total} 张卡），微信扫码即可开刷！`, 3200);
     } else {
       const allRes = await api("/api/cards?due_only=false");
       const res = await api("/api/cards/sync", {
@@ -1798,13 +1827,13 @@ async function runCloudCardSync() {
       });
       await loadCards();
       st.style.color = "var(--accent)";
-      st.textContent = `✓ 云端口令「${res.sync_code}」已同步就绪（共 ${res.total} 张卡片），手机扫下方二维码即可离线背词！`;
-      showToast(`☁️ 口令「${res.sync_code}」同步完成（共 ${res.total} 张卡）`);
+      st.textContent = `✓ 已自动同步就绪（口令「${res.sync_code}」，共 ${res.total} 张卡片），手机直接扫下方二维码即可离线背词！`;
+      showToast(`☁️ 已自动同步（共 ${res.total} 张卡），扫码即可开刷！`);
     }
   } catch (err) {
     st.style.color = "var(--danger)";
-    st.textContent = "✗ 同步暂未成功：" + err.message;
-    showToast(err.message, 5000);
+    st.textContent = "✗ 自动同步暂未连上云端：" + err.message + "（可稍等几秒点右侧「↻ 重新同步」）";
+    if (showErrorToast) showToast(err.message, 5000);
   } finally {
     btn.disabled = false;
     btn.textContent = orig;
@@ -3229,10 +3258,11 @@ function bindEvents() {
       state.mobileSyncCode = code;
       localStorage.setItem("nh_mobile_sync_code", code);
       refreshMobileSyncQr();
+      runCloudCardSync(false);
     });
   }
   if ($("#runCloudSyncBtn")) {
-    $("#runCloudSyncBtn").addEventListener("click", runCloudCardSync);
+    $("#runCloudSyncBtn").addEventListener("click", () => runCloudCardSync(true));
   }
   if ($("#copyMobileUrlBtn")) {
     $("#copyMobileUrlBtn").addEventListener("click", async () => {
