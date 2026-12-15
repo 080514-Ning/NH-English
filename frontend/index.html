@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261215v8" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261215v9" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -75,8 +75,8 @@
               <span class="um-meta">说明 →</span>
             </button>
             <button type="button" class="um-row" id="reopenTourBtn">
-              <span>🖼 5 图功能全景导览</span>
-              <span class="um-meta">5 张图 →</span>
+              <span>🖼 4 图功能全景导览</span>
+              <span class="um-meta">4 张图 →</span>
             </button>
             <button type="button" class="um-row" id="reopenWelcomeBtn">
               <span>🎯 快捷选择今日目标</span>
@@ -144,6 +144,12 @@
 
     <!-- Right Main Study Studio -->
     <main class="studio" id="studioMain">
+      <!-- Contextual One-Time Micro-Tip: Daily Reading -->
+      <div class="ctx-tip-banner hidden" id="tipBannerReading">
+        <span>💡 <strong>日常精听精读提示：</strong>单击句子可自由切换盲听/原文；拖选任意<strong>单个单词</strong>直接查牛津风格双解并入卡，拖选短语/句子由 AI 结合原句精讲。</span>
+        <button type="button" class="ctx-tip-close" data-dismiss-tip="reading" aria-label="关闭提示">✕</button>
+      </div>
+
       <!-- Passage Header + Objective Difficulty Profile -->
       <section class="passage-hero" id="passageHero">
         <div class="hero-meta" id="heroMeta"></div>
@@ -296,6 +302,10 @@
 
       <!-- DEDICATED VIEW: Standalone Flashcard Review & Mobile Sync Center -->
       <section class="cards-studio-view hidden" id="cardsStudioView">
+        <div class="ctx-tip-banner hidden" id="tipBannerCards">
+          <span>💡 <strong>刷卡与手机同步提示：</strong>电脑按 <kbd>Space</kbd> 翻面、<kbd>1/2/3</kbd> 按「困难 / 模糊 / 轻松」三档打分（按钮直接预告下次复习天数）；点右上「📱 手机同步」扫码后，电脑关机或断网都能在手机离线刷卡。</span>
+          <button type="button" class="ctx-tip-close" data-dismiss-tip="cards" aria-label="关闭提示">✕</button>
+        </div>
         <div class="exam-studio-head">
           <div>
             <span class="badge badge-accent">SM-2 遗忘曲线 · 全站词库汇总</span>
@@ -362,6 +372,10 @@
 
       <!-- DEDICATED VIEW: IELTS & CET-6 Exam & Practice Drill Studio -->
       <section class="exam-studio-view hidden" id="examStudioView">
+        <div class="ctx-tip-banner hidden" id="tipBannerExam">
+          <span>💡 <strong>真题考场提示：</strong>左侧精读目录已自动隐藏、电脑端自动分屏；听读刷题已拆分为「六级 / 雅思」两板块，右侧 AI 按钮专找库外空白年份真题，做题正文同样支持划词入卡。</span>
+          <button type="button" class="ctx-tip-close" data-dismiss-tip="exam" aria-label="关闭提示">✕</button>
+        </div>
         <div class="exam-studio-head">
           <div>
             <span class="badge badge-warm">专项刷题模块 · 六级 / 雅思</span>
@@ -949,34 +963,54 @@
     </div>
   </div>
 
-  <!-- MODAL 7: 4-Slide Full Feature Visual Overview (Shown FIRST to new users, then transitions to 3-Goal Picker) -->
+  <!-- MODAL 7: 4-Slide Updated Visual Overview (With 3 crisp bullet takeaways per slide) -->
   <div class="modal-backdrop hidden" id="tourModal">
     <div class="tour-card">
+      <div class="tour-nudge-strip">
+        ⏱ 建议花 <strong>15 秒</strong> 滑完这 4 张图，解锁<strong>手机离线背词、单字牛津双解与 AI 寻库外真题</strong>等隐藏效率功能（错过可随时在右上角 ⚙ 重看）
+      </div>
       <div class="tour-head">
         <div>
-          <span class="badge badge-accent" id="tourStepBadge">功能导览 · 1 / 4</span>
-          <h3 class="tour-title" id="tourTitle">📚 43 篇精选书架 + AI 学术文献寻源</h3>
+          <span class="badge badge-accent" id="tourStepBadge">功能全景 · 1 / 4</span>
+          <h3 class="tour-title" id="tourTitle">🎧 日常精听精读 + AI 学术文献寻源</h3>
         </div>
-        <button class="icon-btn" id="closeTourBtn" title="跳过导览">✕</button>
+        <button class="icon-btn" id="closeTourBtn" title="关闭导览">✕</button>
       </div>
       <div class="tour-visual-wrap">
-        <img id="tourImg" src="/static/tour_p1_library.svg" alt="NH English 功能导览示意图" />
+        <img id="tourImg" src="/static/tour_v2_1_daily.svg" alt="NH English 功能导览示意图" />
       </div>
-      <p class="tour-desc" id="tourDesc"></p>
+      <ul class="tour-points" id="tourPoints"></ul>
       <div class="tour-foot">
-        <button type="button" class="btn btn-xs btn-subtle" id="skipTourBtn">跳过导览，去选目标</button>
+        <button type="button" class="tour-skip-quiet" id="skipTourBtn">暂不看，直接进入</button>
         <div class="tour-dots" id="tourDots">
           <span class="tour-dot active" data-tidx="0"></span>
           <span class="tour-dot" data-tidx="1"></span>
           <span class="tour-dot" data-tidx="2"></span>
           <span class="tour-dot" data-tidx="3"></span>
-          <span class="tour-dot" data-tidx="4"></span>
         </div>
         <div style="display:flex;gap:8px;">
           <button type="button" class="btn btn-subtle hidden" id="tourPrevBtn">上一张</button>
-          <button type="button" class="btn btn-primary" id="tourNextBtn">下一张 →</button>
+          <button type="button" class="btn btn-primary" id="tourNextBtn">下一张 (2/4) →</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Light Floating 3-Step Hands-On Starter Checklist (Auto-hides once completed or dismissed) -->
+  <div class="starter-widget hidden" id="starterChecklistWidget">
+    <button type="button" class="starter-pill" id="starterToggleBtn" title="展开新手 3 步动手上手指南">
+      <span>✨ 新手 3 步上手</span>
+      <span class="starter-count" id="starterCountBadge">0 / 3</span>
+    </button>
+    <div class="starter-panel hidden" id="starterPanel">
+      <div class="starter-panel-head">
+        <strong>✨ 动手试这 3 下，秒懂全站精华</strong>
+        <div style="display:flex;gap:4px;">
+          <button type="button" class="ctx-tip-close" id="starterMinimizeBtn" title="收起为胶囊">—</button>
+          <button type="button" class="ctx-tip-close" id="starterDismissBtn" title="不再显示">✕</button>
+        </div>
+      </div>
+      <div class="starter-list" id="starterTaskList"></div>
     </div>
   </div>
 
@@ -1029,6 +1063,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261215v8"></script>
+  <script src="/static/app.js?v=20261215v9"></script>
 </body>
 </html>

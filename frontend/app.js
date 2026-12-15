@@ -207,6 +207,8 @@ async function init() {
     if (state.passages.length > 0) {
       await selectPassage(state.passages[0].id);
     }
+    syncContextualTips();
+    renderStarterWidget();
     maybeShowWelcomeGuide();
   } catch (err) {
     showToast("初始化失败：" + err.message, 4000);
@@ -270,49 +272,61 @@ function maybeShowWelcomeGuide(force = false) {
     modal.classList.remove("hidden");
     return;
   }
-  // New visitors (or first time seeing the v3 5-slide panoramic tour) see the overview FIRST, then 3-goal picker
-  if (!localStorage.getItem("nh_onboarding_v3_seen")) {
+  // New visitors (or users upgrading to v4 4-slide panoramic tour) see the crisp 4-slide overview first
+  if (!localStorage.getItem("nh_onboarding_v4_seen")) {
     openVisualTour(0, true);
   }
 }
 
 function dismissWelcomeGuide() {
   if ($("#welcomeDontShowCheck") && $("#welcomeDontShowCheck").checked) {
-    localStorage.setItem("nh_onboarding_v3_seen", "1");
+    localStorage.setItem("nh_onboarding_v4_seen", "1");
   }
   if ($("#welcomeModal")) $("#welcomeModal").classList.add("hidden");
+  syncContextualTips();
+  renderStarterWidget();
 }
 
 const TOUR_SLIDES = [
   {
-    badge: "功能全景 · 1 / 5",
-    title: "📚 43 篇分级书架 + AI 学术文献寻源",
-    img: "/static/tour_p1_library.svg",
-    desc: "左上角 ◧ 内置 16 篇雅思 + 24 篇近十年六级 + 3 篇学术示例（均标 Lv.1~4 难度）；顶部「✦ AI 寻源」可输入任意专业话题，自动检索真实论文并生成专属精读。",
+    badge: "功能全景 · 1 / 4",
+    title: "🎧 日常精听精读 + AI 学术文献寻源",
+    img: "/static/tour_v2_1_daily.svg",
+    points: [
+      "<strong>43 篇分级书架</strong>：左上角 ◧ 内置 16 篇雅思 + 24 篇十年六级 + 3 篇学术，全部客观标注 Lv.1~4 难度。",
+      "<strong>盲听跟读 AI 热力图</strong>：免费英美真人语音、单击随时切换盲听/原文，录音即出绿/橙/红逐词发音纠偏。",
+      "<strong>不限学科查真论文</strong>：顶部「✦ AI 寻源」输入任意专业话题，自动查 Crossref / arXiv / OpenAlex 生成精读。",
+    ],
   },
   {
-    badge: "功能全景 · 2 / 5",
-    title: "🎧 盲听跟读 AI 评分 + 自由划词入卡",
-    img: "/static/tour_p2_input.svg",
-    desc: "免费英美真人发音、单击可逆盲听，跟读即出绿/橙/红逐词发音热力图；精读区拖选任意好词秒译入卡，按 SM-2 遗忘曲线自动提醒复习。",
+    badge: "功能全景 · 2 / 4",
+    title: "📝 真题刷题考场 · 听读 / 写译 / 口语",
+    img: "/static/tour_v2_2_exam.svg",
+    points: [
+      "<strong>六级 / 雅思听读二分</strong>：按年份套卷有序开刷；右侧 AI 按钮自动排除库中已有题，专找库外空白新真题。",
+      "<strong>电脑双栏自动隐目录</strong>：切入考场自动隐藏左侧书架，写译/听读采用左题右答双栏，不再来回上下翻滚。",
+      "<strong>全真雅思口语考官</strong>：支持 Part 1~3 与三段联考，英音提问 + 谷歌语音转写对话 + 四维成绩单。",
+    ],
   },
   {
-    badge: "功能全景 · 3 / 5",
-    title: "✍️ 六级 / 雅思写译精批 + 指定年份寻真题",
-    img: "/static/tour_p3_exam.svg",
-    desc: "切入顶部「✎ 应试考场」：可直接让智能体按年份找真题（如 25 年 12 月六级翻译），提交后按官方四维或 15 分制逐句纠偏并给双档范文。",
+    badge: "功能全景 · 3 / 4",
+    title: "🗂 独立卡片复习 + 手机扫码离线刷卡",
+    img: "/static/tour_v2_3_cards.svg",
+    points: [
+      "<strong>全站随处划词分级查词</strong>：拖选<strong>单个单词</strong>优先查牛津风格双解词典；拖选短语/句子由 AI 结合原句精讲。",
+      "<strong>极简三档 SM-2 曲线</strong>：仅保留「困难 / 模糊 / 轻松」，按钮下方直接预告下次复习间隔，支持键盘 1/2/3 秒刷。",
+      "<strong>手机断网也能离线背词</strong>：点「📱 手机同步」微信扫码打开 /m 随身词卡，电脑关机/熄灯照常刷，回电脑一键合并。",
+    ],
   },
   {
-    badge: "功能全景 · 4 / 5",
-    title: "🎙 雅思全真口语模拟考官",
-    img: "/static/tour_p4_speaking.svg",
-    desc: "支持 Part 1 / Part 2（含 1 分钟准备卡）/ Part 3 与三段全真联考：谷歌语音实时开口对话、英音考官动态追问，结束后生成四维成绩单与 7.5+ 自然口语示范。",
-  },
-  {
-    badge: "功能全景 · 5 / 5",
-    title: "⚙ 顶栏边框与右上角设置控制区一览",
-    img: "/static/tour_p5_controls.svg",
-    desc: "左上角 ◧ 收放书架，中间 3 胶囊切主模块，右上角 ◐ 切明暗；点 ⚙ 可换 4 套个性配色、设跨端书房口令、切换 AI 密钥或下载高校本地一键整合包。",
+    badge: "功能全景 · 4 / 4",
+    title: "⚙ 顶栏三板块导航与右上角设置中心",
+    img: "/static/tour_v2_4_controls.svg",
+    points: [
+      "<strong>开箱免配置免费 AI</strong>：云端已内置免费 Gemini 通道（每日 100 次），无需填密钥即可精批、寻题与口语对话。",
+      "<strong>高校校园网本地直连</strong>：右上角 ⚙ 可下载 26.6MB 免安装整合包，自动绕过代理直连天大等高校免费 API。",
+      "<strong>个性配色与书房口令</strong>：点 ◐ 切深浅色（首次自动跟随浏览器），点 ⚙ 可换 4 套主题色或随时重看本导览。",
+    ],
   },
 ];
 
@@ -324,7 +338,10 @@ function renderTourSlide() {
   $("#tourStepBadge").textContent = slide.badge;
   $("#tourTitle").textContent = slide.title;
   $("#tourImg").src = slide.img;
-  $("#tourDesc").textContent = slide.desc;
+  const pts = $("#tourPoints");
+  if (pts) {
+    pts.innerHTML = (slide.points || []).map((p) => `<li>${p}</li>`).join("");
+  }
   $$("#tourDots .tour-dot").forEach((d, i) => d.classList.toggle("active", i === tourIndex));
   $("#tourPrevBtn").classList.toggle("hidden", tourIndex === 0);
   const isLast = tourIndex === TOUR_SLIDES.length - 1;
@@ -332,24 +349,121 @@ function renderTourSlide() {
     ? tourProceedToGoalPicker
       ? "看懂了，去选今天的目标 →"
       : "完成导览 ✓"
-    : "下一张 →";
+    : `下一张 (${tourIndex + 2}/${TOUR_SLIDES.length}) →`;
 }
 
 function openVisualTour(startIdx = 0, proceedToPicker = false) {
   tourIndex = startIdx;
   tourProceedToGoalPicker = proceedToPicker;
-  $("#skipTourBtn").textContent = proceedToPicker ? "跳过导览，去选目标" : "关闭导览";
+  $("#skipTourBtn").textContent = proceedToPicker ? "暂不看，直接进入" : "关闭导览";
   renderTourSlide();
   $("#tourModal").classList.remove("hidden");
 }
 
 function closeVisualTour(goToPicker = false) {
-  localStorage.setItem("nh_tour_seen", "1");
+  localStorage.setItem("nh_tour_v4_seen", "1");
   $("#tourModal").classList.add("hidden");
   if (goToPicker || tourProceedToGoalPicker) {
     tourProceedToGoalPicker = false;
     maybeShowWelcomeGuide(true);
+  } else {
+    localStorage.setItem("nh_onboarding_v4_seen", "1");
+    syncContextualTips();
+    renderStarterWidget();
   }
+}
+
+/* ==================== Just-In-Time Micro-Tips & 3-Step Starter Checklist ==================== */
+
+function isTipDismissed(key) {
+  return localStorage.getItem(`nh_ctx_tip_off_${key}`) === "1";
+}
+
+function dismissContextTip(key) {
+  localStorage.setItem(`nh_ctx_tip_off_${key}`, "1");
+  syncContextualTips();
+}
+
+function syncContextualTips() {
+  const rEl = $("#tipBannerReading");
+  const eEl = $("#tipBannerExam");
+  const cEl = $("#tipBannerCards");
+  const inReading = !state.examStudioOpen && !state.cardsStudioOpen;
+  if (rEl) rEl.classList.toggle("hidden", !inReading || isTipDismissed("reading"));
+  if (eEl) eEl.classList.toggle("hidden", !state.examStudioOpen || isTipDismissed("exam"));
+  if (cEl) cEl.classList.toggle("hidden", !state.cardsStudioOpen || isTipDismissed("cards"));
+}
+
+const STARTER_TASKS = [
+  { key: "card", label: "在正文划选任意 1 个单词查牛津双解并入卡", action: "去划词", go: "read" },
+  { key: "exam", label: "进「真题刷题考场」开刷 1 套题或 AI 寻新题", action: "去考场", go: "exam" },
+  { key: "review", label: "进「卡片复习」刷 1 张卡或打开手机扫码同步", action: "去刷卡", go: "cards" },
+];
+
+function getStarterState() {
+  try {
+    return JSON.parse(localStorage.getItem("nh_starter_v1") || "{}");
+  } catch (_) {
+    return {};
+  }
+}
+
+function completeStarterTask(key) {
+  if (localStorage.getItem("nh_starter_v1_off") === "1") return;
+  const st = getStarterState();
+  if (st[key]) return;
+  st[key] = true;
+  localStorage.setItem("nh_starter_v1", JSON.stringify(st));
+  const doneCount = STARTER_TASKS.filter((t) => st[t.key]).length;
+  renderStarterWidget();
+  if (doneCount >= STARTER_TASKS.length) {
+    localStorage.setItem("nh_starter_v1_off", "1");
+    setTimeout(() => {
+      renderStarterWidget();
+      showToast("🎉 新手 3 步体验全部完成！你已掌握 NH English 核心用法。", 3800);
+    }, 600);
+  }
+}
+
+function renderStarterWidget() {
+  const w = $("#starterChecklistWidget");
+  if (!w) return;
+  if (localStorage.getItem("nh_starter_v1_off") === "1") {
+    w.classList.add("hidden");
+    return;
+  }
+  const st = getStarterState();
+  const doneCount = STARTER_TASKS.filter((t) => st[t.key]).length;
+  if (doneCount >= STARTER_TASKS.length) {
+    w.classList.add("hidden");
+    return;
+  }
+  w.classList.remove("hidden");
+  if ($("#starterCountBadge")) $("#starterCountBadge").textContent = `${doneCount} / ${STARTER_TASKS.length}`;
+  const list = $("#starterTaskList");
+  if (!list) return;
+  list.innerHTML = STARTER_TASKS.map((t) => {
+    const done = Boolean(st[t.key]);
+    return `
+      <div class="starter-item ${done ? "done" : ""}">
+        <span class="starter-text">${done ? "✅" : "○"} ${esc(t.label)}</span>
+        ${done ? "" : `<button type="button" class="starter-go-btn" data-sgo="${t.go}">${t.action}</button>`}
+      </div>`;
+  }).join("");
+  $$(".starter-go-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      $("#starterPanel").classList.add("hidden");
+      const target = b.dataset.sgo;
+      if (target === "read") {
+        setMainView("reading");
+        switchStep("read");
+      } else if (target === "exam") {
+        setMainView("exam");
+      } else if (target === "cards") {
+        setMainView("cards");
+      }
+    });
+  });
 }
 
 function populateDropdowns() {
@@ -1304,6 +1418,7 @@ async function quickAddCard(payload) {
   try {
     const res = await api("/api/cards", { method: "POST", body: JSON.stringify(payload) });
     updateTopStats(res.stats);
+    completeStarterTask("card");
     showToast(`已收入复习卡：${payload.front.slice(0, 30)}`);
   } catch (err) {
     showToast("入卡失败：" + err.message);
@@ -1551,6 +1666,7 @@ async function submitCardReview(cardId, quality) {
     }
     state.cardFlipped = false;
     renderFlashcardStage();
+    completeStarterTask("review");
     const allRes = await api("/api/cards?due_only=false");
     state.allCardsCache = allRes.cards || [];
     renderCardLibrary(state.allCardsCache);
@@ -1641,6 +1757,7 @@ function openMobileSyncModal() {
   $("#mobileSyncStatus").style.color = "var(--ink-muted)";
   refreshMobileSyncQr();
   $("#mobileSyncModal").classList.remove("hidden");
+  completeStarterTask("review");
 }
 
 async function runCloudCardSync() {
@@ -1752,6 +1869,7 @@ async function setMainView(view) {
   } else if (isCards) {
     await loadCards();
   }
+  syncContextualTips();
 }
 
 async function toggleExamStudio(open) {
@@ -1996,6 +2114,7 @@ function selectDrillSet(drillId, scrollIntoView = false) {
   state.drill.showScript = item.skill !== "listening";
   if ($("#drillHubView")) $("#drillHubView").classList.add("hidden");
   renderActiveDrill();
+  completeStarterTask("exam");
   if (scrollIntoView && $("#activeDrillStage")) {
     $("#activeDrillStage").scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -2096,6 +2215,7 @@ async function triggerExamAgentPrompt(forcedTopic = null, triggerBtn = null) {
     $("#examAnswerInput").value = "";
     $("#examWordCounter").textContent = "0 词";
     $("#examGradingResult").classList.add("hidden");
+    completeStarterTask("exam");
     showToast(`🤖 已生成新题：${created.title}`);
   } catch (err) {
     showToast(err.message, 5000);
@@ -2757,6 +2877,26 @@ function bindEvents() {
     closeUnifiedMenu();
     openVisualTour(0, false);
   });
+  $$("[data-dismiss-tip]").forEach((btn) => {
+    btn.addEventListener("click", () => dismissContextTip(btn.dataset.dismissTip));
+  });
+  if ($("#starterToggleBtn")) {
+    $("#starterToggleBtn").addEventListener("click", () => {
+      $("#starterPanel").classList.toggle("hidden");
+    });
+  }
+  if ($("#starterMinimizeBtn")) {
+    $("#starterMinimizeBtn").addEventListener("click", () => {
+      $("#starterPanel").classList.add("hidden");
+    });
+  }
+  if ($("#starterDismissBtn")) {
+    $("#starterDismissBtn").addEventListener("click", () => {
+      localStorage.setItem("nh_starter_v1_off", "1");
+      renderStarterWidget();
+      showToast("已收起新手清单（随时可在右上角 ⚙ 重看 4 图导览）");
+    });
+  }
   $("#closeTourBtn").addEventListener("click", () => closeVisualTour(false));
   $("#skipTourBtn").addEventListener("click", () => closeVisualTour(tourProceedToGoalPicker));
   $("#tourPrevBtn").addEventListener("click", () => {
