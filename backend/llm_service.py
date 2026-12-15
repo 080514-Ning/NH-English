@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 from difflib import SequenceMatcher
 import json
@@ -369,13 +370,204 @@ async def _free_public_translate_fallback(expression: str, context_sentence: str
     }
 
 
+_POS_ABBR = {
+    "noun": "n.",
+    "verb": "v.",
+    "adjective": "adj.",
+    "adverb": "adv.",
+    "preposition": "prep.",
+    "conjunction": "conj.",
+    "pronoun": "pron.",
+    "interjection": "interj.",
+    "exclamation": "excl.",
+    "determiner": "det.",
+    "名词": "n.",
+    "动词": "v.",
+    "形容词": "adj.",
+    "副词": "adv.",
+    "介词": "prep.",
+    "连词": "conj.",
+}
+
+
+def _clean_single_word(expr: str) -> str:
+    cleaned = expr.strip().strip(".,;:!?\"'()[]{}“”‘’—–")
+    if 2 <= len(cleaned) <= 36 and re.fullmatch(r"[A-Za-z]+(?:[-'][A-Za-z]+)*", cleaned):
+        return cleaned
+    return ""
+
+
+def _abbr_pos(raw_pos: str) -> str:
+    p = (raw_pos or "").strip().lower()
+    if not p:
+        return ""
+    return _POS_ABBR.get(p, p if p.endswith(".") else f"{p}.")
+
+
+async def _lookup_single_word_authoritative(word: str, context_sentence: str = "") -> dict[str, Any] | None:
+    """
+    Authoritative Oxford-style dictionary lookup for single English words:
+    Concurrently queries Google Dictionary (dt=bd/md Oxford Languages), Free Dictionary API (IPA + EN defs),
+    and Youdao Suggest (structured CN POS defs) so both campus/China & overseas deployments return fast,
+    authoritative bilingual dictionary entries without burning AI quota.
+    """
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    }
+    w_low = word.lower()
+
+    async with httpx.AsyncClient(timeout=5.0, follow_redirects=True, headers=headers) as client:
+        async def fetch_google_dict() -> dict[str, Any]:
+            try:
+                r = await client.get(
+                    "https://translate.googleapis.com/translate_a/single",
+                    params=[
+                        ("client", "gtx"),
+                        ("sl", "en"),
+                        ("tl", "zh-CN"),
+                        ("dj", "1"),
+                        ("dt", "t"),
+                        ("dt", "bd"),
+                        ("dt", "md"),
+                        ("q", w_low),
+                    ],
+                )
+                if r.status_code == 200 and r.text.strip().startswith("{"):
+                    return r.json()
+            except Exception:
+                pass
+            return {}
+
+        async def fetch_free_dict() -> dict[str, Any]:
+            try:
+                r = await client.get(f"https://api.dictionaryapi.dev/api/v2/entries/en/{w_low}")
+                if r.status_code == 200:
+                    arr = r.json()
+                    if isinstance(arr, list) and arr and isinstance(arr[0], dict):
+                        return arr[0]
+            except Exception:
+                pass
+            return {}
+
+        async def fetch_youdao() -> str:
+            try:
+                r = await client.get(
+                    "https://dict.youdao.com/suggest",
+                    params={"num": "2", "ver": "3.0", "doctype": "json", "cache": "false", "le": "en", "q": w_low},
+                )
+                if r.status_code == 200:
+                    entries = (r.json().get("data") or {}).get("entries") or []
+                    for item in entries:
+                        if isinstance(item, dict) and (item.get("entry") or "").strip().lower() == w_low:
+                            return (item.get("explain") or "").strip()
+                    if entries and isinstance(entries[0], dict):
+                        return (entries[0].get("explain") or "").strip()
+            except Exception:
+                pass
+            return ""
+
+        g_data, f_data, y_explain = await asyncio.gather(
+            fetch_google_dict(), fetch_free_dict(), fetch_youdao()
+        )
+
+    # 1. Extract IPA phonetic
+    phonetic = (f_data.get("phonetic") or "").strip()
+    if not phonetic:
+        for ph in f_data.get("phonetics") or []:
+            if isinstance(ph, dict) and ph.get("text"):
+                phonetic = str(ph["text"]).strip()
+                break
+
+    # 2. Extract authoritative Chinese POS definitions (Google dict -> Youdao -> Google simple trans)
+    cn_parts: list[str] = []
+    if isinstance(g_data.get("dict"), list) and g_data["dict"]:
+        for entry in g_data["dict"][:3]:
+            if not isinstance(entry, dict):
+                continue
+            pos = _abbr_pos(entry.get("pos") or "")
+            terms = [str(t).strip() for t in (entry.get("terms") or [])[:4] if str(t).strip()]
+            if terms:
+                cn_parts.append(f"{pos} {'；'.join(terms)}".strip())
+    cn_line = "  |  ".join(cn_parts).strip()
+    if not cn_line and y_explain:
+        cn_line = y_explain
+    if not cn_line and isinstance(g_data.get("sentences"), list):
+        segs = [str(s.get("trans") or "").strip() for s in g_data["sentences"] if isinstance(s, dict)]
+        cand = "".join(segs).strip()
+        if cand and cand.lower() != w_low:
+            cn_line = cand
+
+    # 3. Extract Oxford-style authoritative English definitions (Google Oxford md -> Free Dictionary API)
+    en_defs: list[str] = []
+    dict_label = "权威词典"
+    if isinstance(g_data.get("definitions"), list) and g_data["definitions"]:
+        dict_label = "牛津 / 谷歌词典"
+        for dgrp in g_data["definitions"][:2]:
+            if not isinstance(dgrp, dict):
+                continue
+            pos = _abbr_pos(dgrp.get("pos") or "")
+            entries = dgrp.get("entry") or []
+            if entries and isinstance(entries[0], dict) and entries[0].get("gloss"):
+                gloss = str(entries[0]["gloss"]).strip()
+                en_defs.append(f"{pos} {gloss}".strip())
+    if not en_defs and isinstance(f_data.get("meanings"), list):
+        dict_label = "权威英汉双解词典"
+        for m in f_data["meanings"][:2]:
+            if not isinstance(m, dict):
+                continue
+            pos = _abbr_pos(m.get("partOfSpeech") or "")
+            defs = m.get("definitions") or []
+            if defs and isinstance(defs[0], dict) and defs[0].get("definition"):
+                gloss = str(defs[0]["definition"]).strip()
+                en_defs.append(f"{pos} {gloss}".strip())
+
+    # Need at least an authoritative Chinese definition to serve directly; otherwise fall back to AI
+    if not cn_line:
+        return None
+
+    back_lines = [cn_line]
+    if en_defs:
+        back_lines.append("【权威英解】" + " / ".join(en_defs[:2]))
+
+    # Use Free Dictionary example if caller did not pass a sentence context
+    ctx = context_sentence.strip()
+    if not ctx and isinstance(f_data.get("meanings"), list):
+        for m in f_data["meanings"]:
+            for d in (m.get("definitions") or []):
+                if isinstance(d, dict) and d.get("example"):
+                    ctx = str(d["example"]).strip()
+                    break
+            if ctx:
+                break
+
+    return {
+        "front": word,
+        "phonetic": phonetic,
+        "back": "\n".join(back_lines),
+        "tag": "Vocabulary",
+        "context_sentence": ctx,
+        "dict_source": dict_label,
+        "_is_fallback": False,
+    }
+
+
 async def explain_selected_expression(
     expression: str,
     context_sentence: str = "",
     discipline: str = "General Academic",
     llm_override: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Quickly explain any user-highlighted word, collocation, or phrase in context for flashcard creation."""
+    """
+    Tiered explanation engine:
+    - Single English word -> prioritize authoritative Oxford-style bilingual dictionary (Google Dict / Free Dictionary / Youdao).
+    - Phrases / sentences (or rare words missing from dictionaries) -> contextual AI explanation with public fallback.
+    """
+    single_word = _clean_single_word(expression)
+    if single_word:
+        auth = await _lookup_single_word_authoritative(single_word, context_sentence)
+        if auth:
+            return auth
+
     try:
         client, model, base_url = _get_client_and_model(llm_override, fast_timeout=True)
     except RuntimeError:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import re
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any
@@ -423,7 +424,8 @@ async def api_explain_selection(
     override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
     try:
         cached = db.get_cached_expression(payload.expression)
-        if cached:
+        is_single = bool(re.fullmatch(r"[A-Za-z]+(?:[-'][A-Za-z]+)*", payload.expression.strip().strip(".,;:!?\"'()[]{}“”‘’—–")))
+        if cached and (not is_single or cached.get("dict_source")):
             result = dict(cached)
             if payload.context_sentence and not result.get("context_sentence"):
                 result["context_sentence"] = payload.context_sentence

@@ -622,6 +622,7 @@ def review_card_sm2(card_id: int, quality: int, user_space: str = "default") -> 
     if quality < 3:
         reps = 0
         interval = 0
+        ef = max(1.3, ef - 0.15)
         next_dt = datetime.now() + timedelta(minutes=10)
     else:
         if reps == 0:

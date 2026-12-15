@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261215v7" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261215v8" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -330,8 +330,19 @@
             </div>
 
             <div id="flashcardStage" class="flashcard-stage"></div>
+            <details class="sm2-help-details">
+              <summary>ⓘ 卡片怎么刷？3 秒看懂 SM-2 遗忘曲线（点击展开）</summary>
+              <div class="sm2-help-body">
+                每张卡片下方都会<strong>实时预告你选完后多久会再次复习它</strong>：
+                <ul>
+                  <li><strong>1 困难（没记住/卡壳）</strong>：重置进度并降低熟悉度，<strong>10 分钟后</strong>立刻重现强化记忆；</li>
+                  <li><strong>2 模糊（犹豫才想起）</strong>：采用保守间隔（如 1天 → 3天 → 温和拉长），趁快忘前帮你稳固一次；</li>
+                  <li><strong>3 轻松（一眼秒认）</strong>：提升熟悉度并指数拉长间隔（如 3天 → 8天 → 20天+），把时间留给生词。</li>
+                </ul>
+              </div>
+            </details>
             <div class="cards-kbd-hint hide-md">
-              键盘效率操作：<kbd>Space</kbd> 翻转卡片 · <kbd>R</kbd> 朗读发音 · 翻面后按 <kbd>1</kbd> 重来 / <kbd>2</kbd> 困难 / <kbd>3</kbd> 掌握 / <kbd>4</kbd> 轻松
+              键盘效率操作：<kbd>Space</kbd> 翻转卡片 · <kbd>R</kbd> 朗读发音 · 翻面后按 <kbd>1</kbd> 困难 / <kbd>2</kbd> 模糊 / <kbd>3</kbd> 轻松
             </div>
           </div>
 
@@ -1018,6 +1029,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261215v7"></script>
+  <script src="/static/app.js?v=20261215v8"></script>
 </body>
 </html>

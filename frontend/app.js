@@ -1130,11 +1130,14 @@ async function handleReadingSelection() {
     return;
   }
 
-  // 2. Fetch contextual meaning (uses AI if configured, automatically falls back to free public dictionary if offline/unconfigured/unreachable)
+  // 2. Single word -> authoritative dictionary first; phrases/sentences -> contextual AI explanation
+  const isSingleWordSel = /^[A-Za-z]+(?:[-'][A-Za-z]+)*$/.test(text.replace(/^[.,;:!?"'()[\]{}]+|[.,;:!?"'()[\]{}]+$/g, ""));
   bodyEl.classList.add("loading");
-  bodyEl.textContent = effectiveHasApiKey()
-    ? "正在结合本句语境查词释义…"
-    : "正在通过免费词典查询基础释义…";
+  bodyEl.textContent = isSingleWordSel
+    ? "正在检索权威词典（牛津风格双解）…"
+    : effectiveHasApiKey()
+      ? "正在结合本句语境精讲短语/句意…"
+      : "正在通过免费词典查询基础释义…";
   saveBtn.disabled = true;
   try {
     const p = state.currentPassage;
@@ -1152,11 +1155,14 @@ async function handleReadingSelection() {
       front: d.front || text,
       phonetic: d.phonetic || "",
       back: d.back || "",
-      tag: d.tag || "Highlight",
+      tag: d.tag || state.selectedHighlight.defaultTag || "Highlight",
       context_sentence: d.context_sentence || state.selectedHighlight.context,
+      dict_source: d.dict_source || "",
     };
     $("#popTermText").textContent = state.selectedHighlight.draft.front;
-    $("#popPhoneticText").textContent = state.selectedHighlight.draft.phonetic;
+    const phText = state.selectedHighlight.draft.phonetic || "";
+    const srcBadge = state.selectedHighlight.draft.dict_source ? ` · 📖 ${state.selectedHighlight.draft.dict_source}` : "";
+    $("#popPhoneticText").textContent = `${phText}${srcBadge}`.trim();
     bodyEl.classList.remove("loading");
     bodyEl.textContent = state.selectedHighlight.draft.back || "已识别表达，点击下方可存入复习卡";
     saveBtn.disabled = false;
@@ -1434,6 +1440,23 @@ async function loadCards() {
   renderCardLibrary(state.allCardsCache);
 }
 
+function previewSm2Interval(card, quality) {
+  if (quality < 3) return "10 分钟后重现";
+  const ef = Number(card.ease_factor || 2.5);
+  const reps = Number(card.repetitions || 0);
+  const interval = Number(card.interval_days || 0);
+  let days;
+  if (reps === 0) {
+    days = quality <= 4 ? 1 : 3;
+  } else if (reps === 1) {
+    days = quality === 3 ? 3 : 8;
+  } else {
+    const factor = ef * (quality === 3 ? 0.85 : 1.25);
+    days = Math.max(1, Math.round(interval * factor));
+  }
+  return `${days} 天后复习`;
+}
+
 function renderFlashcardStage() {
   const stage = $("#flashcardStage");
   if (!state.cards.length) {
@@ -1455,9 +1478,12 @@ function renderFlashcardStage() {
   }
 
   const card = state.cards[state.activeCardIdx] || state.cards[0];
+  const hardPreview = previewSm2Interval(card, 1);
+  const fuzzyPreview = previewSm2Interval(card, 3);
+  const easyPreview = previewSm2Interval(card, 5);
   stage.innerHTML = `
     <div class="hint-note" style="margin-bottom:10px;">
-      第 ${state.activeCardIdx + 1} / ${state.cards.length} 张 · 点击卡片翻转
+      第 ${state.activeCardIdx + 1} / ${state.cards.length} 张 · 已巩固 ${card.repetitions || 0} 次 · 点击卡片翻转
     </div>
     <div class="flashcard-box" id="activeFlashcard">
       <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -1486,10 +1512,9 @@ function renderFlashcardStage() {
     ${
       state.cardFlipped
         ? `<div class="sm2-row">
-            <button class="sm2-btn" data-q="1"><strong>1 重来</strong><small>10 分钟后</small></button>
-            <button class="sm2-btn" data-q="3"><strong>2 模糊</strong><small>较短间隔</small></button>
-            <button class="sm2-btn" data-q="4"><strong>3 记住</strong><small>标准间隔</small></button>
-            <button class="sm2-btn" data-q="5"><strong>4 熟练</strong><small>拉长间隔</small></button>
+            <button class="sm2-btn sm2-hard" data-q="1"><strong>1 困难</strong><small>${hardPreview}</small></button>
+            <button class="sm2-btn sm2-fuzzy" data-q="3"><strong>2 模糊</strong><small>${fuzzyPreview}</small></button>
+            <button class="sm2-btn sm2-easy" data-q="5"><strong>3 轻松</strong><small>${easyPreview}</small></button>
           </div>`
         : ""
     }`;
@@ -3093,8 +3118,8 @@ function bindEvents() {
     } else if (e.key === "r" || e.key === "R") {
       e.preventDefault();
       speakText(card.front);
-    } else if (state.cardFlipped && ["1", "2", "3", "4"].includes(e.key)) {
-      const map = { 1: 1, 2: 3, 3: 4, 4: 5 };
+    } else if (state.cardFlipped && ["1", "2", "3"].includes(e.key)) {
+      const map = { 1: 1, 2: 3, 3: 5 };
       submitCardReview(card.id, map[e.key]);
     }
   });
