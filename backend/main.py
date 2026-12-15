@@ -23,7 +23,7 @@ from .config import (
     TTS_VOICES,
 )
 from .difficulty_utils import LEVEL_META
-from .exam_drill_bank import BUILTIN_DRILL_SETS
+from .exam_drill_bank import BUILTIN_DRILL_SETS, enrich_drill_meta
 from .exam_writing_prompts import EXAM_STUDIO_PROMPTS
 from .llm_service import (
     continue_speaking_mock,
@@ -179,6 +179,8 @@ class ExamAgentDrillPayload(BaseModel):
     exam: str = Field(default="cet6", pattern="^(cet6|ielts)$")
     skill: str = Field(default="listening", pattern="^(listening|reading)$")
     topic_hint: str = ""
+    section_type: str = ""
+    target_level: int = Field(default=3, ge=1, le=4)
 
 
 class SpeakingStartPayload(BaseModel):
@@ -768,7 +770,7 @@ def api_exam_studio_drills(
         if (exam in ("", "all") or d["exam"] == exam)
         and (skill in ("", "all") or d["skill"] == skill)
     ]
-    return {"drills": custom + builtin}
+    return {"drills": [enrich_drill_meta(d) for d in (custom + builtin)]}
 
 
 @app.post("/api/exam-studio/agent-drill")
@@ -789,17 +791,21 @@ async def api_exam_agent_drill(
             exam=payload.exam,
             skill=payload.skill,
             topic_hint=payload.topic_hint,
+            section_type=payload.section_type,
+            target_level=payload.target_level,
             existing_titles=existing,
             llm_override=override,
             user_space=space,
         )
         new_id = f"drill_{uuid.uuid4().hex[:8]}"
+        sec_code = generated.get("section_code") or payload.section_type or ""
+        badge_val = generated.get("badge") or (f"AI 寻题 · {sec_code}" if sec_code else "AI 寻题套卷")
         saved = db.save_custom_drill(
             drill_id=new_id,
             exam=payload.exam,
             skill=payload.skill,
             year_group=generated.get("year_group", "AI 专项"),
-            badge=generated.get("badge", "AI 寻题套卷"),
+            badge=badge_val,
             title=generated.get("title", payload.topic_hint or "AI 真题套卷"),
             passage_text=generated.get("passage_text", ""),
             questions=generated.get("questions", []),
@@ -807,7 +813,9 @@ async def api_exam_agent_drill(
             source_note=generated.get("source_note", ""),
             user_space=space,
         )
-        return {"drill": saved}
+        saved["section_code"] = sec_code
+        saved["difficulty_rank"] = payload.target_level
+        return {"drill": enrich_drill_meta(saved)}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

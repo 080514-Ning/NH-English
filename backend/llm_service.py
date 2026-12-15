@@ -1481,43 +1481,65 @@ async def generate_drill_set_via_agent(
     exam: str = "cet6",
     skill: str = "listening",
     topic_hint: str = "",
+    section_type: str = "",
+    target_level: int = 3,
     existing_titles: list[str] | None = None,
     llm_override: dict[str, str] | None = None,
     user_space: str = "default",
 ) -> dict[str, Any]:
-    """Generate a full CET-6 or IELTS Listening/Reading MCQ practice drill set via AI agent."""
+    """Generate a full CET-6 or IELTS Listening/Reading MCQ practice drill set via AI agent with exact section & difficulty."""
     client, model, base_url = _get_client_and_model(llm_override, user_space=user_space)
     avoid = "、".join((existing_titles or [])[-12:]) or "无"
     hint = topic_hint.strip()
     is_past = _is_past_exam_request(hint)
     exam_name = "大学英语六级 (CET-6)" if exam == "cet6" else "雅思学术类 (IELTS Academic)"
-    skill_desc = (
-        "听力学术讲座 / 长独白（适合直接朗读的 180~230 词自然口语化英文稿 + 3~4 道标准听力选择题）"
-        if skill == "listening"
-        else (
-            "学术深度阅读短文（220~270 词分 2~3 段 + 3~4 道含 TRUE/FALSE/NOT GIVEN 与单选的雅思阅读题）"
+    sec_label = section_type.strip()
+    if not sec_label:
+        if exam == "cet6":
+            sec_label = "Section C · 学术讲座" if skill == "listening" else "Section C · 仔细阅读 Passage 1"
+        else:
+            sec_label = "Part 4 · 大学学术讲座" if skill == "listening" else "Passage 2 · 跨学科研究阅读"
+
+    is_dialogue = any(k in sec_label.lower() for k in ("section a", "长对话", "part 1", "part 3", "讨论", "对话"))
+    if skill == "listening":
+        if is_dialogue:
+            skill_desc = f"{sec_label}（双人真实对话，必须使用 'M: ...' / 'W: ...' 或 'Tutor: ...' / 'Student: ...' 轮流对话格式，总计 180~230 词 + 3~4 道标准选择题）"
+        else:
+            skill_desc = f"{sec_label}（适合直接朗读的 190~240 词自然英文独白/篇章/讲座 + 3~4 道标准听力选择题）"
+    else:
+        skill_desc = (
+            f"{sec_label}（230~280 词分 2~3 段 + 4 道含 TRUE/FALSE/NOT GIVEN 与单选的雅思阅读题）"
             if exam == "ielts"
-            else "六级仔细阅读短文（220~260 词分 2~3 段 + 3~4 道标准六级深度阅读四选一题目）"
+            else f"{sec_label}（230~270 词分 2~3 段 + 4 道标准六级深度阅读四选一题目）"
         )
-    )
+
+    level_map = {
+        1: "Lv.1 · 基础入门（词汇常见、句式直接，约 B2 初阶 / 雅思 6.0）",
+        2: "Lv.2 · 考场标准（贴合真实平均难度，约 B2+ / 雅思 6.5）",
+        3: "Lv.3 · 进阶较难（高频同义替换与隐含推理，约 C1 / 雅思 7.0）",
+        4: "Lv.4 · 高分攻坚（高密度学术词汇与长难句思辨，约 C1+ / 雅思 7.5+）",
+    }
+    level_desc = level_map.get(max(1, min(4, int(target_level or 3))), level_map[3])
     req_clause = (
         f"用户指定考次或话题方向：「{hint}」（若指定了具体年份考次且无法 100% 核实逐字官方原题，请在 source_note 如实标注「高仿真同源考点精编」，绝不冒充逐字原题）"
         if hint
         else "请自主挑选近三年高频热点话题命题"
     )
 
-    prompt = f"""你是资深{exam_name}命题专家。请为考生编制一套高质量、可直接在线刷题判分的客观练习套题。
-- 考试与题型：{exam_name} · {skill_desc}
+    prompt = f"""你是资深{exam_name}命题专家。请为考生编制一套高质量、严格对标真实试卷分部结构、可直接在线刷题判分的客观练习套题。
+- 考试与具体分部：{exam_name} · {skill_desc}
+- 目标难度档位：{level_desc}
 - {req_clause}
 - 严禁重复以下已有题目：{avoid}
 
 严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号或「」）：
 {{
-  "year_group": "简短归类标签，如：2025年12月 · 六级 / 2024年6月 · 六级 / 雅思 · AI 专项",
-  "badge": "例如：AI 寻题 · 六级听力 / AI 寻题 · 雅思阅读",
+  "year_group": "简短归类标签，如：2025年12月 · 六级 / 2024年6月 · 六级 / 剑桥雅思 · AI 专项",
+  "section_code": "{sec_label}",
+  "badge": "例如：AI 寻题 · {sec_label}",
   "title": "英文主标题（中文副标题）",
-  "source_note": "简明出处或同源考点说明（35字以内）",
-  "passage_text": "完整的英文听力原文或阅读文章（达到要求词数，逻辑严密、无中式英文，阅读文章可用换行分段）",
+  "source_note": "明确写出具体分部 {sec_label}、难度档位与同源考点说明（45字以内）",
+  "passage_text": "完整的英文听力原文（若是对话请按行用 W:/M: 标注）或阅读文章（阅读可用换行分段）",
   "questions": [
     {{
       "q": "1. 清晰的英文题干",

@@ -66,6 +66,7 @@ const state = {
     sets: [],
     examFilter: "cet6",
     skillFilter: "all",
+    levelFilter: "all",
     activeId: null,
     answers: {},
     submitted: false,
@@ -1931,40 +1932,56 @@ const EXAM_CHIP_POOLS = {
   ],
 };
 
-const DRILL_CHIP_POOLS = {
+const DRILL_SECTION_OPTIONS = {
   cet6: [
-    { label: "2025年12月六级阅读", exam: "cet6", skill: "reading", topic: "2025年12月六级仔细阅读真题", matchKey: "2025年12月" },
-    { label: "2025年6月六级听力", exam: "cet6", skill: "listening", topic: "2025年6月六级听力学术讲座真题", matchKey: "2025年6月" },
-    { label: "2024年12月六级阅读", exam: "cet6", skill: "reading", topic: "2024年12月六级仔细阅读真题", matchKey: "2024年12月" },
-    { label: "2024年6月六级听力", exam: "cet6", skill: "listening", topic: "2024年6月六级听力长独白真题", matchKey: "2024年6月" },
-    { label: "2023年12月六级阅读", exam: "cet6", skill: "reading", topic: "2023年12月六级仔细阅读真题", matchKey: "2023年12月" },
-    { label: "2023年6月六级听力", exam: "cet6", skill: "listening", topic: "2023年6月六级听力讲座真题", matchKey: "2023年6月" },
-    { label: "2023年6月六级阅读", exam: "cet6", skill: "reading", topic: "2023年6月六级仔细阅读真题", matchKey: "2023年6月" },
-    { label: "2022年12月六级听力", exam: "cet6", skill: "listening", topic: "2022年12月六级听力真题", matchKey: "2022年12月" },
-    { label: "2022年12月六级阅读", exam: "cet6", skill: "reading", topic: "2022年12月六级仔细阅读真题", matchKey: "2022年12月" },
-    { label: "2022年6月六级听力", exam: "cet6", skill: "listening", topic: "2022年6月六级听力真题", matchKey: "2022年6月" },
-    { label: "2021年12月六级听力", exam: "cet6", skill: "listening", topic: "2021年12月六级听力讲座真题", matchKey: "2021年12月" },
-    { label: "2021年6月六级阅读", exam: "cet6", skill: "reading", topic: "2021年6月六级仔细阅读真题", matchKey: "2021年6月" },
+    { value: "listening|Section A · 长对话", label: "🎧 听力 · Section A 长对话（双人）", skill: "listening", section: "Section A · 长对话", level: 2 },
+    { value: "listening|Section B · 听力篇章", label: "🎧 听力 · Section B 听力篇章", skill: "listening", section: "Section B · 听力篇章", level: 2 },
+    { value: "listening|Section C · 学术讲座", label: "🎧 听力 · Section C 学术讲座/讲话", skill: "listening", section: "Section C · 学术讲座", level: 3 },
+    { value: "reading|Section C · 仔细阅读 Passage 1", label: "📖 阅读 · Section C 仔细阅读 Passage 1", skill: "reading", section: "Section C · 仔细阅读 Passage 1", level: 3 },
+    { value: "reading|Section C · 仔细阅读 Passage 2", label: "📖 阅读 · Section C 仔细阅读 Passage 2", skill: "reading", section: "Section C · 仔细阅读 Passage 2", level: 4 },
   ],
   ielts: [
-    { label: "剑桥19 Test 2 Section 4 听力", exam: "ielts", skill: "listening", topic: "Cambridge IELTS 19 Test 2 Section 4 Urban Microclimate Architecture Lecture", matchKey: "test 2" },
-    { label: "剑桥19 Test 3 Reading TFNG", exam: "ielts", skill: "reading", topic: "Cambridge IELTS 19 Test 3 Academic Reading History of Submarine Cables TFNG", matchKey: "submarine" },
-    { label: "剑桥18 Test 1 Section 4 听力", exam: "ielts", skill: "listening", topic: "Cambridge IELTS 18 Test 1 Section 4 Acoustic Design of Historic Concert Halls", matchKey: "concert" },
-    { label: "剑桥18 Test 4 Reading 阅读", exam: "ielts", skill: "reading", topic: "Cambridge IELTS 18 Test 4 Academic Reading Human Perception of Time", matchKey: "perception of time" },
-    { label: "剑桥17 Test 2 Section 4 听力", exam: "ielts", skill: "listening", topic: "Cambridge IELTS 17 Test 2 Section 4 Self-Healing Ancient Roman Concrete", matchKey: "roman concrete" },
-    { label: "剑桥17 Test 3 Reading 阅读", exam: "ielts", skill: "reading", topic: "Cambridge IELTS 17 Test 3 Academic Reading Biomimicry in Aerodynamics", matchKey: "biomimicry" },
-    { label: "剑桥16 Test 1 Section 4 听力", exam: "ielts", skill: "listening", topic: "Cambridge IELTS 16 Test 1 Section 4 Polar Ice Core Climate Records", matchKey: "ice core" },
-    { label: "剑桥16 Test 4 Reading 阅读", exam: "ielts", skill: "reading", topic: "Cambridge IELTS 16 Test 4 Academic Reading Sleep and Memory Consolidation", matchKey: "memory consolidation" },
+    { value: "listening|Part 1 · 日常事务对话", label: "🎧 Listening · Part 1 日常对话 (Lv.1)", skill: "listening", section: "Part 1 · 日常事务对话", level: 1 },
+    { value: "listening|Part 2 · 公共场景独白", label: "🎧 Listening · Part 2 公共独白 (Lv.2)", skill: "listening", section: "Part 2 · 公共场景独白", level: 2 },
+    { value: "listening|Part 3 · 学术师生讨论", label: "🎧 Listening · Part 3 师生讨论 (Lv.3)", skill: "listening", section: "Part 3 · 学术师生讨论", level: 3 },
+    { value: "listening|Part 4 · 大学学术讲座", label: "🎧 Listening · Part 4 学术讲座 (Lv.4)", skill: "listening", section: "Part 4 · 大学学术讲座", level: 4 },
+    { value: "reading|Passage 1 · 科普说明阅读", label: "📖 Reading · Passage 1 科普细节 (Lv.2)", skill: "reading", section: "Passage 1 · 科普说明阅读", level: 2 },
+    { value: "reading|Passage 2 · 跨学科研究阅读", label: "📖 Reading · Passage 2 学术研究 (Lv.3)", skill: "reading", section: "Passage 2 · 跨学科研究阅读", level: 3 },
+    { value: "reading|Passage 3 · 深度学术思辨", label: "📖 Reading · Passage 3 深度思辨 (Lv.4)", skill: "reading", section: "Passage 3 · 深度学术思辨", level: 4 },
+  ],
+};
+
+const DRILL_CHIP_POOLS = {
+  cet6: [
+    { label: "2025年12月 仔细阅读 Passage 2", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 2", level: 4, topic: "2025年12月六级仔细阅读 Passage 2", matchKey: "2025年12月|passage 2" },
+    { label: "2025年6月 Section B 听力篇章", exam: "cet6", skill: "listening", section: "Section B · 听力篇章", level: 2, topic: "2025年6月六级听力 Section B 篇章", matchKey: "2025年6月|section b" },
+    { label: "2025年6月 Section C 学术讲座", exam: "cet6", skill: "listening", section: "Section C · 学术讲座", level: 3, topic: "2025年6月六级听力 Section C 讲座", matchKey: "2025年6月|section c" },
+    { label: "2024年12月 Section A 长对话", exam: "cet6", skill: "listening", section: "Section A · 长对话", level: 2, topic: "2024年12月六级听力 Section A 长对话", matchKey: "2024年12月|section a" },
+    { label: "2024年12月 仔细阅读 Passage 2", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 2", level: 4, topic: "2024年12月六级仔细阅读 Passage 2", matchKey: "2024年12月|passage 2" },
+    { label: "2024年6月 Section C 学术讲座", exam: "cet6", skill: "listening", section: "Section C · 学术讲座", level: 3, topic: "2024年6月六级听力 Section C 讲座", matchKey: "2024年6月|section c" },
+    { label: "2023年12月 仔细阅读 Passage 1", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 1", level: 3, topic: "2023年12月六级仔细阅读 Passage 1", matchKey: "2023年12月|passage 1" },
+    { label: "2023年6月 Section A 长对话", exam: "cet6", skill: "listening", section: "Section A · 长对话", level: 2, topic: "2023年6月六级听力 Section A 长对话", matchKey: "2023年6月|section a" },
+    { label: "2023年6月 仔细阅读 Passage 2", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 2", level: 4, topic: "2023年6月六级仔细阅读 Passage 2", matchKey: "2023年6月|passage 2" },
+    { label: "2022年12月 Section C 学术讲座", exam: "cet6", skill: "listening", section: "Section C · 学术讲座", level: 3, topic: "2022年12月六级听力 Section C 讲座", matchKey: "2022年12月|section c" },
+  ],
+  ielts: [
+    { label: "剑桥19 Test 2 Part 3 师生讨论", exam: "ielts", skill: "listening", section: "Part 3 · 学术师生讨论", level: 3, topic: "Cambridge IELTS 19 Test 2 Part 3 Research Methods Discussion", matchKey: "test 2|part 3" },
+    { label: "剑桥19 Test 3 Passage 2 海底光缆", exam: "ielts", skill: "reading", section: "Passage 2 · 跨学科研究阅读", level: 3, topic: "Cambridge IELTS 19 Test 3 Passage 2 History of Submarine Cables TFNG", matchKey: "submarine" },
+    { label: "剑桥18 Test 1 Part 4 音乐厅声学", exam: "ielts", skill: "listening", section: "Part 4 · 大学学术讲座", level: 4, topic: "Cambridge IELTS 18 Test 1 Part 4 Acoustic Design of Historic Concert Halls", matchKey: "concert" },
+    { label: "剑桥18 Test 4 Passage 3 时间感知", exam: "ielts", skill: "reading", section: "Passage 3 · 深度学术思辨", level: 4, topic: "Cambridge IELTS 18 Test 4 Passage 3 Human Perception of Time", matchKey: "perception of time" },
+    { label: "剑桥17 Test 2 Part 2 博物馆导览", exam: "ielts", skill: "listening", section: "Part 2 · 公共场景独白", level: 2, topic: "Cambridge IELTS 17 Test 2 Part 2 Maritime Museum Orientation", matchKey: "maritime" },
+    { label: "剑桥17 Test 3 Passage 1 仿生空气动力", exam: "ielts", skill: "reading", section: "Passage 1 · 科普说明阅读", level: 2, topic: "Cambridge IELTS 17 Test 3 Passage 1 Biomimicry in Aerodynamics", matchKey: "biomimicry" },
+    { label: "剑桥16 Test 1 Part 4 极地冰芯", exam: "ielts", skill: "listening", section: "Part 4 · 大学学术讲座", level: 4, topic: "Cambridge IELTS 16 Test 1 Part 4 Polar Ice Core Climate Records", matchKey: "ice core" },
+    { label: "剑桥16 Test 4 Passage 3 睡眠与记忆", exam: "ielts", skill: "reading", section: "Passage 3 · 深度学术思辨", level: 4, topic: "Cambridge IELTS 16 Test 4 Passage 3 Sleep and Memory Consolidation", matchKey: "memory consolidation" },
   ],
 };
 
 function isDrillCandidateInBank(cand) {
-  const mk = (cand.matchKey || cand.label || "").toLowerCase();
-  const lbl = (cand.label || "").toLowerCase();
+  const tokens = (cand.matchKey || cand.label || "").toLowerCase().split("|").filter(Boolean);
   return state.drill.sets.some((d) => {
     if (d.exam !== cand.exam || d.skill !== cand.skill) return false;
-    const hay = `${d.year_group || ""} ${d.badge || ""} ${d.title || ""} ${d.source_note || ""}`.toLowerCase();
-    return (mk && hay.includes(mk)) || (lbl && hay.includes(lbl));
+    const hay = `${d.year_group || ""} ${d.section_code || ""} ${d.badge || ""} ${d.title || ""} ${d.source_note || ""}`.toLowerCase();
+    return tokens.length > 0 && tokens.every((tk) => hay.includes(tk));
   });
 }
 
@@ -2006,14 +2023,20 @@ function syncDrillExamUiMeta() {
     b.classList.toggle("active", b.dataset.dexam === state.drill.examFilter)
   );
   if ($("#drillCatalogHeading")) {
+    const examTotal = state.drill.sets.filter((d) => d.exam === state.drill.examFilter).length;
     $("#drillCatalogHeading").textContent = isIelts
-      ? "🎓 雅思已有套题（点选立即开刷）"
-      : "📘 六级已有套题（点选立即开刷）";
+      ? `🎓 雅思套卷目录（共 ${examTotal} 篇 · Part 1–4 & Passage 1–3）`
+      : `📘 六级套卷目录（共 ${examTotal} 篇 · 按年份与 Section 分组）`;
+  }
+  const secSel = $("#drillAgentSection");
+  if (secSel) {
+    const opts = DRILL_SECTION_OPTIONS[isIelts ? "ielts" : "cet6"];
+    secSel.innerHTML = opts.map((o) => `<option value="${esc(o.value)}" data-lvl="${o.level}">${esc(o.label)}</option>`).join("");
   }
   if ($("#drillAgentTopicInput")) {
     $("#drillAgentTopicInput").placeholder = isIelts
-      ? "如：剑桥18 Section 4 听力 / 剑桥17 Reading TFNG"
-      : "如：2022年12月六级听力 / 2021年6月六级阅读";
+      ? "如：剑桥18 Test 2 / 城市生态（留空自动选题）"
+      : "如：2023年6月六级 / 科技伦理（留空自动选题）";
   }
 }
 
@@ -2021,7 +2044,7 @@ async function loadExamDrills() {
   try {
     const res = await api("/api/exam-studio/drills");
     state.drill.sets = res.drills || [];
-    // Stay on clean Hub selection screen by default instead of pre-opening a sample clutter view
+    syncDrillExamUiMeta();
     renderDrillCatalog();
     renderDrillQuickChips();
   } catch (err) {
@@ -2037,7 +2060,7 @@ function renderDrillQuickChips() {
   const outOfBankPool = fullPool.filter((item) => !isDrillCandidateInBank(item));
 
   if (!outOfBankPool.length) {
-    el.innerHTML = `<div class="hint-note">预设库外推荐已全部刷入题库！可在下方输入框指定更早年份或任意新主题继续由 AI 出题。</div>`;
+    el.innerHTML = `<div class="hint-note">预设库外推荐已全部刷入题库！可在下方精确指定 Section 与难度继续由 AI 出题。</div>`;
     return;
   }
 
@@ -2050,32 +2073,45 @@ function renderDrillQuickChips() {
   el.innerHTML = batch
     .map(
       (item, idx) =>
-        `<button type="button" class="quick-action-btn drill-quick-btn" data-dqidx="${idx}">✦ ${esc(item.label)}</button>`
+        `<button type="button" class="quick-action-btn drill-quick-btn" data-dqidx="${idx}">✦ ${esc(item.label)} <span style="opacity:0.7;font-size:11px;">Lv.${item.level}</span></button>`
     )
     .join("");
   $$(".drill-quick-btn").forEach((b) => {
     b.addEventListener("click", () => {
       const item = batch[Number(b.dataset.dqidx)];
-      $("#drillAgentSkill").value = item.skill;
       $("#drillAgentTopicInput").value = item.topic;
-      triggerDrillAgent(b, item.exam);
+      if ($("#drillAgentLevel")) $("#drillAgentLevel").value = String(item.level || 3);
+      triggerDrillAgent(b, item.exam, item.skill, item.section, item.level);
     });
   });
 }
 
-async function triggerDrillAgent(triggerBtn = null, forcedExam = null) {
+async function triggerDrillAgent(
+  triggerBtn = null,
+  forcedExam = null,
+  forcedSkill = null,
+  forcedSection = null,
+  forcedLevel = null
+) {
   const mainBtn = $("#drillAgentGenBtn");
   const origMain = mainBtn.textContent;
   const exam = forcedExam || state.drill.examFilter || "cet6";
+  const rawSec = ($("#drillAgentSection")?.value || "listening|Section C · 学术讲座").split("|");
+  const skill = forcedSkill || rawSec[0] || "listening";
+  const sectionType = forcedSection || rawSec[1] || "";
+  const targetLevel = Number(forcedLevel || $("#drillAgentLevel")?.value || 3);
+
   mainBtn.disabled = true;
-  mainBtn.textContent = "🤖 正在寻库外真题并组卷…";
+  mainBtn.textContent = "🤖 正在按分部组卷…";
   if (triggerBtn && triggerBtn !== mainBtn) triggerBtn.disabled = true;
   try {
     const res = await api("/api/exam-studio/agent-drill", {
       method: "POST",
       body: JSON.stringify({
         exam,
-        skill: $("#drillAgentSkill").value || "listening",
+        skill,
+        section_type: sectionType,
+        target_level: targetLevel,
         topic_hint: $("#drillAgentTopicInput").value.trim(),
       }),
     });
@@ -2083,13 +2119,15 @@ async function triggerDrillAgent(triggerBtn = null, forcedExam = null) {
     state.drill.sets = [created, ...state.drill.sets];
     state.drill.examFilter = created.exam || exam;
     state.drill.skillFilter = "all";
+    state.drill.levelFilter = "all";
     $$("#drillSkillFilter .seg-btn").forEach((x) => x.classList.toggle("active", x.dataset.dskill === "all"));
+    if ($("#drillLevelFilter")) $("#drillLevelFilter").value = "all";
     syncDrillExamUiMeta();
     $("#drillAgentTopicInput").value = "";
     renderDrillCatalog();
     renderDrillQuickChips();
     selectDrillSet(created.id, true);
-    showToast(`🤖 已找到库外新题并开考：${created.title}`);
+    showToast(`🤖 已生成库外新套题（${created.section_code} · Lv.${created.difficulty_rank}）`);
   } catch (err) {
     showToast(err.message, 5000);
   } finally {
@@ -2099,33 +2137,70 @@ async function triggerDrillAgent(triggerBtn = null, forcedExam = null) {
   }
 }
 
+function getFilteredDrillSets() {
+  return state.drill.sets.filter((d) => {
+    const okExam = d.exam === state.drill.examFilter;
+    const okSkill = state.drill.skillFilter === "all" || d.skill === state.drill.skillFilter;
+    const okLevel = state.drill.levelFilter === "all" || String(d.difficulty_rank || 3) === String(state.drill.levelFilter);
+    return okExam && okSkill && okLevel;
+  });
+}
+
 function renderDrillCatalog() {
   const el = $("#drillSetCatalog");
   if (!el) return;
-  const list = state.drill.sets.filter((d) => {
-    const okExam = d.exam === state.drill.examFilter;
-    const okSkill = state.drill.skillFilter === "all" || d.skill === state.drill.skillFilter;
-    return okExam && okSkill;
-  });
+  const list = getFilteredDrillSets();
   if (!list.length) {
-    el.innerHTML = `<div class="hint-note">该筛选条件下暂无套题，点击右侧「🤖 AI 寻库外新真题」立刻生成一套！</div>`;
+    el.innerHTML = `<div class="hint-note">当前筛选（技能 / 难度）下暂无套题，可切换筛选条件或点击右侧「🤖 AI 寻库外新真题」按指定 Section 与难度立刻生成！</div>`;
     return;
   }
-  el.innerHTML = list
+
+  // Group drills cleanly by year_group so multi-section papers stay clearly organized
+  const groups = [];
+  const groupMap = new Map();
+  list.forEach((d) => {
+    const key = d.year_group || "专项套卷";
+    if (!groupMap.has(key)) {
+      const grp = { name: key, items: [] };
+      groupMap.set(key, grp);
+      groups.push(grp);
+    }
+    groupMap.get(key).items.push(d);
+  });
+
+  el.innerHTML = groups
     .map(
-      (d) => `
-      <button type="button" class="drill-card-item ${d.id === state.drill.activeId ? "active" : ""}" data-drill-id="${esc(d.id)}">
-        <div class="drill-card-meta-row">
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span class="badge ${d.skill === "listening" ? "badge-accent" : "badge-warm"}">${esc(d.year_group)} · ${d.skill === "listening" ? "🎧 听力" : "📖 阅读"}</span>
-            <span class="label-muted">${(d.questions || []).length} 题</span>
-          </div>
-          <span class="drill-card-cta">开刷 →</span>
+      (g) => `
+      <div class="drill-group-block">
+        <div class="drill-group-head">
+          <span>📅 ${esc(g.name)}</span>
+          <span class="label-muted">${g.items.length} 篇</span>
         </div>
-        <div class="drill-card-title">${esc(d.title)}</div>
-      </button>`
+        ${g.items
+          .map((d) => {
+            const rank = d.difficulty_rank || 3;
+            const sec = d.section_code || (d.skill === "listening" ? "听力" : "阅读");
+            const diffLbl = d.difficulty_label || `Lv.${rank}`;
+            return `
+              <button type="button" class="drill-card-item ${d.id === state.drill.activeId ? "active" : ""}" data-drill-id="${esc(d.id)}">
+                <div class="drill-card-meta-row">
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span class="badge ${d.skill === "listening" ? "badge-accent" : "badge-warm"}">${d.skill === "listening" ? "🎧" : "📖"} ${esc(sec)}</span>
+                    <span class="badge lv-badge lv-${rank}">${renderLevelBars(rank)} ${esc(diffLbl)}</span>
+                  </div>
+                  <span class="drill-card-cta">开刷 →</span>
+                </div>
+                <div class="drill-card-title">${esc(d.title)}</div>
+                <div class="drill-card-foot">
+                  <span>${(d.questions || []).length} 道选择题 · 约 ${d.suggested_minutes || 6} 分钟 · ${d.word_count || 0} 词</span>
+                </div>
+              </button>`;
+          })
+          .join("")}
+      </div>`
     )
     .join("");
+
   $$(".drill-card-item").forEach((b) => {
     b.addEventListener("click", () => {
       selectDrillSet(b.dataset.drillId, true);
@@ -2157,7 +2232,16 @@ function renderActiveDrill() {
     return;
   }
   stage.classList.remove("hidden");
-  $("#drillActiveBadge").textContent = `${item.badge} · ${item.year_group}`;
+  const rank = item.difficulty_rank || 3;
+  $("#drillActiveBadge").textContent = `${item.year_group} · ${item.section_code || item.badge}`;
+  const lvEl = $("#drillActiveLevelBadge");
+  if (lvEl) {
+    lvEl.className = `badge lv-badge lv-${rank}`;
+    lvEl.innerHTML = `${renderLevelBars(rank)} ${esc(item.difficulty_label || `Lv.${rank}`)}`;
+  }
+  if ($("#drillActiveMetaText")) {
+    $("#drillActiveMetaText").textContent = `${(item.questions || []).length} 题 · 建议 ${item.suggested_minutes || 6} 分钟 · ${item.word_count || 0} 词`;
+  }
   $("#drillActiveTitle").textContent = item.title;
   $("#drillActiveNote").textContent = item.source_note || "";
 
@@ -2177,7 +2261,7 @@ function renderActiveDrill() {
     });
     const pct = qs.length ? Math.round((correctCnt / qs.length) * 100) : 0;
     $("#drillScorePill").classList.remove("hidden");
-    $("#drillScorePill").innerHTML = `<span class="band-score" style="padding:8px 16px;font-size:18px;">${correctCnt} / ${qs.length}（${pct}%）</span>`;
+    $("#drillScorePill").innerHTML = `<span class="band-score" style="padding:6px 14px;font-size:16px;">${correctCnt} / ${qs.length}（${pct}%）</span>`;
   } else {
     $("#drillScorePill").classList.add("hidden");
   }
@@ -3555,6 +3639,32 @@ function bindEvents() {
   $("#drillAgentGenBtn").addEventListener("click", () => triggerDrillAgent($("#drillAgentGenBtn")));
   if ($("#drillBackToHubBtn")) {
     $("#drillBackToHubBtn").addEventListener("click", showDrillHub);
+  }
+  if ($("#drillNextSetBtn")) {
+    $("#drillNextSetBtn").addEventListener("click", () => {
+      const list = getFilteredDrillSets();
+      if (!list.length) return;
+      const curIdx = list.findIndex((d) => d.id === state.drill.activeId);
+      const next = list[(curIdx + 1) % list.length];
+      if (next) {
+        selectDrillSet(next.id, true);
+        showToast(`已切换下一篇：${next.section_code || next.title}`);
+      }
+    });
+  }
+  if ($("#drillLevelFilter")) {
+    $("#drillLevelFilter").addEventListener("change", (e) => {
+      state.drill.levelFilter = e.target.value;
+      renderDrillCatalog();
+    });
+  }
+  if ($("#drillAgentSection")) {
+    $("#drillAgentSection").addEventListener("change", (e) => {
+      const opt = e.target.selectedOptions?.[0];
+      if (opt && opt.dataset.lvl && $("#drillAgentLevel")) {
+        $("#drillAgentLevel").value = opt.dataset.lvl;
+      }
+    });
   }
   $$("#drillExamFilter .drill-exam-bigtab").forEach((b) =>
     b.addEventListener("click", () => {
