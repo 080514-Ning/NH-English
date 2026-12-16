@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import os
+import pathlib
+import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -11,6 +15,57 @@ import uvicorn
 from backend.main import app
 
 DEFAULT_PORT = 8765
+
+
+def _sync_desktop_shortcut_for_frozen_exe() -> None:
+    """
+    When running as the standalone Windows EXE from any folder (e.g. D:\\NH_English),
+    record the real install directory under %LOCALAPPDATA%\\NH_English and automatically
+    create/update a clean purple-icon 'NH English' Desktop shortcut so users can always
+    launch directly from the Desktop with zero console window.
+    """
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    try:
+        exe_path = pathlib.Path(sys.executable).resolve()
+        app_dir = exe_path.parent
+        internal_dir = app_dir / "_internal"
+        vbs_path = internal_dir / "run_silent.vbs"
+        ico_path = internal_dir / "frontend" / "nh_english.ico"
+
+        # 1. Persist current install directory & icon in %LOCALAPPDATA%\NH_English
+        local_app = pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home() / "AppData" / "Local")
+        meta_dir = local_app / "NH_English"
+        meta_dir.mkdir(parents=True, exist_ok=True)
+        (meta_dir / "install_dir.txt").write_text(str(app_dir), encoding="utf-8")
+        if ico_path.exists():
+            try:
+                shutil.copy2(ico_path, meta_dir / "nh_english.ico")
+            except Exception:
+                pass
+
+        # 2. Auto-create or refresh Desktop shortcut ('NH English.lnk') pointing to current real folder
+        if not vbs_path.exists():
+            return
+        ps_cmd = (
+            "$ws = New-Object -ComObject WScript.Shell; "
+            "$lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'NH English.lnk'; "
+            "$s = $ws.CreateShortcut($lnk); "
+            "$s.TargetPath = 'wscript.exe'; "
+            f"$s.Arguments = '\"{vbs_path}\"'; "
+            f"$s.WorkingDirectory = '{app_dir}'; "
+            + (f"$s.IconLocation = '{ico_path},0'; " if ico_path.exists() else "")
+            + "$s.Description = 'NH English 本地英语书房（无黑框一键秒开）'; "
+            "$s.Save()"
+        )
+        subprocess.Popen(
+            ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        pass
 
 
 def _is_nh_english_running(port: int) -> bool:
@@ -48,6 +103,10 @@ def _open_browser_when_ready(url: str, port: int) -> None:
 
 def main() -> None:
     no_browser = "--no-browser" in sys.argv
+    skip_shortcut = "--no-shortcut" in sys.argv
+
+    if not skip_shortcut:
+        _sync_desktop_shortcut_for_frozen_exe()
 
     # If NH English is already running in background on default port, just open browser & exit cleanly!
     if _is_nh_english_running(DEFAULT_PORT):
