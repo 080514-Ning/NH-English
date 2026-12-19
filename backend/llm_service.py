@@ -1063,24 +1063,41 @@ async def _gemini_google_search_json(
     temperature: float = 0.15,
 ) -> tuple[dict[str, Any], list[str]]:
     """
-    Invoke Google's official Gemini REST API with native Google Search Grounding (`tools: [{"googleSearch": {}}]`).
+    Invoke Google's official Gemini REST API with native Google Search Grounding (`tools: [{"google_search": {}}]`).
     Zero CAPTCHA, zero scraping; returns (parsed_json, grounding_source_urls).
     """
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "tools": [{"googleSearch": {}}],
-        "generationConfig": {"temperature": temperature},
-    }
+    models_to_try = [model]
+    if model != "gemini-2.5-flash":
+        models_to_try.append("gemini-2.5-flash")
+
+    last_err = ""
+    body: dict[str, Any] = {}
     async with httpx.AsyncClient(timeout=32.0) as client:
-        resp = await client.post(
-            endpoint,
-            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-            json=payload,
-        )
-        if resp.status_code != 200:
-            raise RuntimeError(f"Google Search Grounding 调用失败（HTTP {resp.status_code}）")
-        body = resp.json()
+        for mdl in models_to_try:
+            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent"
+            payload = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "tools": [{"google_search": {}}],
+                "generationConfig": {"temperature": temperature},
+            }
+            resp = await client.post(
+                endpoint,
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json=payload,
+            )
+            if resp.status_code == 200:
+                body = resp.json()
+                last_err = ""
+                break
+            err_msg = ""
+            try:
+                err_msg = str((resp.json().get("error") or {}).get("message") or "")[:140]
+            except Exception:
+                err_msg = resp.text[:140]
+            last_err = f"HTTP {resp.status_code} ({mdl}): {err_msg}"
+
+    if last_err:
+        raise RuntimeError(f"Google Search Grounding 调用失败：{last_err}")
 
     cands = body.get("candidates") or []
     if not cands:
@@ -1173,6 +1190,7 @@ async def generate_exam_prompt_via_agent(
 
         # Tier 2: Official Google Search Grounding via Gemini API
         gemini_creds = _try_get_gemini_grounding_creds(llm_override)
+        g_err = ""
         if gemini_creds:
             g_key, g_model = gemini_creds
             g_prompt = f"""你是严谨的英语考试真题库采编员。请立刻使用 Google Search 检索以下真实考题并严格提取原题：
@@ -1195,16 +1213,16 @@ async def generate_exam_prompt_via_agent(
                     if not str(g_data.get("badge") or "").startswith("🌐"):
                         g_data["badge"] = f"🌐 联网真题 · {str(g_data.get('badge') or '').strip() or 'Google 检索'}"
                     return g_data
-            except Exception:
-                pass
+            except Exception as exc:
+                g_err = str(exc)[:180]
 
         # Tier 3: Clean concise open-web search fallback
         client, model, base_url = _get_client_and_model(llm_override)
         evidence = await _web_search_real_exam(search_q, max_pages=3)
         if not evidence:
+            detail_hint = f"（谷歌检索详情：{g_err}）" if g_err else ""
             raise RuntimeError(
-                "联网暂未检索到该考次的公开真题网页（若需搜索雅思真题，建议在【设置】开启站内免费 Gemini 通道启用官方谷歌搜索；"
-                "六级真题请输入明确年份如「2025年12月」「2024年6月」，或切换为「✨ AI 定制模拟」模式）。"
+                f"联网暂未检索到该考次的公开真题网页{detail_hint}。六级真题请输入明确年份如「2025年12月」「2024年6月」即可直连官方卷库，或切换为「✨ AI 定制模拟」模式。"
             )
         evidence_text = _format_web_evidence_block(evidence)
         valid_urls = {e["url"] for e in evidence}
