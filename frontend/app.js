@@ -209,7 +209,7 @@ async function init() {
       await selectPassage(state.passages[0].id);
     }
     syncContextualTips();
-    renderStarterWidget();
+    renderStarterChecklist();
     maybeShowWelcomeGuide();
   } catch (err) {
     showToast("初始化失败：" + err.message, 4000);
@@ -258,6 +258,14 @@ function closeUnifiedMenu() {
   if ($("#unifiedMenuBtn")) $("#unifiedMenuBtn").classList.remove("menu-open");
 }
 
+function closeHelpMenu() {
+  if ($("#helpMenuPopover")) $("#helpMenuPopover").classList.add("hidden");
+  if ($("#helpMenuBtn")) {
+    $("#helpMenuBtn").classList.remove("menu-open");
+    $("#helpMenuBtn").setAttribute("aria-expanded", "false");
+  }
+}
+
 function maybeShowWelcomeGuide(force = false) {
   const modal = $("#welcomeModal");
   if (!modal) return;
@@ -273,9 +281,9 @@ function maybeShowWelcomeGuide(force = false) {
     modal.classList.remove("hidden");
     return;
   }
-  // New visitors (or users upgrading to v4 4-slide panoramic tour) see the crisp 4-slide overview first
+  // First visit opens only the 3-choice welcome guide; the visual tour lives in Help.
   if (!localStorage.getItem("nh_onboarding_v4_seen")) {
-    openVisualTour(0, true);
+    modal.classList.remove("hidden");
   }
 }
 
@@ -284,8 +292,6 @@ function dismissWelcomeGuide() {
     localStorage.setItem("nh_onboarding_v4_seen", "1");
   }
   if ($("#welcomeModal")) $("#welcomeModal").classList.add("hidden");
-  syncContextualTips();
-  renderStarterWidget();
 }
 
 const TOUR_SLIDES = [
@@ -321,18 +327,17 @@ const TOUR_SLIDES = [
   },
   {
     badge: "功能全景 · 4 / 4",
-    title: "⚙ 顶栏三板块导航与右上角设置中心",
+    title: "🧭 顶栏导航 · 右上角 ? 帮助与 ⚙ 设置",
     img: "/static/tour_v2_4_controls.svg",
     points: [
       "<strong>开箱免配置免费 AI</strong>：云端已内置免费 Gemini 通道（每日 100 次），无需填密钥即可精批、寻题与口语对话。",
       "<strong>高校校园网本地直连</strong>：右上角 ⚙ 可下载 26.6MB 免安装整合包，自动绕过代理直连天大等高校免费 API。",
-      "<strong>个性配色与书房口令</strong>：点 ◐ 切深浅色（首次自动跟随浏览器），点 ⚙ 可换 4 套主题色或随时重看本导览。",
+      "<strong>帮助与设置各归其位</strong>：点 ? 可随时重看本导览、能力地图与新手清单；点 ◐ 切深浅色，点 ⚙ 可换 4 套主题色或管理书房口令。",
     ],
   },
 ];
 
 let tourIndex = 0;
-let tourProceedToGoalPicker = false;
 
 function renderTourSlide() {
   const slide = TOUR_SLIDES[tourIndex] || TOUR_SLIDES[0];
@@ -346,42 +351,55 @@ function renderTourSlide() {
   $$("#tourDots .tour-dot").forEach((d, i) => d.classList.toggle("active", i === tourIndex));
   $("#tourPrevBtn").classList.toggle("hidden", tourIndex === 0);
   const isLast = tourIndex === TOUR_SLIDES.length - 1;
-  $("#tourNextBtn").textContent = isLast
-    ? tourProceedToGoalPicker
-      ? "看懂了，去选今天的目标 →"
-      : "完成导览 ✓"
-    : `下一张 (${tourIndex + 2}/${TOUR_SLIDES.length}) →`;
+  $("#tourNextBtn").textContent = isLast ? "完成导览 ✓" : `下一张 (${tourIndex + 2}/${TOUR_SLIDES.length}) →`;
 }
 
-function openVisualTour(startIdx = 0, proceedToPicker = false) {
-  tourIndex = startIdx;
-  tourProceedToGoalPicker = proceedToPicker;
-  $("#skipTourBtn").textContent = proceedToPicker ? "暂不看，直接进入" : "关闭导览";
-  renderTourSlide();
-  $("#tourModal").classList.remove("hidden");
-}
-
-function closeVisualTour(goToPicker = false) {
-  localStorage.setItem("nh_tour_v4_seen", "1");
-  $("#tourModal").classList.add("hidden");
-  if (goToPicker || tourProceedToGoalPicker) {
-    tourProceedToGoalPicker = false;
-    maybeShowWelcomeGuide(true);
-  } else {
-    localStorage.setItem("nh_onboarding_v4_seen", "1");
-    syncContextualTips();
-    renderStarterWidget();
+function setHelpTab(tab) {
+  const allowed = ["guide", "tour", "starter"];
+  const target = allowed.includes(tab) ? tab : "guide";
+  $$("[data-help-tab]").forEach((btn) => {
+    const active = btn.dataset.helpTab === target;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  allowed.forEach((name) => {
+    const panel = $(`#helpPanel${name[0].toUpperCase()}${name.slice(1)}`);
+    if (panel) panel.classList.toggle("hidden", name !== target);
+  });
+  if (target === "tour") {
+    tourIndex = 0;
+    renderTourSlide();
+  } else if (target === "starter") {
+    renderStarterChecklist();
   }
+}
+
+function openHelp(tab = "guide") {
+  closeUnifiedMenu();
+  closeHelpMenu();
+  $("#helpModal").classList.remove("hidden");
+  setHelpTab(tab);
+}
+
+function closeHelp() {
+  $("#helpModal").classList.add("hidden");
 }
 
 /* ==================== Just-In-Time Micro-Tips & 3-Step Starter Checklist ==================== */
 
 function isTipDismissed(key) {
-  return localStorage.getItem(`nh_ctx_tip_off_${key}`) === "1";
+  const newKey = `nh_tip_dismissed_${key}`;
+  if (localStorage.getItem(newKey) === "1") return true;
+  // Respect the old manual-dismiss flag so existing users do not see tips again.
+  if (localStorage.getItem(`nh_ctx_tip_off_${key}`) === "1") {
+    localStorage.setItem(newKey, "1");
+    return true;
+  }
+  return false;
 }
 
 function dismissContextTip(key) {
-  localStorage.setItem(`nh_ctx_tip_off_${key}`, "1");
+  localStorage.setItem(`nh_tip_dismissed_${key}`, "1");
   syncContextualTips();
 }
 
@@ -410,37 +428,19 @@ function getStarterState() {
 }
 
 function completeStarterTask(key) {
-  if (localStorage.getItem("nh_starter_v1_off") === "1") return;
   const st = getStarterState();
   if (st[key]) return;
   st[key] = true;
   localStorage.setItem("nh_starter_v1", JSON.stringify(st));
-  const doneCount = STARTER_TASKS.filter((t) => st[t.key]).length;
-  renderStarterWidget();
-  if (doneCount >= STARTER_TASKS.length) {
-    localStorage.setItem("nh_starter_v1_off", "1");
-    setTimeout(() => {
-      renderStarterWidget();
-      showToast("🎉 新手 3 步体验全部完成！你已掌握 NH English 核心用法。", 3800);
-    }, 600);
-  }
+  renderStarterChecklist();
 }
 
-function renderStarterWidget() {
-  const w = $("#starterChecklistWidget");
-  if (!w) return;
-  if (localStorage.getItem("nh_starter_v1_off") === "1") {
-    w.classList.add("hidden");
-    return;
-  }
+function renderStarterChecklist() {
   const st = getStarterState();
   const doneCount = STARTER_TASKS.filter((t) => st[t.key]).length;
-  if (doneCount >= STARTER_TASKS.length) {
-    w.classList.add("hidden");
-    return;
-  }
-  w.classList.remove("hidden");
-  if ($("#starterCountBadge")) $("#starterCountBadge").textContent = `${doneCount} / ${STARTER_TASKS.length}`;
+  $$("[data-starter-count]").forEach((el) => {
+    el.textContent = `${doneCount} / ${STARTER_TASKS.length}`;
+  });
   const list = $("#starterTaskList");
   if (!list) return;
   list.innerHTML = STARTER_TASKS.map((t) => {
@@ -453,7 +453,7 @@ function renderStarterWidget() {
   }).join("");
   $$(".starter-go-btn").forEach((b) => {
     b.addEventListener("click", () => {
-      $("#starterPanel").classList.add("hidden");
+      closeHelp();
       const target = b.dataset.sgo;
       if (target === "read") {
         setMainView("reading");
@@ -1419,6 +1419,7 @@ async function quickAddCard(payload) {
   try {
     const res = await api("/api/cards", { method: "POST", body: JSON.stringify(payload) });
     updateTopStats(res.stats);
+    if (!state.examStudioOpen && !state.cardsStudioOpen) dismissContextTip("reading");
     completeStarterTask("card");
     scheduleSilentCloudSync();
     showToast(`已收入复习卡：${payload.front.slice(0, 30)}`);
@@ -1668,6 +1669,7 @@ async function submitCardReview(cardId, quality) {
     }
     state.cardFlipped = false;
     renderFlashcardStage();
+    dismissContextTip("cards");
     completeStarterTask("review");
     scheduleSilentCloudSync();
     const allRes = await api("/api/cards?due_only=false");
@@ -2964,15 +2966,34 @@ function bindEvents() {
   $("#statDue").addEventListener("click", () => setMainView("cards"));
   $("#unifiedMenuBtn").addEventListener("click", (e) => {
     e.stopPropagation();
+    closeHelpMenu();
     const pop = $("#unifiedMenuPopover");
     const willOpen = pop.classList.contains("hidden");
     pop.classList.toggle("hidden", !willOpen);
     $("#unifiedMenuBtn").classList.toggle("menu-open", willOpen);
   });
+  $("#helpMenuBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = $("#helpMenuPopover");
+    const willOpen = pop.classList.contains("hidden");
+    closeUnifiedMenu();
+    pop.classList.toggle("hidden", !willOpen);
+    $("#helpMenuBtn").classList.toggle("menu-open", willOpen);
+    $("#helpMenuBtn").setAttribute("aria-expanded", String(willOpen));
+  });
   document.addEventListener("click", (e) => {
     const pop = $("#unifiedMenuPopover");
     if (pop && !pop.classList.contains("hidden") && !pop.contains(e.target) && e.target !== $("#unifiedMenuBtn")) {
       closeUnifiedMenu();
+    }
+    const helpPop = $("#helpMenuPopover");
+    if (
+      helpPop &&
+      !helpPop.classList.contains("hidden") &&
+      !helpPop.contains(e.target) &&
+      e.target !== $("#helpMenuBtn")
+    ) {
+      closeHelpMenu();
     }
   });
   $$("[data-palette-pick]").forEach((btn) => {
@@ -2981,37 +3002,20 @@ function bindEvents() {
     });
   });
 
-  // Plan A: First-Time 3-Second Goal Guide Modal + 3-Slide Visual Tour
+  // First visit shows only the 3-choice welcome guide; all secondary help is on demand via "?".
   $("#reopenWelcomeBtn").addEventListener("click", () => {
     closeUnifiedMenu();
     maybeShowWelcomeGuide(true);
   });
-  $("#reopenTourBtn").addEventListener("click", () => {
-    closeUnifiedMenu();
-    openVisualTour(0, false);
-  });
+  $("#openHelpGuideBtn").addEventListener("click", () => openHelp("guide"));
+  $("#openHelpTourBtn").addEventListener("click", () => openHelp("tour"));
+  $("#openHelpStarterBtn").addEventListener("click", () => openHelp("starter"));
+  $$("[data-help-tab]").forEach((btn) =>
+    btn.addEventListener("click", () => setHelpTab(btn.dataset.helpTab))
+  );
   $$("[data-dismiss-tip]").forEach((btn) => {
     btn.addEventListener("click", () => dismissContextTip(btn.dataset.dismissTip));
   });
-  if ($("#starterToggleBtn")) {
-    $("#starterToggleBtn").addEventListener("click", () => {
-      $("#starterPanel").classList.toggle("hidden");
-    });
-  }
-  if ($("#starterMinimizeBtn")) {
-    $("#starterMinimizeBtn").addEventListener("click", () => {
-      $("#starterPanel").classList.add("hidden");
-    });
-  }
-  if ($("#starterDismissBtn")) {
-    $("#starterDismissBtn").addEventListener("click", () => {
-      localStorage.setItem("nh_starter_v1_off", "1");
-      renderStarterWidget();
-      showToast("已收起新手清单（随时可在右上角 ⚙ 重看 4 图导览）");
-    });
-  }
-  $("#closeTourBtn").addEventListener("click", () => closeVisualTour(false));
-  $("#skipTourBtn").addEventListener("click", () => closeVisualTour(tourProceedToGoalPicker));
   $("#tourPrevBtn").addEventListener("click", () => {
     if (tourIndex > 0) {
       tourIndex -= 1;
@@ -3023,7 +3027,7 @@ function bindEvents() {
       tourIndex += 1;
       renderTourSlide();
     } else {
-      closeVisualTour(tourProceedToGoalPicker);
+      closeHelp();
     }
   });
   $$("#tourDots .tour-dot").forEach((d) =>
@@ -3387,10 +3391,6 @@ function bindEvents() {
     updateKeyStatusText();
     $("#importModal").classList.remove("hidden");
   });
-  $("#openGuideBtn").addEventListener("click", () => {
-    closeUnifiedMenu();
-    $("#guideModal").classList.remove("hidden");
-  });
   $("#openNewCardBtn").addEventListener("click", () => {
     $("#newCardFront").value = "";
     $("#newCardBack").value = "";
@@ -3716,6 +3716,8 @@ function bindEvents() {
     state.drill.submitted = true;
     state.drill.showScript = true;
     renderActiveDrill();
+    dismissContextTip("exam");
+    completeStarterTask("exam");
     showToast("✅ 已完成自动判分，下方已展开逐题原文解析！");
   });
   $("#examAnswerInput").addEventListener("input", (e) => {
@@ -3754,6 +3756,8 @@ function bindEvents() {
       });
       state.examActiveModelTab = "polished";
       renderExamGradingResult(res.record.feedback);
+      dismissContextTip("exam");
+      completeStarterTask("exam");
       await loadExamHistory();
       showToast("考官级精批完成！");
     } catch (err) {

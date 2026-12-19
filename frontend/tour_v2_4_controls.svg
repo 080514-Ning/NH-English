@@ -24,10 +24,12 @@
   <text x="566" y="55" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4c2e6f" font-family="sans-serif">✦ AI 寻源</text>
 
   <!-- Right Controls -->
+  <rect x="648" y="35" width="32" height="32" rx="8" fill="#2c5b4f" fill-opacity="0.14" stroke="#2c5b4f" stroke-width="1.5"/>
+  <text x="664" y="56" text-anchor="middle" font-size="15" font-weight="700" fill="#2c5b4f" font-family="Georgia,serif">?</text>
   <rect x="688" y="35" width="32" height="32" rx="8" fill="#f0ece3" stroke="#d8cfc0"/>
   <text x="704" y="56" text-anchor="middle" font-size="14" fill="#24211c" font-family="sans-serif">◐</text>
-  <rect x="728" y="35" width="34" height="32" rx="8" fill="#2c5b4f" fill-opacity="0.14" stroke="#2c5b4f" stroke-width="1.5"/>
-  <text x="745" y="56" text-anchor="middle" font-size="15" fill="#2c5b4f" font-family="sans-serif">⚙</text>
+  <rect x="728" y="35" width="34" height="32" rx="8" fill="#f0ece3" stroke="#d8cfc0"/>
+  <text x="745" y="56" text-anchor="middle" font-size="15" fill="#24211c" font-family="sans-serif">⚙</text>
 
   <!-- Left Explanation Card -->
   <rect x="24" y="102" width="386" height="274" rx="14" fill="#fcfaf4" stroke="#e3dac8" filter="url(#sh4)"/>
@@ -45,31 +47,22 @@
   <text x="58" y="325" font-size="11.5" fill="#5f584d" font-family="sans-serif">• 内置强制绕过代理直连 .edu.cn，不耗云端额度</text>
   <text x="58" y="345" font-size="11.5" fill="#5f584d" font-family="sans-serif">• 词卡可一键同步至手机 /m，离校/关机照样离线复习</text>
 
-  <!-- Right Unified Settings Menu Popover -->
+  <!-- Right On-Demand Help Menu Popover -->
   <rect x="434" y="98" width="342" height="278" rx="14" fill="#fcfaf4" stroke="#2c5b4f" stroke-width="1.4" filter="url(#sh4)"/>
-  <text x="454" y="126" font-size="13.5" font-weight="700" fill="#2c5b4f" font-family="sans-serif">右上角 ⚙ 统一收纳菜单</text>
+  <text x="454" y="126" font-size="13.5" font-weight="700" fill="#2c5b4f" font-family="sans-serif">右上角 ? 帮助与导览（按需查看）</text>
+  <text x="454" y="150" font-size="11.5" fill="#7a7265" font-family="sans-serif">主界面只保留今日目标引导，其余内容收纳在这里</text>
 
-  <text x="454" y="152" font-size="11.5" fill="#7a7265" font-family="sans-serif">4 套个性书房色系（可自由搭配 ◐ 明/暗）</text>
-  <circle cx="468" cy="174" r="11" fill="#2c5b4f" stroke="#24211c" stroke-width="2"/>
-  <circle cx="504" cy="174" r="11" fill="#4c2e6f"/>
-  <circle cx="540" cy="174" r="11" fill="#2b4c7e"/>
-  <circle cx="576" cy="174" r="11" fill="#8c4a32"/>
-  <text x="602" y="178" font-size="11.5" fill="#5f584d" font-family="sans-serif">墨绿 / 暗紫 / 靛青 / 暖棕</text>
+  <line x1="452" y1="170" x2="758" y2="170" stroke="#e3dac8"/>
+  <text x="454" y="200" font-size="12.5" font-weight="600" fill="#24211c" font-family="sans-serif">🗺 能力提升地图</text>
+  <text x="756" y="200" text-anchor="end" font-size="11.5" fill="#7a7265" font-family="sans-serif">查看 →</text>
 
-  <line x1="452" y1="198" x2="758" y2="198" stroke="#e3dac8"/>
-  <text x="454" y="224" font-size="12.5" font-weight="600" fill="#24211c" font-family="sans-serif">👤 个人书房口令</text>
-  <text x="756" y="224" text-anchor="end" font-size="11.5" fill="#7a7265" font-family="sans-serif">跨设备隔离进度 →</text>
+  <text x="454" y="236" font-size="12.5" font-weight="600" fill="#24211c" font-family="sans-serif">🖼 4 图功能全景导览</text>
+  <text x="756" y="236" text-anchor="end" font-size="11.5" fill="#7a7265" font-family="sans-serif">4 张图 →</text>
 
-  <text x="454" y="256" font-size="12.5" font-weight="600" fill="#24211c" font-family="sans-serif">🔑 AI 模型与密钥</text>
-  <rect x="652" y="241" width="104" height="22" rx="11" fill="#2c5b4f" fill-opacity="0.14"/>
-  <text x="704" y="256" text-anchor="middle" font-size="11" font-weight="700" fill="#2c5b4f" font-family="sans-serif">免费通道 100次</text>
+  <text x="454" y="272" font-size="12.5" font-weight="600" fill="#24211c" font-family="sans-serif">✨ 新手 3 步上手</text>
+  <text x="756" y="272" text-anchor="end" font-size="11.5" fill="#7a7265" font-family="sans-serif">0 / 3 →</text>
 
-  <text x="454" y="288" font-size="12.5" font-weight="600" fill="#24211c" font-family="sans-serif">🖼 4 图功能全景导览</text>
-  <text x="756" y="288" text-anchor="end" font-size="11.5" fill="#7a7265" font-family="sans-serif">随时重看 →</text>
-
-  <text x="454" y="320" font-size="12.5" font-weight="600" fill="#24211c" font-family="sans-serif">🎯 快捷选择今日目标</text>
-  <text x="756" y="320" text-anchor="end" font-size="11.5" fill="#7a7265" font-family="sans-serif">3 选 1 →</text>
-
-  <rect x="452" y="336" width="306" height="28" rx="8" fill="#efe9dc"/>
-  <text x="605" y="354" text-anchor="middle" font-size="11.5" font-weight="600" fill="#24211c" font-family="sans-serif">💻 下载本地部署整合包（高校内网免费直连）</text>
+  <rect x="452" y="302" width="306" height="52" rx="8" fill="#efe9dc"/>
+  <text x="605" y="323" text-anchor="middle" font-size="11.5" font-weight="600" fill="#24211c" font-family="sans-serif">⚙ 配色 · 书房口令 · AI 密钥 · 本地版下载</text>
+  <text x="605" y="342" text-anchor="middle" font-size="11" fill="#7a7265" font-family="sans-serif">按需打开，主界面更清爽</text>
 </svg>
