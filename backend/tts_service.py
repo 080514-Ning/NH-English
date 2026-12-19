@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from pathlib import Path
 import edge_tts
@@ -27,6 +28,14 @@ async def synthesize_speech(text: str, voice: str = "en-GB-SoniaNeural", rate: f
 
     tmp_path = AUDIO_CACHE_DIR / f"{cache_key}.tmp.mp3"
     communicate = edge_tts.Communicate(clean_text, voice=voice, rate=rate_str)
-    await communicate.save(str(tmp_path))
-    tmp_path.replace(out_path)
+    try:
+        await asyncio.wait_for(communicate.save(str(tmp_path)), timeout=8.0)
+        tmp_path.replace(out_path)
+    except Exception:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass
+        raise
     return out_path

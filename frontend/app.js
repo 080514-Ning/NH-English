@@ -54,19 +54,27 @@ const state = {
   shadowAiScoreEnabled: localStorage.getItem("nh_shadow_ai_score") !== "0",
   shadowScores: {},
   shadowRecMeta: null,
+  dictateRec: null,
+  ttsReqId: 0,
+  ttsAbortController: null,
+  ttsBlobUrl: "",
+  ttsFallbackToastAt: 0,
   activeRewriteTab: "ielts",
   lastGrading: null,
+  savedUpgradeKeys: new Set(),
   examStudioOpen: false,
   examMode: "exam_drill",
   examPrompts: [],
   examActiveModelTab: "polished",
   examLastFeedback: null,
   examChipBatch: 0,
+  examSourceMode: "web_real",
   drill: {
     sets: [],
     examFilter: "cet6",
     skillFilter: "all",
     levelFilter: "all",
+    sourceMode: "web_real",
     activeId: null,
     answers: {},
     submitted: false,
@@ -209,7 +217,7 @@ async function init() {
       await selectPassage(state.passages[0].id);
     }
     syncContextualTips();
-    renderStarterWidget();
+    renderStarterChecklist();
     maybeShowWelcomeGuide();
   } catch (err) {
     showToast("初始化失败：" + err.message, 4000);
@@ -258,6 +266,14 @@ function closeUnifiedMenu() {
   if ($("#unifiedMenuBtn")) $("#unifiedMenuBtn").classList.remove("menu-open");
 }
 
+function closeHelpMenu() {
+  if ($("#helpMenuPopover")) $("#helpMenuPopover").classList.add("hidden");
+  if ($("#helpMenuBtn")) {
+    $("#helpMenuBtn").classList.remove("menu-open");
+    $("#helpMenuBtn").setAttribute("aria-expanded", "false");
+  }
+}
+
 function maybeShowWelcomeGuide(force = false) {
   const modal = $("#welcomeModal");
   if (!modal) return;
@@ -273,9 +289,9 @@ function maybeShowWelcomeGuide(force = false) {
     modal.classList.remove("hidden");
     return;
   }
-  // New visitors (or users upgrading to v4 4-slide panoramic tour) see the crisp 4-slide overview first
+  // First visit opens only the 3-choice welcome guide; the visual tour lives in Help.
   if (!localStorage.getItem("nh_onboarding_v4_seen")) {
-    openVisualTour(0, true);
+    modal.classList.remove("hidden");
   }
 }
 
@@ -284,8 +300,6 @@ function dismissWelcomeGuide() {
     localStorage.setItem("nh_onboarding_v4_seen", "1");
   }
   if ($("#welcomeModal")) $("#welcomeModal").classList.add("hidden");
-  syncContextualTips();
-  renderStarterWidget();
 }
 
 const TOUR_SLIDES = [
@@ -304,7 +318,7 @@ const TOUR_SLIDES = [
     title: "📝 真题刷题考场 · 听读 / 写译 / 口语",
     img: "/static/tour_v2_2_exam.svg",
     points: [
-      "<strong>六级 / 雅思听读二分</strong>：按年份套卷有序开刷；右侧 AI 按钮自动排除库中已有题，专找库外空白新真题。",
+      "<strong>六级 / 雅思听读二分</strong>：内置按年份成套真题；右侧可按指定 Section 与难度生成「AI 高仿模拟卷」，卷面清晰标识。",
       "<strong>电脑双栏自动隐目录</strong>：切入考场自动隐藏左侧书架，写译/听读采用左题右答双栏，不再来回上下翻滚。",
       "<strong>全真雅思口语考官</strong>：支持 Part 1~3 与三段联考，英音提问 + 谷歌语音转写对话 + 四维成绩单。",
     ],
@@ -321,18 +335,17 @@ const TOUR_SLIDES = [
   },
   {
     badge: "功能全景 · 4 / 4",
-    title: "⚙ 顶栏三板块导航与右上角设置中心",
+    title: "🧭 顶栏导航 · 右上角 ? 帮助与 ⚙ 设置",
     img: "/static/tour_v2_4_controls.svg",
     points: [
       "<strong>开箱免配置免费 AI</strong>：云端已内置免费 Gemini 通道（每日 100 次），无需填密钥即可精批、寻题与口语对话。",
       "<strong>高校校园网本地直连</strong>：右上角 ⚙ 可下载 26.6MB 免安装整合包，自动绕过代理直连天大等高校免费 API。",
-      "<strong>个性配色与书房口令</strong>：点 ◐ 切深浅色（首次自动跟随浏览器），点 ⚙ 可换 4 套主题色或随时重看本导览。",
+      "<strong>帮助与设置各归其位</strong>：点 ? 可随时重看本导览、能力地图与新手清单；点 ◐ 切深浅色，点 ⚙ 可换 4 套主题色或管理书房口令。",
     ],
   },
 ];
 
 let tourIndex = 0;
-let tourProceedToGoalPicker = false;
 
 function renderTourSlide() {
   const slide = TOUR_SLIDES[tourIndex] || TOUR_SLIDES[0];
@@ -346,42 +359,55 @@ function renderTourSlide() {
   $$("#tourDots .tour-dot").forEach((d, i) => d.classList.toggle("active", i === tourIndex));
   $("#tourPrevBtn").classList.toggle("hidden", tourIndex === 0);
   const isLast = tourIndex === TOUR_SLIDES.length - 1;
-  $("#tourNextBtn").textContent = isLast
-    ? tourProceedToGoalPicker
-      ? "看懂了，去选今天的目标 →"
-      : "完成导览 ✓"
-    : `下一张 (${tourIndex + 2}/${TOUR_SLIDES.length}) →`;
+  $("#tourNextBtn").textContent = isLast ? "完成导览 ✓" : `下一张 (${tourIndex + 2}/${TOUR_SLIDES.length}) →`;
 }
 
-function openVisualTour(startIdx = 0, proceedToPicker = false) {
-  tourIndex = startIdx;
-  tourProceedToGoalPicker = proceedToPicker;
-  $("#skipTourBtn").textContent = proceedToPicker ? "暂不看，直接进入" : "关闭导览";
-  renderTourSlide();
-  $("#tourModal").classList.remove("hidden");
-}
-
-function closeVisualTour(goToPicker = false) {
-  localStorage.setItem("nh_tour_v4_seen", "1");
-  $("#tourModal").classList.add("hidden");
-  if (goToPicker || tourProceedToGoalPicker) {
-    tourProceedToGoalPicker = false;
-    maybeShowWelcomeGuide(true);
-  } else {
-    localStorage.setItem("nh_onboarding_v4_seen", "1");
-    syncContextualTips();
-    renderStarterWidget();
+function setHelpTab(tab) {
+  const allowed = ["guide", "tour", "starter"];
+  const target = allowed.includes(tab) ? tab : "guide";
+  $$("[data-help-tab]").forEach((btn) => {
+    const active = btn.dataset.helpTab === target;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  allowed.forEach((name) => {
+    const panel = $(`#helpPanel${name[0].toUpperCase()}${name.slice(1)}`);
+    if (panel) panel.classList.toggle("hidden", name !== target);
+  });
+  if (target === "tour") {
+    tourIndex = 0;
+    renderTourSlide();
+  } else if (target === "starter") {
+    renderStarterChecklist();
   }
+}
+
+function openHelp(tab = "guide") {
+  closeUnifiedMenu();
+  closeHelpMenu();
+  $("#helpModal").classList.remove("hidden");
+  setHelpTab(tab);
+}
+
+function closeHelp() {
+  $("#helpModal").classList.add("hidden");
 }
 
 /* ==================== Just-In-Time Micro-Tips & 3-Step Starter Checklist ==================== */
 
 function isTipDismissed(key) {
-  return localStorage.getItem(`nh_ctx_tip_off_${key}`) === "1";
+  const newKey = `nh_tip_dismissed_${key}`;
+  if (localStorage.getItem(newKey) === "1") return true;
+  // Respect the old manual-dismiss flag so existing users do not see tips again.
+  if (localStorage.getItem(`nh_ctx_tip_off_${key}`) === "1") {
+    localStorage.setItem(newKey, "1");
+    return true;
+  }
+  return false;
 }
 
 function dismissContextTip(key) {
-  localStorage.setItem(`nh_ctx_tip_off_${key}`, "1");
+  localStorage.setItem(`nh_tip_dismissed_${key}`, "1");
   syncContextualTips();
 }
 
@@ -397,7 +423,7 @@ function syncContextualTips() {
 
 const STARTER_TASKS = [
   { key: "card", label: "在正文划选任意 1 个单词查牛津双解并入卡", action: "去划词", go: "read" },
-  { key: "exam", label: "进「真题刷题考场」开刷 1 套题或 AI 寻新题", action: "去考场", go: "exam" },
+  { key: "exam", label: "进「真题刷题考场」开刷 1 套真题或 AI 模拟卷", action: "去考场", go: "exam" },
   { key: "review", label: "进「卡片复习」刷 1 张卡或打开手机扫码同步", action: "去刷卡", go: "cards" },
 ];
 
@@ -410,37 +436,19 @@ function getStarterState() {
 }
 
 function completeStarterTask(key) {
-  if (localStorage.getItem("nh_starter_v1_off") === "1") return;
   const st = getStarterState();
   if (st[key]) return;
   st[key] = true;
   localStorage.setItem("nh_starter_v1", JSON.stringify(st));
-  const doneCount = STARTER_TASKS.filter((t) => st[t.key]).length;
-  renderStarterWidget();
-  if (doneCount >= STARTER_TASKS.length) {
-    localStorage.setItem("nh_starter_v1_off", "1");
-    setTimeout(() => {
-      renderStarterWidget();
-      showToast("🎉 新手 3 步体验全部完成！你已掌握 NH English 核心用法。", 3800);
-    }, 600);
-  }
+  renderStarterChecklist();
 }
 
-function renderStarterWidget() {
-  const w = $("#starterChecklistWidget");
-  if (!w) return;
-  if (localStorage.getItem("nh_starter_v1_off") === "1") {
-    w.classList.add("hidden");
-    return;
-  }
+function renderStarterChecklist() {
   const st = getStarterState();
   const doneCount = STARTER_TASKS.filter((t) => st[t.key]).length;
-  if (doneCount >= STARTER_TASKS.length) {
-    w.classList.add("hidden");
-    return;
-  }
-  w.classList.remove("hidden");
-  if ($("#starterCountBadge")) $("#starterCountBadge").textContent = `${doneCount} / ${STARTER_TASKS.length}`;
+  $$("[data-starter-count]").forEach((el) => {
+    el.textContent = `${doneCount} / ${STARTER_TASKS.length}`;
+  });
   const list = $("#starterTaskList");
   if (!list) return;
   list.innerHTML = STARTER_TASKS.map((t) => {
@@ -453,7 +461,7 @@ function renderStarterWidget() {
   }).join("");
   $$(".starter-go-btn").forEach((b) => {
     b.addEventListener("click", () => {
-      $("#starterPanel").classList.add("hidden");
+      closeHelp();
       const target = b.dataset.sgo;
       if (target === "read") {
         setMainView("reading");
@@ -785,18 +793,208 @@ function switchStep(step) {
   });
 }
 
-/* ==================== TTS Audio Engine ==================== */
+/* ==================== Cross-Platform Audio / ASR Helpers ==================== */
+
+function pickBestAudioRecordingFormat() {
+  if (typeof MediaRecorder === "undefined") {
+    return { mimeType: "", ext: "webm" };
+  }
+  const candidates = [
+    { mimeType: "audio/webm;codecs=opus", ext: "webm" },
+    { mimeType: "audio/webm", ext: "webm" },
+    { mimeType: "audio/mp4", ext: "mp4" },
+    { mimeType: "audio/aac", ext: "m4a" },
+  ];
+  if (typeof MediaRecorder.isTypeSupported === "function") {
+    for (const c of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(c.mimeType)) return c;
+      } catch (_) {}
+    }
+  }
+  return { mimeType: "", ext: "webm" };
+}
+
+function inferAudioExtFromMime(mimeType = "") {
+  const low = String(mimeType || "").toLowerCase();
+  if (low.includes("mp4")) return "mp4";
+  if (low.includes("aac") || low.includes("m4a")) return "m4a";
+  if (low.includes("ogg")) return "ogg";
+  if (low.includes("wav")) return "wav";
+  return "webm";
+}
+
+function createAdaptiveMediaRecorder(stream) {
+  const picked = pickBestAudioRecordingFormat();
+  let recorder;
+  if (picked.mimeType) {
+    try {
+      recorder = new MediaRecorder(stream, { mimeType: picked.mimeType });
+    } catch (_) {
+      recorder = new MediaRecorder(stream);
+    }
+  } else {
+    recorder = new MediaRecorder(stream);
+  }
+  const actualMime = recorder.mimeType || picked.mimeType || "audio/webm";
+  const ext = picked.mimeType ? picked.ext : inferAudioExtFromMime(actualMime);
+  return { recorder, mimeType: actualMime, ext };
+}
+
+async function uploadAudioForAsr(blob, mimeType, ext, lang = "en") {
+  const form = new FormData();
+  const safeExt = ext || inferAudioExtFromMime(mimeType);
+  form.append("file", blob, `recording.${safeExt}`);
+  form.append("lang", lang || "en");
+
+  const headers = {
+    "X-User-Space": state.userSpace || "default",
+  };
+  if (state.localLlm && state.localLlm.api_key) {
+    headers["X-LLM-API-Key"] = state.localLlm.api_key;
+  }
+  if (state.localLlm && state.localLlm.base_url) {
+    headers["X-LLM-Base-URL"] = state.localLlm.base_url;
+  }
+  if (state.localLlm && state.localLlm.model) {
+    headers["X-LLM-Model"] = state.localLlm.model;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const res = await fetch("/api/asr", {
+      method: "POST",
+      headers,
+      body: form,
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      let detail = `录音转写失败 (${res.status})`;
+      try {
+        const err = await res.json();
+        if (err.detail) detail = err.detail;
+      } catch (_) {}
+      throw new Error(detail);
+    }
+    const data = await res.json();
+    return String(data?.text || "").trim();
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      throw new Error("录音转写请求超时，请检查网络或缩短单段录音后重试");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let _mobileAudioUnlocked = false;
+function unlockMobileAudioOnce() {
+  if (_mobileAudioUnlocked) return;
+  _mobileAudioUnlocked = true;
+  const audio = $("#globalAudio");
+  if (!audio) return;
+  try {
+    // Tiny valid 1-sample silent WAV unlocks reusable <audio> on iOS Safari within user gesture
+    audio.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+    const p = audio.play();
+    if (p && typeof p.then === "function") {
+      p.then(() => {
+        audio.pause();
+        audio.currentTime = 0;
+      }).catch(() => {});
+    }
+  } catch (_) {}
+}
+document.addEventListener("pointerdown", unlockMobileAudioOnce, { once: true, passive: true });
+document.addEventListener("touchstart", unlockMobileAudioOnce, { once: true, passive: true });
+
+/* ==================== TTS Audio Engine (With 5s Timeout & Silent Browser Fallback) ==================== */
 
 function stopAudio() {
+  state.ttsReqId += 1;
+  if (state.ttsAbortController) {
+    try {
+      state.ttsAbortController.abort();
+    } catch (_) {}
+    state.ttsAbortController = null;
+  }
   const audio = $("#globalAudio");
-  audio.pause();
-  audio.currentTime = 0;
-  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  if (audio) {
+    audio.onended = null;
+    audio.onerror = null;
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch (_) {}
+  }
+  if (window.speechSynthesis) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch (_) {}
+  }
   $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
 }
 
+function speakWithBrowserFallback(text, highlightIdx = null, showNotice = true) {
+  const statusEl = $("#audioStatus");
+  if (!window.speechSynthesis) {
+    if (statusEl) statusEl.textContent = "当前浏览器不支持本机语音朗读";
+    $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
+    if (showNotice) showToast("语音服务暂时不可用且当前环境不支持本机朗读");
+    return false;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    const targetLang = state.voice.startsWith("en-GB")
+      ? "en-GB"
+      : state.voice.startsWith("en-AU")
+        ? "en-AU"
+        : "en-US";
+    utter.lang = targetLang;
+    utter.rate = state.rate || 1.0;
+
+    // Pick best matching browser voice if loaded
+    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+    const matched =
+      voices.find((v) => (v.lang || "").toLowerCase() === targetLang.toLowerCase()) ||
+      voices.find((v) => (v.lang || "").toLowerCase().startsWith("en"));
+    if (matched) utter.voice = matched;
+
+    utter.onend = () => {
+      if (statusEl) statusEl.textContent = "本机语音朗读结束";
+      $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
+    };
+    utter.onerror = () => {
+      $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
+    };
+
+    if (highlightIdx !== null) {
+      const card = $(`#listen-card-${highlightIdx}`);
+      if (card) card.classList.add("playing");
+    }
+    const accentLabel = targetLang === "en-GB" ? "英音" : targetLang === "en-AU" ? "澳音" : "美音";
+    if (statusEl) statusEl.textContent = `本机兜底朗读中（${accentLabel} · ${state.rate}x）`;
+    window.speechSynthesis.speak(utter);
+
+    if (showNotice && Date.now() - (state.ttsFallbackToastAt || 0) > 15000) {
+      state.ttsFallbackToastAt = Date.now();
+      showToast("云端语音响应较慢，已自动切换为本机语音朗读", 2600);
+    }
+    return true;
+  } catch (_) {
+    $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
+    return false;
+  }
+}
+
 async function speakText(text, highlightIdx = null) {
+  const cleanText = String(text || "").trim();
+  if (!cleanText) return;
   stopAudio();
+  const reqId = state.ttsReqId;
   const statusEl = $("#audioStatus");
   if (statusEl) statusEl.textContent = "正在加载神经网络真人语音…";
   if (highlightIdx !== null) {
@@ -804,26 +1002,67 @@ async function speakText(text, highlightIdx = null) {
     if (card) card.classList.add("playing");
   }
 
-  const qs = new URLSearchParams({ text, voice: state.voice, rate: String(state.rate) });
   const audio = $("#globalAudio");
+  const qs = new URLSearchParams({ text: cleanText, voice: state.voice, rate: String(state.rate) });
+  const controller = new AbortController();
+  state.ttsAbortController = controller;
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 5000);
 
   try {
-    audio.src = `/api/tts?${qs.toString()}`;
+    const resp = await fetch(`/api/tts?${qs.toString()}`, { signal: controller.signal });
+    clearTimeout(timeoutId);
+    if (reqId !== state.ttsReqId) return;
+    if (!resp.ok || resp.status !== 200) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const blob = await resp.blob();
+    if (reqId !== state.ttsReqId) return;
+    if (!blob || blob.size < 128) {
+      throw new Error("Empty TTS audio");
+    }
+    if (state.ttsBlobUrl) {
+      try {
+        URL.revokeObjectURL(state.ttsBlobUrl);
+      } catch (_) {}
+    }
+    const blobUrl = URL.createObjectURL(blob);
+    state.ttsBlobUrl = blobUrl;
+    audio.src = blobUrl;
+
     await audio.play();
-    if (statusEl) statusEl.textContent = `正在播放（${state.voice.includes("GB") ? "英音" : state.voice.includes("AU") ? "澳音" : "美音"} · ${state.rate}x）`;
+    if (reqId !== state.ttsReqId) return;
+    const accentLabel = state.voice.includes("GB") ? "英音" : state.voice.includes("AU") ? "澳音" : "美音";
+    if (statusEl) statusEl.textContent = `正在播放（${accentLabel} · ${state.rate}x）`;
     audio.onended = () => {
+      if (reqId !== state.ttsReqId) return;
       if (statusEl) statusEl.textContent = "播放结束（音频已缓存，再次点击即点即播）";
       $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
     };
+    audio.onerror = () => {
+      if (reqId !== state.ttsReqId) return;
+      speakWithBrowserFallback(cleanText, highlightIdx, true);
+    };
   } catch (err) {
-    if (statusEl) statusEl.textContent = "离线回退：正在使用浏览器内置语音朗读";
-    if (window.speechSynthesis) {
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = state.voice.startsWith("en-GB") ? "en-GB" : "en-US";
-      utter.rate = state.rate;
-      window.speechSynthesis.speak(utter);
-    } else {
-      showToast("无法播放语音：" + err.message);
+    clearTimeout(timeoutId);
+    if (reqId !== state.ttsReqId) return;
+    // If aborted manually by user calling stopAudio() (not our 5s timeout), stay silent
+    if (err && err.name === "AbortError" && !timedOut) return;
+    // iOS Safari async autoplay restriction: avoid noisy failure, try browser speech or gentle tap hint
+    if (err && err.name === "NotAllowedError") {
+      const ok = speakWithBrowserFallback(cleanText, highlightIdx, false);
+      if (!ok && statusEl) {
+        statusEl.textContent = "请点击播放按钮收听语音（受移动端自动播放限制）";
+      }
+      return;
+    }
+    speakWithBrowserFallback(cleanText, highlightIdx, true);
+  } finally {
+    if (state.ttsAbortController === controller) {
+      state.ttsAbortController = null;
     }
   }
 }
@@ -1030,8 +1269,9 @@ async function toggleShadowRecord(idx) {
     stopAudio();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const chunks = [];
-    const mr = new MediaRecorder(stream);
+    const { recorder: mr, mimeType: recMime, ext: recExt } = createAdaptiveMediaRecorder(stream);
     const useAiScore = Boolean(state.shadowAiScoreEnabled);
+    const asrLang = state.voice.startsWith("en-US") ? "en-US" : "en-GB";
     const meta = {
       startTs: Date.now(),
       transcript: "",
@@ -1039,18 +1279,47 @@ async function toggleShadowRecord(idx) {
       confSum: 0,
       confCnt: 0,
       asrError: "",
+      fallbackMode: false,
       recognition: null,
+      startWatchdog: null,
     };
     state.shadowRecMeta = meta;
+
+    const switchShadowToFallback = (reason) => {
+      if (meta.fallbackMode) return;
+      meta.fallbackMode = true;
+      meta.asrError = reason || "fallback";
+      if (meta.startWatchdog) {
+        clearTimeout(meta.startWatchdog);
+        meta.startWatchdog = null;
+      }
+      if (meta.recognition) {
+        try {
+          meta.recognition.onend = null;
+          meta.recognition.stop();
+        } catch (_) {}
+        meta.recognition = null;
+      }
+      showToast("当前环境已切换为录音转写模式", 2600);
+    };
 
     if (useAiScore) {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (SR) {
         const rec = new SR();
-        rec.lang = state.voice.startsWith("en-US") ? "en-US" : "en-GB";
+        rec.lang = asrLang;
         rec.continuous = true;
         rec.interimResults = true;
+        let started = false;
+        rec.onstart = () => {
+          started = true;
+          if (meta.startWatchdog) {
+            clearTimeout(meta.startWatchdog);
+            meta.startWatchdog = null;
+          }
+        };
         rec.onresult = (ev) => {
+          started = true;
           let fin = "";
           let intr = "";
           for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -1069,22 +1338,39 @@ async function toggleShadowRecord(idx) {
           meta.interim = intr.trim();
         };
         rec.onerror = (ev) => {
-          if (ev.error !== "no-speech") meta.asrError = ev.error;
+          if (ev.error === "no-speech") return;
+          if (ev.error === "network" || ev.error === "service-not-allowed" || ev.error === "service-not-available") {
+            switchShadowToFallback(ev.error);
+          } else {
+            meta.asrError = ev.error;
+          }
         };
         try {
           rec.start();
           meta.recognition = rec;
-        } catch (_) {}
+          meta.startWatchdog = setTimeout(() => {
+            if (!started && state.recordingIdx === idx) {
+              switchShadowToFallback("timeout");
+            }
+          }, 3500);
+        } catch (_) {
+          switchShadowToFallback("start-failed");
+        }
       } else {
-        meta.asrError = "unsupported";
+        switchShadowToFallback("unsupported");
       }
     }
 
-    mr.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+    mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
     mr.onstop = () => {
+      if (meta.startWatchdog) {
+        clearTimeout(meta.startWatchdog);
+        meta.startWatchdog = null;
+      }
       stream.getTracks().forEach((t) => t.stop());
       const durationSec = Math.max(0.5, (Date.now() - meta.startTs) / 1000);
-      state.recordings[idx] = URL.createObjectURL(new Blob(chunks, { type: "audio/webm" }));
+      const audioBlob = new Blob(chunks, { type: recMime || "audio/webm" });
+      state.recordings[idx] = URL.createObjectURL(audioBlob);
       state.recordingIdx = null;
 
       if (!useAiScore) {
@@ -1093,10 +1379,38 @@ async function toggleShadowRecord(idx) {
         return;
       }
 
-      // Give Web Speech API a brief moment to flush its final result
-      setTimeout(() => {
-        const finalText = (meta.transcript || meta.interim || "").trim();
+      // Give Web Speech API a brief moment to flush its final result, then seamlessly fall back to /api/asr
+      setTimeout(async () => {
+        let finalText = (meta.transcript || meta.interim || "").trim();
         const avgConf = meta.confCnt > 0 ? meta.confSum / meta.confCnt : 0;
+
+        if (!finalText && audioBlob.size > 256) {
+          if (!meta.fallbackMode) {
+            showToast("当前环境已切换为录音转写模式", 2400);
+          }
+          state.shadowScores[idx] = {
+            transcript: "",
+            duration_sec: durationSec,
+            confidence: 0,
+            loading: true,
+            result: null,
+            error: "",
+          };
+          renderListenPanel();
+          try {
+            finalText = await uploadAudioForAsr(audioBlob, recMime, recExt, asrLang);
+          } catch (err) {
+            state.shadowScores[idx] = {
+              transcript: "",
+              loading: false,
+              result: null,
+              error: `录音已保存；云端录音转写失败：${err.message}`,
+            };
+            renderListenPanel();
+            return;
+          }
+        }
+
         if (finalText) {
           state.shadowScores[idx] = {
             transcript: finalText,
@@ -1109,16 +1423,15 @@ async function toggleShadowRecord(idx) {
           renderListenPanel();
           runShadowAiScoring(idx);
         } else {
-          const reason =
-            meta.asrError === "network"
-              ? "录音已保存；但浏览器未能连通 Google 语音识别服务（可开代理或换 Edge 解锁 AI 跟读打分）"
-              : meta.asrError === "unsupported"
-              ? "录音已保存；当前浏览器不支持语音识别转写（推荐 Chrome / Edge 开启 AI 跟读打分）"
-              : "录音已保存；未检测到清晰英文语音内容，请靠近麦克风重试或先回听录音";
-          state.shadowScores[idx] = { transcript: "", loading: false, result: null, error: reason };
+          state.shadowScores[idx] = {
+            transcript: "",
+            loading: false,
+            result: null,
+            error: "录音已保存；未检测到清晰英文语音内容，请靠近麦克风重试或先回听录音",
+          };
           renderListenPanel();
         }
-      }, 450);
+      }, meta.fallbackMode ? 80 : 420);
     };
     state.mediaRecorder = mr;
     state.recordingIdx = idx;
@@ -1419,11 +1732,14 @@ async function quickAddCard(payload) {
   try {
     const res = await api("/api/cards", { method: "POST", body: JSON.stringify(payload) });
     updateTopStats(res.stats);
+    if (!state.examStudioOpen && !state.cardsStudioOpen) dismissContextTip("reading");
     completeStarterTask("card");
     scheduleSilentCloudSync();
     showToast(`已收入复习卡：${payload.front.slice(0, 30)}`);
+    return true;
   } catch (err) {
     showToast("入卡失败：" + err.message);
+    return false;
   }
 }
 
@@ -1432,6 +1748,7 @@ async function quickAddCard(payload) {
 function renderWritePanel() {
   const p = state.currentPassage;
   if (!p) return;
+  state.savedUpgradeKeys = new Set();
   $("#writingPromptText").textContent = p.writing_prompt || "";
   $("#writingHintText").textContent = p.writing_hint ? `建议尝试融入：${p.writing_hint}` : "";
   $("#sampleRewriteBox").textContent = p.sample_rewrite || "（可提交你的输出让 AI 生成三档改写示范）";
@@ -1442,7 +1759,34 @@ function renderWritePanel() {
   renderSubmissionHistory(p.submissions || []);
 }
 
+function getStructuredUpgradePairs(feedback) {
+  const raw = Array.isArray(feedback?.upgrade_pairs) ? feedback.upgrade_pairs : [];
+  const clean = raw
+    .filter((p) => p && p.original_chinglish && p.upgraded_expr)
+    .map((p) => ({
+      original_chinglish: String(p.original_chinglish).trim(),
+      upgraded_expr: String(p.upgraded_expr).trim(),
+      explanation: String(p.explanation || "").trim(),
+      context_sentence: String(p.context_sentence || "").trim(),
+    }));
+  if (clean.length) return clean;
+  // Graceful compatibility for legacy grading history saved before upgrade_pairs existed
+  const fixes = Array.isArray(feedback?.chinglish_fixes) ? feedback.chinglish_fixes : [];
+  return fixes
+    .filter((f) => f && f.original && f.improved)
+    .slice(0, 4)
+    .map((f) => ({
+      original_chinglish: String(f.original).trim(),
+      upgraded_expr: String(f.improved).trim(),
+      explanation: String(f.reason || "").trim(),
+      context_sentence: String(feedback?.rewrites?.ielts || feedback?.rewrites?.natural || "").trim(),
+    }));
+}
+
 function renderGradingResult(feedback) {
+  if (state.lastGrading !== feedback) {
+    state.savedUpgradeKeys = new Set();
+  }
   state.lastGrading = feedback;
   const el = $("#gradingResult");
   el.classList.remove("hidden");
@@ -1459,6 +1803,28 @@ function renderGradingResult(feedback) {
 
   const rewrites = feedback.rewrites || {};
   const activeRewrite = rewrites[state.activeRewriteTab] || rewrites.ielts || rewrites.natural || "";
+
+  const upgradePairs = getStructuredUpgradePairs(feedback);
+  const upgradePairsHtml = upgradePairs
+    .map((u, i) => {
+      const key = `${u.original_chinglish}::${u.upgraded_expr}`;
+      const isSaved = state.savedUpgradeKeys.has(key);
+      return `
+      <div class="upgrade-pair-row">
+        <div class="upgrade-pair-main">
+          <div><span class="fix-orig">${esc(u.original_chinglish)}</span> → <span class="fix-new">${esc(u.upgraded_expr)}</span></div>
+          ${u.explanation ? `<div class="hint-note" style="margin-top:3px;">${esc(u.explanation)}</div>` : ""}
+          ${u.context_sentence ? `<div class="upgrade-pair-ctx">${esc(u.context_sentence)}</div>` : ""}
+        </div>
+        <button
+          type="button"
+          class="btn btn-xs ${isSaved ? "btn-saved" : "btn-warm"} upgrade-card-save-btn"
+          data-upidx="${i}"
+          ${isSaved ? "disabled" : ""}
+        >${isSaved ? "✓ 已入卡" : "＋ 一键入卡"}</button>
+      </div>`;
+    })
+    .join("");
 
   const recCardsHtml = (feedback.recommended_cards || [])
     .map(
@@ -1497,7 +1863,8 @@ function renderGradingResult(feedback) {
         </div>
         <div class="rewrite-box">${esc(activeRewrite)}</div>
       </div>
-      ${recCardsHtml ? `<div style="margin-top:16px;"><strong>推荐沉淀表达</strong>${recCardsHtml}</div>` : ""}
+      ${upgradePairsHtml ? `<div style="margin-top:18px;"><strong>升级表达对照（一键入卡 → 标签「微输出改写」）</strong>${upgradePairsHtml}</div>` : ""}
+      ${recCardsHtml ? `<div style="margin-top:16px;"><strong>更多推荐沉淀表达</strong>${recCardsHtml}</div>` : ""}
     </div>`;
 
   $$("#rewriteTabSwitch .seg-btn").forEach((b) =>
@@ -1507,16 +1874,48 @@ function renderGradingResult(feedback) {
     })
   );
   $("#playRewriteBtn").addEventListener("click", () => { if (activeRewrite) speakText(activeRewrite); });
+  $$(".upgrade-card-save-btn").forEach((b) =>
+    b.addEventListener("click", async () => {
+      if (b.disabled) return;
+      const u = upgradePairs[Number(b.dataset.upidx)];
+      if (!u) return;
+      const key = `${u.original_chinglish}::${u.upgraded_expr}`;
+      b.disabled = true;
+      b.textContent = "入卡中…";
+      const ok = await quickAddCard({
+        front: u.original_chinglish,
+        back: u.explanation ? `${u.upgraded_expr}\n${u.explanation}` : u.upgraded_expr,
+        context_sentence: u.context_sentence || "",
+        tag: "微输出改写",
+        passage_id: state.currentPassage ? state.currentPassage.id : "",
+      });
+      if (ok) {
+        state.savedUpgradeKeys.add(key);
+        b.classList.remove("btn-warm");
+        b.classList.add("btn-saved");
+        b.textContent = "✓ 已入卡";
+      } else {
+        b.disabled = false;
+        b.textContent = "＋ 一键入卡";
+      }
+    })
+  );
   $$(".rec-card-save-btn").forEach((b) =>
     b.addEventListener("click", async () => {
       const c = feedback.recommended_cards[Number(b.dataset.rcidx)];
-      await quickAddCard({
+      const ok = await quickAddCard({
         front: c.front,
         back: c.back,
         context_sentence: c.context_sentence || "",
         tag: "Writing Upgrade",
         passage_id: state.currentPassage ? state.currentPassage.id : "",
       });
+      if (ok) {
+        b.disabled = true;
+        b.classList.remove("btn-warm");
+        b.classList.add("btn-saved");
+        b.textContent = "✓ 已入卡";
+      }
     })
   );
 }
@@ -1668,6 +2067,7 @@ async function submitCardReview(cardId, quality) {
     }
     state.cardFlipped = false;
     renderFlashcardStage();
+    dismissContextTip("cards");
     completeStarterTask("review");
     scheduleSilentCloudSync();
     const allRes = await api("/api/cards?due_only=false");
@@ -2017,6 +2417,77 @@ function syncExamSubWorkspace() {
   }
 }
 
+function getExamSourceType(item) {
+  if (!item) return "builtin";
+  if (item.source_type === "web_real" || item.source_type === "ai_mock" || item.source_type === "builtin") {
+    return item.source_type;
+  }
+  const idStr = String(item.id || "");
+  if (idStr.startsWith("webreal_") || idStr.startsWith("webdrill_")) return "web_real";
+  if (item.is_agent || idStr.startsWith("drill_") || idStr.startsWith("agent_")) return "ai_mock";
+  return "builtin";
+}
+
+function buildSafeOriginLinkHtml(url) {
+  const s = String(url || "").trim();
+  if (!/^https?:\/\//i.test(s)) return "";
+  return `<a class="source-origin-link" href="${esc(s)}" target="_blank" rel="noopener noreferrer">查看真题来源网页 ↗</a>`;
+}
+
+function syncDrillSourceModeUI() {
+  const isWeb = (state.drill.sourceMode || "web_real") === "web_real";
+  const isIelts = state.drill.examFilter === "ielts";
+  $$("#drillSourceModeToggle .seg-btn").forEach((b) =>
+    b.classList.toggle("active", b.dataset.smode === (isWeb ? "web_real" : "ai_mock"))
+  );
+  if ($("#drillAgentModeHint")) {
+    $("#drillAgentModeHint").textContent = isWeb
+      ? "联网实时检索公开历年真题网页并整理收录入你的题库（保留真题原貌与出处链接，绝不编造；若暂未搜到完整公开原文可切到「AI 高仿模拟卷」）："
+      : "按真实考试分部结构与目标难度，由 AI 原创高仿真模拟练习套卷（卷面顶部带「AI 高仿模拟」徽章，与内置及联网真题清晰区分）：";
+  }
+  if ($("#drillCustomBoxLabel")) {
+    $("#drillCustomBoxLabel").textContent = isWeb
+      ? "或指定具体年份 / Section 联网检索真题并入库："
+      : "或精确指定你想练的具体 Section / 难度 / 话题方向由 AI 定制模拟卷：";
+  }
+  if ($("#drillAgentGenBtn") && !$("#drillAgentGenBtn").disabled) {
+    $("#drillAgentGenBtn").textContent = isWeb ? "🌐 搜真题入库" : "✨ 生成 AI 模拟卷";
+  }
+  if ($("#drillAgentTopicInput")) {
+    $("#drillAgentTopicInput").placeholder = isWeb
+      ? isIelts
+        ? "如：剑桥18 Test 1 Reading / 剑桥19 Test 2 Listening（自动联网搜真题入库）"
+        : "如：2024年12月六级听力 / 2024年6月六级阅读（自动联网搜真题入库）"
+      : isIelts
+        ? "如：城市生态规划 / 深海探索（AI 生成高仿模拟卷，留空自动命题）"
+        : "如：人工智能伦理 / 绿色低碳交通（AI 生成高仿模拟卷，留空自动命题）";
+  }
+}
+
+function syncExamSourceModeUI() {
+  const isWeb = (state.examSourceMode || "web_real") === "web_real";
+  const mode = state.examMode;
+  $$("#examSourceModeToggle .seg-btn").forEach((b) =>
+    b.classList.toggle("active", b.dataset.smode === (isWeb ? "web_real" : "ai_mock"))
+  );
+  if ($("#examAgentGenBtn") && !$("#examAgentGenBtn").disabled) {
+    $("#examAgentGenBtn").textContent = isWeb ? "🌐 搜真题入库" : "✨ 生成模拟题";
+  }
+  if ($("#examAgentTopicInput")) {
+    if (isWeb) {
+      $("#examAgentTopicInput").placeholder =
+        mode === "ielts_writing"
+          ? "输入真题出处如 剑桥18 Test 1 Task 2 / 2024雅思写作真题（自动联网收录）"
+          : "输入具体年份场次如 2024年12月六级 / 2023年6月六级（自动联网搜真题入库）";
+    } else {
+      $("#examAgentTopicInput").placeholder =
+        mode === "ielts_writing"
+          ? "输入想练话题如 AI ethics / Urban green spaces（AI 定制模拟题）"
+          : "输入想练话题如 数字文博 / 终身学习（AI 定制高仿模拟题，留空自动命题）";
+    }
+  }
+}
+
 function syncDrillExamUiMeta() {
   const isIelts = state.drill.examFilter === "ielts";
   $$("#drillExamFilter .drill-exam-bigtab").forEach((b) =>
@@ -2033,11 +2504,7 @@ function syncDrillExamUiMeta() {
     const opts = DRILL_SECTION_OPTIONS[isIelts ? "ielts" : "cet6"];
     secSel.innerHTML = opts.map((o) => `<option value="${esc(o.value)}" data-lvl="${o.level}">${esc(o.label)}</option>`).join("");
   }
-  if ($("#drillAgentTopicInput")) {
-    $("#drillAgentTopicInput").placeholder = isIelts
-      ? "如：剑桥18 Test 2 / 城市生态（留空自动选题）"
-      : "如：2023年6月六级 / 科技伦理（留空自动选题）";
-  }
+  syncDrillSourceModeUI();
 }
 
 async function loadExamDrills() {
@@ -2052,15 +2519,37 @@ async function loadExamDrills() {
   }
 }
 
+const DRILL_MOCK_CHIP_POOLS = {
+  cet6: [
+    { label: "AI 医疗诊断与伦理 · 学术讲座", exam: "cet6", skill: "listening", section: "Section C · 学术讲座", level: 3, topic: "AI Medical Diagnosis and Clinical Ethics", matchKey: "medical diagnosis" },
+    { label: "高校跨学科科研合作 · 长对话", exam: "cet6", skill: "listening", section: "Section A · 长对话", level: 2, topic: "Interdisciplinary University Research Collaboration", matchKey: "interdisciplinary" },
+    { label: "城市微气候与绿建 · 仔细阅读", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 1", level: 3, topic: "Urban Microclimate and Green Architecture", matchKey: "microclimate" },
+    { label: "算法推荐与注意力经济 · 深度阅读", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 2", level: 4, topic: "Algorithmic Feeds and the Attention Economy", matchKey: "attention economy" },
+  ],
+  ielts: [
+    { label: "Part 3 · 海洋微塑料采样讨论", exam: "ielts", skill: "listening", section: "Part 3 · 学术师生讨论", level: 3, topic: "Marine Microplastic Sampling Seminar Discussion", matchKey: "microplastic" },
+    { label: "Part 4 · 古建筑抗震声学讲座", exam: "ielts", skill: "listening", section: "Part 4 · 大学学术讲座", level: 4, topic: "Seismic Resilience in Historic Timber Structures", matchKey: "seismic" },
+    { label: "Passage 2 · 垂直农业能源效率", exam: "ielts", skill: "reading", section: "Passage 2 · 跨学科研究阅读", level: 3, topic: "Energy Economics of Vertical Farming TFNG", matchKey: "vertical farming" },
+    { label: "Passage 3 · 双语认知与决策偏差", exam: "ielts", skill: "reading", section: "Passage 3 · 深度学术思辨", level: 4, topic: "Bilingual Cognition and Decision Bias", matchKey: "bilingual cognition" },
+  ],
+};
+
 function renderDrillQuickChips() {
   const el = $("#drillAgentQuickChips");
   if (!el) return;
   const examKey = state.drill.examFilter === "ielts" ? "ielts" : "cet6";
-  const fullPool = DRILL_CHIP_POOLS[examKey] || DRILL_CHIP_POOLS.cet6;
+  const isWeb = (state.drill.sourceMode || "web_real") === "web_real";
+  const fullPool = isWeb
+    ? (DRILL_CHIP_POOLS[examKey] || DRILL_CHIP_POOLS.cet6)
+    : (DRILL_MOCK_CHIP_POOLS[examKey] || DRILL_MOCK_CHIP_POOLS.cet6);
   const outOfBankPool = fullPool.filter((item) => !isDrillCandidateInBank(item));
 
   if (!outOfBankPool.length) {
-    el.innerHTML = `<div class="hint-note">预设库外推荐已全部刷入题库！可在下方精确指定 Section 与难度继续由 AI 出题。</div>`;
+    el.innerHTML = `<div class="hint-note">${
+      isWeb
+        ? "预设真题年份已全部检索收录！可在下方输入更多年份/套别继续联网搜真题。"
+        : "预设模拟方向已全部生成！可在下方指定 Section、难度与话题继续由 AI 定制模拟卷。"
+    }</div>`;
     return;
   }
 
@@ -2070,10 +2559,11 @@ function renderDrillQuickChips() {
   for (let i = 0; i < count; i++) {
     batch.push(outOfBankPool[(start + i) % outOfBankPool.length]);
   }
+  const icon = isWeb ? "🌐" : "✨";
   el.innerHTML = batch
     .map(
       (item, idx) =>
-        `<button type="button" class="quick-action-btn drill-quick-btn" data-dqidx="${idx}">✦ ${esc(item.label)} <span style="opacity:0.7;font-size:11px;">Lv.${item.level}</span></button>`
+        `<button type="button" class="quick-action-btn drill-quick-btn" data-dqidx="${idx}">${icon} ${esc(item.label)} <span style="opacity:0.7;font-size:11px;">Lv.${item.level}</span></button>`
     )
     .join("");
   $$(".drill-quick-btn").forEach((b) => {
@@ -2094,7 +2584,9 @@ async function triggerDrillAgent(
   forcedLevel = null
 ) {
   const mainBtn = $("#drillAgentGenBtn");
-  const origMain = mainBtn.textContent;
+  const sourceMode = state.drill.sourceMode || "web_real";
+  const isWeb = sourceMode === "web_real";
+  const origMain = isWeb ? "🌐 搜真题入库" : "✨ 生成 AI 模拟卷";
   const exam = forcedExam || state.drill.examFilter || "cet6";
   const rawSec = ($("#drillAgentSection")?.value || "listening|Section C · 学术讲座").split("|");
   const skill = forcedSkill || rawSec[0] || "listening";
@@ -2102,7 +2594,7 @@ async function triggerDrillAgent(
   const targetLevel = Number(forcedLevel || $("#drillAgentLevel")?.value || 3);
 
   mainBtn.disabled = true;
-  mainBtn.textContent = "🤖 正在按分部组卷…";
+  mainBtn.textContent = isWeb ? "🌐 正在联网搜真题…" : "✨ 正在生成模拟卷…";
   if (triggerBtn && triggerBtn !== mainBtn) triggerBtn.disabled = true;
   try {
     const res = await api("/api/exam-studio/agent-drill", {
@@ -2112,6 +2604,7 @@ async function triggerDrillAgent(
         skill,
         section_type: sectionType,
         target_level: targetLevel,
+        source_mode: sourceMode,
         topic_hint: $("#drillAgentTopicInput").value.trim(),
       }),
     });
@@ -2127,9 +2620,14 @@ async function triggerDrillAgent(
     renderDrillCatalog();
     renderDrillQuickChips();
     selectDrillSet(created.id, true);
-    showToast(`🤖 已生成库外新套题（${created.section_code} · Lv.${created.difficulty_rank}）`);
+    const createdType = getExamSourceType(created);
+    showToast(
+      createdType === "web_real"
+        ? `🌐 已联网检索并收录真题入库（${created.section_code}）`
+        : `✨ 已生成 AI 高仿模拟卷（${created.section_code} · Lv.${created.difficulty_rank}）`
+    );
   } catch (err) {
-    showToast(err.message, 5000);
+    showToast(err.message, 6000);
   } finally {
     mainBtn.disabled = false;
     mainBtn.textContent = origMain;
@@ -2151,7 +2649,7 @@ function renderDrillCatalog() {
   if (!el) return;
   const list = getFilteredDrillSets();
   if (!list.length) {
-    el.innerHTML = `<div class="hint-note">当前筛选（技能 / 难度）下暂无套题，可切换筛选条件或点击右侧「🤖 AI 寻库外新真题」按指定 Section 与难度立刻生成！</div>`;
+    el.innerHTML = `<div class="hint-note">当前筛选（技能 / 难度）下暂无套题，可切换筛选条件或点击右侧「🤖 AI 高仿模拟卷」按指定 Section 与难度立刻生成！</div>`;
     return;
   }
 
@@ -2181,10 +2679,18 @@ function renderDrillCatalog() {
             const rank = d.difficulty_rank || 3;
             const sec = d.section_code || (d.skill === "listening" ? "听力" : "阅读");
             const diffLbl = d.difficulty_label || `Lv.${rank}`;
+            const stype = getExamSourceType(d);
+            const originBadgeHtml =
+              stype === "web_real"
+                ? `<span class="badge badge-web-real">🌐 联网真题</span>`
+                : stype === "ai_mock"
+                  ? `<span class="badge badge-ai-mock">AI 高仿模拟</span>`
+                  : "";
             return `
               <button type="button" class="drill-card-item ${d.id === state.drill.activeId ? "active" : ""}" data-drill-id="${esc(d.id)}">
                 <div class="drill-card-meta-row">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    ${originBadgeHtml}
                     <span class="badge ${d.skill === "listening" ? "badge-accent" : "badge-warm"}">${d.skill === "listening" ? "🎧" : "📖"} ${esc(sec)}</span>
                     <span class="badge lv-badge lv-${rank}">${renderLevelBars(rank)} ${esc(diffLbl)}</span>
                   </div>
@@ -2233,6 +2739,13 @@ function renderActiveDrill() {
   }
   stage.classList.remove("hidden");
   const rank = item.difficulty_rank || 3;
+  const stype = getExamSourceType(item);
+  if ($("#drillActiveWebRealBadge")) {
+    $("#drillActiveWebRealBadge").classList.toggle("hidden", stype !== "web_real");
+  }
+  if ($("#drillActiveMockBadge")) {
+    $("#drillActiveMockBadge").classList.toggle("hidden", stype !== "ai_mock");
+  }
   $("#drillActiveBadge").textContent = `${item.year_group} · ${item.section_code || item.badge}`;
   const lvEl = $("#drillActiveLevelBadge");
   if (lvEl) {
@@ -2243,7 +2756,11 @@ function renderActiveDrill() {
     $("#drillActiveMetaText").textContent = `${(item.questions || []).length} 题 · 建议 ${item.suggested_minutes || 6} 分钟 · ${item.word_count || 0} 词`;
   }
   $("#drillActiveTitle").textContent = item.title;
-  $("#drillActiveNote").textContent = item.source_note || "";
+  const noteEl = $("#drillActiveNote");
+  if (noteEl) {
+    const linkHtml = stype === "web_real" ? buildSafeOriginLinkHtml(item.source_url) : "";
+    noteEl.innerHTML = `${esc(item.source_note || "")}${linkHtml}`;
+  }
 
   const isListening = item.skill === "listening";
   $("#drillAudioBox").classList.toggle("hidden", !isListening);
@@ -2304,13 +2821,15 @@ function renderActiveDrill() {
 
 async function triggerExamAgentPrompt(forcedTopic = null, triggerBtn = null) {
   const btn = $("#examAgentGenBtn");
-  const origBtnText = btn.textContent;
+  const sourceMode = state.examSourceMode || "web_real";
+  const isWeb = sourceMode === "web_real";
+  const origBtnText = isWeb ? "🌐 搜真题入库" : "✨ 生成模拟题";
   const topic = forcedTopic !== null ? forcedTopic : $("#examAgentTopicInput").value.trim();
   if (forcedTopic !== null) {
     $("#examAgentTopicInput").value = forcedTopic;
   }
   btn.disabled = true;
-  btn.textContent = "寻题中…";
+  btn.textContent = isWeb ? "🌐 联网搜题中…" : "✨ 生成中…";
   if (triggerBtn && triggerBtn !== btn) triggerBtn.disabled = true;
   try {
     const res = await api("/api/exam-studio/agent-prompt", {
@@ -2319,6 +2838,7 @@ async function triggerExamAgentPrompt(forcedTopic = null, triggerBtn = null) {
         mode: state.examMode,
         topic_hint: topic,
         length_style: $("#examAgentLengthSelect").value || "standard",
+        source_mode: sourceMode,
       }),
     });
     const created = res.prompt;
@@ -2329,9 +2849,14 @@ async function triggerExamAgentPrompt(forcedTopic = null, triggerBtn = null) {
     $("#examWordCounter").textContent = "0 词";
     $("#examGradingResult").classList.add("hidden");
     completeStarterTask("exam");
-    showToast(`🤖 已生成新题：${created.title}`);
+    const createdType = getExamSourceType(created);
+    showToast(
+      createdType === "web_real"
+        ? `🌐 已联网收录真题入库：${created.title}`
+        : `✨ 已生成 AI 定制模拟题：${created.title}`
+    );
   } catch (err) {
-    showToast(err.message, 5000);
+    showToast(err.message, 6000);
   } finally {
     btn.disabled = false;
     btn.textContent = origBtnText;
@@ -2343,11 +2868,15 @@ function updateSpeakingBrowserSupport() {
   const el = $("#speakingBrowserSupport");
   if (!el) return;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const hasMic = Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== "undefined");
   if (SR) {
-    el.textContent = "✓ 浏览器支持 Google/Edge 原生实时语音识别";
+    el.textContent = "✓ 支持实时语音识别（弱网/受限环境自动降级为录音转写模式）";
+    el.style.color = "var(--accent)";
+  } else if (hasMic) {
+    el.textContent = "🎙 已适配跨端录音转写模式（iOS Safari / 微信直接录音，说完自动转写）";
     el.style.color = "var(--accent)";
   } else {
-    el.textContent = "⚠ 当前浏览器不支持内置语音识别（推荐 Chrome / Edge，也可直接打字模拟对话）";
+    el.textContent = "⚠ 当前环境不支持麦克风录音（请使用 HTTPS 站点或直接打字模拟对话）";
     el.style.color = "var(--warm)";
   }
 }
@@ -2366,24 +2895,25 @@ function populateExamPrompts(selectId = null) {
 
   const lenSel = $("#examAgentLengthSelect");
   if (mode === "cet6_translation") {
-    $("#examPromptInputLabel").textContent = "六级翻译中文原文（可直接修改、粘贴真题，或点上方智能体指定年份寻真题）";
+    $("#examPromptInputLabel").textContent = "六级翻译中文原文（可直接修改、粘贴真题，或用上方 AI 定制模拟题）";
     $("#examAnswerLabel").textContent = "你的英文译文";
     lenSel.innerHTML = `
-      <option value="standard">标准真题 (~180字)</option>
+      <option value="standard">标准篇幅 (~180字)</option>
       <option value="extended">加长强化 (~240字)</option>
     `;
   } else if (mode === "cet6_writing") {
-    $("#examPromptInputLabel").textContent = "六级写作题目（可直接修改、粘贴真题，或点上方智能体指定年份寻真题）";
+    $("#examPromptInputLabel").textContent = "六级写作题目（可直接修改、粘贴真题，或用上方 AI 定制模拟题）";
     $("#examAnswerLabel").textContent = "你的六级英文作文（建议 150+ 词）";
     lenSel.innerHTML = `<option value="standard">标准六级 (150+词)</option>`;
   } else {
-    $("#examPromptInputLabel").textContent = "雅思写作题目（Task 1 / Task 2，支持指定剑桥真题或任意话题）";
+    $("#examPromptInputLabel").textContent = "雅思写作题目（Task 1 / Task 2，支持粘贴真题或 AI 定制模拟题）";
     $("#examAnswerLabel").textContent = "你的雅思英文作文（Task 2 建议 250+ 词，也可先交单段精批）";
     lenSel.innerHTML = `
       <option value="standard">IELTS Task 2 议论文</option>
       <option value="task1">IELTS Task 1 图表描述</option>
     `;
   }
+  syncExamSourceModeUI();
   renderExamQuickChips();
   applySelectedExamPrompt();
 }
@@ -2391,7 +2921,11 @@ function populateExamPrompts(selectId = null) {
 function renderExamQuickChips() {
   const chipsEl = $("#examAgentQuickChips");
   if (!chipsEl) return;
-  const rawPool = EXAM_CHIP_POOLS[state.examMode] || EXAM_CHIP_POOLS.ielts_writing;
+  const isWeb = (state.examSourceMode || "web_real") === "web_real";
+  const allPool = EXAM_CHIP_POOLS[state.examMode] || EXAM_CHIP_POOLS.ielts_writing;
+  const isYearChip = (q) => /20\d{2}年|剑桥雅思/.test(q);
+  const modePool = allPool.filter((q) => (isWeb ? isYearChip(q) : !isYearChip(q)));
+  const rawPool = modePool.length ? modePool : allPool;
   const existingHay = state.examPrompts
     .filter((p) => p.mode === state.examMode)
     .map((p) => `${p.badge || ""} ${p.title || ""} ${p.prompt || ""} ${p.source_zh || ""}`.toLowerCase())
@@ -2432,6 +2966,8 @@ function renderExamQuickChips() {
 function applySelectedExamPrompt() {
   const val = $("#examPromptSelect").value;
   if (val === "__custom__") {
+    if ($("#examPromptWebRealBadge")) $("#examPromptWebRealBadge").classList.add("hidden");
+    if ($("#examPromptMockBadge")) $("#examPromptMockBadge").classList.add("hidden");
     $("#examPromptInput").value = "";
     $("#examPromptTip").textContent = "直接粘贴你正在练习的雅思写作题、六级写作题或六级中文翻译原文即可。";
     $("#examPromptInput").focus();
@@ -2439,8 +2975,20 @@ function applySelectedExamPrompt() {
   }
   const item = state.examPrompts.find((p) => p.id === val);
   if (!item) return;
+  const stype = getExamSourceType(item);
+  if ($("#examPromptWebRealBadge")) {
+    $("#examPromptWebRealBadge").classList.toggle("hidden", stype !== "web_real");
+  }
+  if ($("#examPromptMockBadge")) {
+    $("#examPromptMockBadge").classList.toggle("hidden", stype !== "ai_mock");
+  }
   $("#examPromptInput").value = item.mode === "cet6_translation" ? item.source_zh : item.prompt;
-  $("#examPromptTip").textContent = item.tip ? `备考提示：${item.tip}` : "";
+  const tipEl = $("#examPromptTip");
+  if (tipEl) {
+    const baseTip = item.tip ? `备考提示：${item.tip}` : "";
+    const linkHtml = stype === "web_real" ? buildSafeOriginLinkHtml(item.source_url) : "";
+    tipEl.innerHTML = `${esc(baseTip)}${linkHtml}`;
+  }
 }
 
 function renderExamGradingResult(feedback) {
@@ -2721,6 +3269,10 @@ function stopSpeakingRecording() {
   sp.isRecording = false;
   clearInterval(sp.recTimerId);
   sp.recTimerId = null;
+  if (sp.asrWatchdogId) {
+    clearTimeout(sp.asrWatchdogId);
+    sp.asrWatchdogId = null;
+  }
 
   if (sp.recognition) {
     try {
@@ -2740,7 +3292,9 @@ function stopSpeakingRecording() {
   $("#speakingRecTimer").classList.remove("recording");
   $("#speakingInterimLine").classList.add("hidden");
   $("#speakingInterimLine").textContent = "";
-  $("#speakingAsrStatus").textContent = `录音已停止（本轮累计 ${Math.round(sp.recElapsedSec)} 秒），可直接修改文字或点击右侧「提交回答」。`;
+  if (!sp.asrFallbackMode) {
+    $("#speakingAsrStatus").textContent = `录音已停止（本轮累计 ${Math.round(sp.recElapsedSec)} 秒），可直接修改文字或点击右侧「提交回答」。`;
+  }
 }
 
 async function startSpeakingRecording() {
@@ -2752,20 +3306,28 @@ async function startSpeakingRecording() {
   stopAudio();
 
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    showToast("当前浏览器不支持原生英文语音识别，建议使用 Chrome / Edge，或直接打字作答", 4500);
+  const hasMediaRec = Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== "undefined");
+  if (!SR && !hasMediaRec) {
+    showToast("当前浏览器不支持语音识别与录音（请在 HTTPS 站点使用，或直接打字作答）", 4500);
     return;
   }
 
   sp.isRecording = true;
   sp.recStartTs = Date.now();
   sp.audioChunks = [];
+  sp.asrFallbackMode = false;
+  sp.turnNativeGotText = false;
+  sp.audioMimeType = "audio/webm";
+  sp.audioExt = "webm";
+
   $("#speakingMicBtn").classList.add("btn-recording");
   $("#speakingMicBtn").textContent = "⏹ 停止录音";
   $("#speakingRecTimer").classList.add("recording");
-  $("#speakingAsrStatus").textContent = "🎙 正在通过浏览器语音引擎实时聆听英语…";
+  $("#speakingAsrStatus").textContent = SR
+    ? "🎙 正在通过浏览器语音引擎实时聆听英语…"
+    : "🎙 录音转写模式：请开始说英语，说完后点「停止录音」自动转写…";
   $("#speakingInterimLine").classList.remove("hidden");
-  $("#speakingInterimLine").textContent = "Listening…";
+  $("#speakingInterimLine").textContent = SR ? "Listening…" : "Recording…";
 
   clearInterval(sp.recTimerId);
   const baseElapsed = sp.recElapsedSec || 0;
@@ -2774,28 +3336,86 @@ async function startSpeakingRecording() {
     $("#speakingRecTimer").textContent = formatSecClock(sp.recElapsedSec);
   }, 250);
 
-  // Optional parallel local audio capture so candidate can replay their own pronunciation
-  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  let mediaReady = false;
+  if (hasMediaRec) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream);
+      const { recorder: mr, mimeType, ext } = createAdaptiveMediaRecorder(stream);
       sp.mediaRecorder = mr;
+      sp.audioMimeType = mimeType;
+      sp.audioExt = ext;
+      mediaReady = true;
       mr.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) sp.audioChunks.push(e.data);
       };
-      mr.onstop = () => {
+      mr.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        if (sp.audioChunks.length) {
-          const blob = new Blob(sp.audioChunks, { type: "audio/webm" });
-          sp.lastAudioUrl = URL.createObjectURL(blob);
-          $("#speakingSelfAudio").src = sp.lastAudioUrl;
-          $("#speakingSelfAudioWrap").classList.remove("hidden");
+        if (!sp.audioChunks.length) return;
+        const blob = new Blob(sp.audioChunks, { type: sp.audioMimeType || "audio/webm" });
+        sp.lastAudioUrl = URL.createObjectURL(blob);
+        $("#speakingSelfAudio").src = sp.lastAudioUrl;
+        $("#speakingSelfAudioWrap").classList.remove("hidden");
+
+        // Automatically transcribe via /api/asr when in fallback mode or if Web Speech yielded nothing
+        if ((sp.asrFallbackMode || !sp.turnNativeGotText) && blob.size > 256) {
+          $("#speakingAsrStatus").textContent = "⏳ 正在将录音转写为英文文本…";
+          try {
+            const lang = $("#speakingAsrLang").value || "en-GB";
+            const text = await uploadAudioForAsr(blob, sp.audioMimeType, sp.audioExt, lang);
+            if (text) {
+              const box = $("#speakingAnswerInput");
+              box.value = (box.value.trim() ? box.value.trim() + " " : "") + text;
+              updateSpeakingWordCount();
+              $("#speakingAsrStatus").textContent = `✓ 录音转写完成（累计 ${Math.round(sp.recElapsedSec)} 秒），可核对后提交回答。`;
+              showToast("语音转写已填入回答框");
+            } else {
+              $("#speakingAsrStatus").textContent = "录音已保存，但未识别到清晰英文，请靠近麦克风重试或直接输入。";
+            }
+          } catch (err) {
+            $("#speakingAsrStatus").textContent = "⚠ 录音转写失败：" + err.message;
+            showToast(err.message, 5000);
+          }
         }
       };
       mr.start();
-    } catch (_) {
-      // Microphone stream failed or declined; SpeechRecognition will report status cleanly
+    } catch (err) {
+      if (!SR) {
+        showToast("无法开启麦克风：" + err.message, 4500);
+        stopSpeakingRecording();
+        return;
+      }
     }
+  }
+
+  const switchSpeakingToFallback = (reasonLabel = "") => {
+    if (sp.asrFallbackMode) return;
+    if (sp.asrWatchdogId) {
+      clearTimeout(sp.asrWatchdogId);
+      sp.asrWatchdogId = null;
+    }
+    if (sp.recognition) {
+      try {
+        sp.recognition.onend = null;
+        sp.recognition.stop();
+      } catch (_) {}
+      sp.recognition = null;
+    }
+    if (!mediaReady) {
+      $("#speakingAsrStatus").textContent = `⚠ 语音识别不可用（${reasonLabel || "麦克风未就绪"}），请允许麦克风权限或直接打字回答`;
+      showToast("当前浏览器未能启用语音识别，请允许麦克风权限或直接打字", 4500);
+      stopSpeakingRecording();
+      return;
+    }
+    sp.asrFallbackMode = true;
+    $("#speakingAsrStatus").textContent = "🎙 录音转写模式：请继续说英语，说完后点「停止录音」自动转写…";
+    $("#speakingInterimLine").textContent = "Recording (录音转写模式)…";
+    showToast("当前环境已切换为录音转写模式", 2800);
+  };
+
+  if (!SR) {
+    sp.asrFallbackMode = true;
+    showToast("当前环境已切换为录音转写模式", 2800);
+    return;
   }
 
   const startRecInstance = () => {
@@ -2804,8 +3424,18 @@ async function startSpeakingRecording() {
     rec.continuous = true;
     rec.interimResults = true;
     sp.recognition = rec;
+    let started = false;
+
+    rec.onstart = () => {
+      started = true;
+      if (sp.asrWatchdogId) {
+        clearTimeout(sp.asrWatchdogId);
+        sp.asrWatchdogId = null;
+      }
+    };
 
     rec.onresult = (ev) => {
+      started = true;
       let interim = "";
       let finalAdded = "";
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -2817,6 +3447,7 @@ async function startSpeakingRecording() {
         }
       }
       if (finalAdded.trim()) {
+        sp.turnNativeGotText = true;
         const box = $("#speakingAnswerInput");
         box.value = (box.value.trim() ? box.value.trim() + " " : "") + finalAdded.trim();
         updateSpeakingWordCount();
@@ -2826,32 +3457,39 @@ async function startSpeakingRecording() {
 
     rec.onerror = (ev) => {
       if (ev.error === "no-speech") return;
-      const map = {
-        network: "浏览器未能连上 Google 语音识别服务器（Chrome 国内直连易受限，可开启网络代理或换用 Edge，也可直接手动输入回答）",
-        "not-allowed": "麦克风权限被拒绝，请在浏览器地址栏允许麦克风权限",
-        "audio-capture": "未检测到可用麦克风设备",
-      };
-      $("#speakingAsrStatus").textContent = "⚠ " + (map[ev.error] || `语音识别提示：${ev.error}`);
-      showToast(map[ev.error] || `语音识别出错：${ev.error}`, 5000);
-      stopSpeakingRecording();
+      if (ev.error === "not-allowed") {
+        $("#speakingAsrStatus").textContent = "⚠ 麦克风权限被拒绝，请在浏览器地址栏允许麦克风权限";
+        showToast("麦克风权限被拒绝，请允许麦克风后重试", 4500);
+        stopSpeakingRecording();
+        return;
+      }
+      if (ev.error === "network" || ev.error === "service-not-allowed" || ev.error === "service-not-available") {
+        switchSpeakingToFallback(ev.error);
+        return;
+      }
+      switchSpeakingToFallback(ev.error);
     };
 
     rec.onend = () => {
-      // Auto-restart continuous session if browser silently pauses mid-speech (common in Part 2)
-      if (state.speaking.isRecording) {
+      if (state.speaking.isRecording && !state.speaking.asrFallbackMode) {
         try {
           startRecInstance();
         } catch (_) {
-          stopSpeakingRecording();
+          switchSpeakingToFallback("restart-failed");
         }
       }
     };
 
     try {
       rec.start();
+      clearTimeout(sp.asrWatchdogId);
+      sp.asrWatchdogId = setTimeout(() => {
+        if (!started && state.speaking.isRecording && !state.speaking.asrFallbackMode) {
+          switchSpeakingToFallback("timeout");
+        }
+      }, 3500);
     } catch (err) {
-      showToast("启动语音识别失败：" + err.message, 4000);
-      stopSpeakingRecording();
+      switchSpeakingToFallback(err.message);
     }
   };
 
@@ -2964,15 +3602,34 @@ function bindEvents() {
   $("#statDue").addEventListener("click", () => setMainView("cards"));
   $("#unifiedMenuBtn").addEventListener("click", (e) => {
     e.stopPropagation();
+    closeHelpMenu();
     const pop = $("#unifiedMenuPopover");
     const willOpen = pop.classList.contains("hidden");
     pop.classList.toggle("hidden", !willOpen);
     $("#unifiedMenuBtn").classList.toggle("menu-open", willOpen);
   });
+  $("#helpMenuBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = $("#helpMenuPopover");
+    const willOpen = pop.classList.contains("hidden");
+    closeUnifiedMenu();
+    pop.classList.toggle("hidden", !willOpen);
+    $("#helpMenuBtn").classList.toggle("menu-open", willOpen);
+    $("#helpMenuBtn").setAttribute("aria-expanded", String(willOpen));
+  });
   document.addEventListener("click", (e) => {
     const pop = $("#unifiedMenuPopover");
     if (pop && !pop.classList.contains("hidden") && !pop.contains(e.target) && e.target !== $("#unifiedMenuBtn")) {
       closeUnifiedMenu();
+    }
+    const helpPop = $("#helpMenuPopover");
+    if (
+      helpPop &&
+      !helpPop.classList.contains("hidden") &&
+      !helpPop.contains(e.target) &&
+      e.target !== $("#helpMenuBtn")
+    ) {
+      closeHelpMenu();
     }
   });
   $$("[data-palette-pick]").forEach((btn) => {
@@ -2981,37 +3638,20 @@ function bindEvents() {
     });
   });
 
-  // Plan A: First-Time 3-Second Goal Guide Modal + 3-Slide Visual Tour
+  // First visit shows only the 3-choice welcome guide; all secondary help is on demand via "?".
   $("#reopenWelcomeBtn").addEventListener("click", () => {
     closeUnifiedMenu();
     maybeShowWelcomeGuide(true);
   });
-  $("#reopenTourBtn").addEventListener("click", () => {
-    closeUnifiedMenu();
-    openVisualTour(0, false);
-  });
+  $("#openHelpGuideBtn").addEventListener("click", () => openHelp("guide"));
+  $("#openHelpTourBtn").addEventListener("click", () => openHelp("tour"));
+  $("#openHelpStarterBtn").addEventListener("click", () => openHelp("starter"));
+  $$("[data-help-tab]").forEach((btn) =>
+    btn.addEventListener("click", () => setHelpTab(btn.dataset.helpTab))
+  );
   $$("[data-dismiss-tip]").forEach((btn) => {
     btn.addEventListener("click", () => dismissContextTip(btn.dataset.dismissTip));
   });
-  if ($("#starterToggleBtn")) {
-    $("#starterToggleBtn").addEventListener("click", () => {
-      $("#starterPanel").classList.toggle("hidden");
-    });
-  }
-  if ($("#starterMinimizeBtn")) {
-    $("#starterMinimizeBtn").addEventListener("click", () => {
-      $("#starterPanel").classList.add("hidden");
-    });
-  }
-  if ($("#starterDismissBtn")) {
-    $("#starterDismissBtn").addEventListener("click", () => {
-      localStorage.setItem("nh_starter_v1_off", "1");
-      renderStarterWidget();
-      showToast("已收起新手清单（随时可在右上角 ⚙ 重看 4 图导览）");
-    });
-  }
-  $("#closeTourBtn").addEventListener("click", () => closeVisualTour(false));
-  $("#skipTourBtn").addEventListener("click", () => closeVisualTour(tourProceedToGoalPicker));
   $("#tourPrevBtn").addEventListener("click", () => {
     if (tourIndex > 0) {
       tourIndex -= 1;
@@ -3023,7 +3663,7 @@ function bindEvents() {
       tourIndex += 1;
       renderTourSlide();
     } else {
-      closeVisualTour(tourProceedToGoalPicker);
+      closeHelp();
     }
   });
   $$("#tourDots .tour-dot").forEach((d) =>
@@ -3255,22 +3895,126 @@ function bindEvents() {
     const words = e.target.value.trim() ? e.target.value.trim().split(/\s+/).length : 0;
     $("#wordCounter").textContent = `${words} 词`;
   });
-  $("#dictateBtn").addEventListener("click", () => {
+  $("#dictateBtn").addEventListener("click", async () => {
+    const btn = $("#dictateBtn");
+    // If currently recording in MediaRecorder fallback mode, click again stops & transcribes
+    if (state.dictateRec && state.dictateRec.state === "recording") {
+      btn.disabled = true;
+      btn.textContent = "⏳ 正在转写…";
+      try {
+        state.dictateRec.stop();
+      } catch (_) {
+        btn.disabled = false;
+        btn.textContent = "🎙 口语转写";
+      }
+      return;
+    }
+
+    const lang = state.voice.startsWith("en-GB") ? "en-GB" : "en-US";
+    const startDictateFallback = async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+        showToast("当前浏览器不支持录音转写，请直接键盘输入");
+        btn.textContent = "🎙 口语转写";
+        return;
+      }
+      try {
+        showToast("当前环境已切换为录音转写模式", 2600);
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const { recorder: mr, mimeType, ext } = createAdaptiveMediaRecorder(stream);
+        const chunks = [];
+        mr.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunks.push(e.data);
+        };
+        mr.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          state.dictateRec = null;
+          btn.classList.remove("btn-recording");
+          const blob = new Blob(chunks, { type: mimeType || "audio/webm" });
+          try {
+            const text = await uploadAudioForAsr(blob, mimeType, ext, lang);
+            if (text) {
+              const box = $("#writingInput");
+              box.value = (box.value ? box.value.trim() + " " : "") + text;
+              box.dispatchEvent(new Event("input"));
+              showToast("录音转写已填入");
+            } else {
+              showToast("未识别到清晰英文，请靠近麦克风重试");
+            }
+          } catch (err) {
+            showToast(err.message, 5000);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "🎙 口语转写";
+          }
+        };
+        state.dictateRec = mr;
+        mr.start();
+        btn.classList.add("btn-recording");
+        btn.textContent = "⏹ 停止并转写";
+      } catch (err) {
+        showToast("无法开启麦克风：" + err.message);
+        btn.textContent = "🎙 口语转写";
+      }
+    };
+
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { showToast("当前浏览器不支持原生英文语音转写（推荐 Edge / Chrome）"); return; }
+    if (!SR) {
+      await startDictateFallback();
+      return;
+    }
+
     const rec = new SR();
-    rec.lang = state.voice.startsWith("en-GB") ? "en-GB" : "en-US";
+    rec.lang = lang;
     rec.interimResults = false;
-    $("#dictateBtn").textContent = "🎙 正在聆听英文…";
+    let started = false;
+    let fellBack = false;
+    btn.textContent = "🎙 正在聆听英文…";
+
+    const watchdog = setTimeout(() => {
+      if (!started && !fellBack) {
+        fellBack = true;
+        try { rec.stop(); } catch (_) {}
+        startDictateFallback();
+      }
+    }, 3500);
+
+    rec.onstart = () => {
+      started = true;
+      clearTimeout(watchdog);
+    };
     rec.onresult = (ev) => {
+      started = true;
+      clearTimeout(watchdog);
       const box = $("#writingInput");
       box.value = (box.value ? box.value.trim() + " " : "") + ev.results[0][0].transcript;
       box.dispatchEvent(new Event("input"));
       showToast("语音转写已填入");
     };
-    rec.onerror = (ev) => showToast("语音转写出错：" + ev.error);
-    rec.onend = () => ($("#dictateBtn").textContent = "🎙 口语转写");
-    rec.start();
+    rec.onerror = (ev) => {
+      clearTimeout(watchdog);
+      if (ev.error === "network" || ev.error === "service-not-allowed" || ev.error === "service-not-available") {
+        if (!fellBack) {
+          fellBack = true;
+          try { rec.stop(); } catch (_) {}
+          startDictateFallback();
+        }
+        return;
+      }
+      if (ev.error !== "aborted") {
+        showToast("语音转写出错：" + ev.error);
+      }
+    };
+    rec.onend = () => {
+      clearTimeout(watchdog);
+      if (!fellBack) btn.textContent = "🎙 口语转写";
+    };
+    try {
+      rec.start();
+    } catch (_) {
+      clearTimeout(watchdog);
+      fellBack = true;
+      await startDictateFallback();
+    }
   });
 
   $("#gradeWritingBtn").addEventListener("click", async () => {
@@ -3387,10 +4131,19 @@ function bindEvents() {
     updateKeyStatusText();
     $("#importModal").classList.remove("hidden");
   });
-  $("#openGuideBtn").addEventListener("click", () => {
-    closeUnifiedMenu();
-    $("#guideModal").classList.remove("hidden");
-  });
+  if ($("#openLocalExeModalBtn")) {
+    $("#openLocalExeModalBtn").addEventListener("click", () => {
+      closeUnifiedMenu();
+      closeHelpMenu();
+      $("#localExeModal").classList.remove("hidden");
+    });
+  }
+  if ($("#confirmDownloadExeBtn")) {
+    $("#confirmDownloadExeBtn").addEventListener("click", () => {
+      $("#localExeModal").classList.add("hidden");
+      showToast("正在下载本地免安装整合包（26.6MB），解压后双击 EXE 即可自动生成桌面快捷方式", 4000);
+    });
+  }
   $("#openNewCardBtn").addEventListener("click", () => {
     $("#newCardFront").value = "";
     $("#newCardBack").value = "";
@@ -3625,6 +4378,14 @@ function bindEvents() {
   });
 
   $("#examPromptSelect").addEventListener("change", applySelectedExamPrompt);
+  $$("#examSourceModeToggle .seg-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.examSourceMode = b.dataset.smode === "ai_mock" ? "ai_mock" : "web_real";
+      state.examChipBatch = 0;
+      syncExamSourceModeUI();
+      renderExamQuickChips();
+    })
+  );
   $("#refreshExamChipsBtn").addEventListener("click", () => {
     state.examChipBatch += 1;
     renderExamQuickChips();
@@ -3632,6 +4393,14 @@ function bindEvents() {
   $("#examAgentGenBtn").addEventListener("click", () => triggerExamAgentPrompt(null, $("#examAgentGenBtn")));
 
   // Dedicated Listening & Reading Drill Bank bindings
+  $$("#drillSourceModeToggle .seg-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.drill.sourceMode = b.dataset.smode === "ai_mock" ? "ai_mock" : "web_real";
+      state.drill.chipBatch = 0;
+      syncDrillSourceModeUI();
+      renderDrillQuickChips();
+    })
+  );
   $("#refreshDrillChipsBtn").addEventListener("click", () => {
     state.drill.chipBatch += 1;
     renderDrillQuickChips();
@@ -3716,6 +4485,8 @@ function bindEvents() {
     state.drill.submitted = true;
     state.drill.showScript = true;
     renderActiveDrill();
+    dismissContextTip("exam");
+    completeStarterTask("exam");
     showToast("✅ 已完成自动判分，下方已展开逐题原文解析！");
   });
   $("#examAnswerInput").addEventListener("input", (e) => {
@@ -3754,6 +4525,8 @@ function bindEvents() {
       });
       state.examActiveModelTab = "polished";
       renderExamGradingResult(res.record.feedback);
+      dismissContextTip("exam");
+      completeStarterTask("exam");
       await loadExamHistory();
       showToast("考官级精批完成！");
     } catch (err) {

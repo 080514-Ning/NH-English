@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261217v12" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261219v15" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -45,9 +45,32 @@
     <div class="topbar-actions right-min-actions">
       <button class="stat-pill stat-pill-btn hide-md" id="statDue" title="点击进入今日卡片复习">待复习 0 卡</button>
       <span class="hidden" id="statDone">已闭环 0 篇</span>
+      <div class="help-menu-wrap">
+        <button class="icon-btn help-menu-btn" id="helpMenuBtn" type="button" title="帮助与导览" aria-label="打开帮助与导览" aria-haspopup="true" aria-expanded="false">?</button>
+        <div class="unified-menu help-menu hidden" id="helpMenuPopover" role="menu">
+          <div class="um-section">
+            <div class="um-head-row">
+              <span class="um-label">帮助与导览</span>
+              <span class="um-cur-palette">按需查看</span>
+            </div>
+            <button type="button" class="um-row" id="openHelpGuideBtn" role="menuitem">
+              <span>🗺 能力提升地图</span>
+              <span class="um-meta">查看 →</span>
+            </button>
+            <button type="button" class="um-row" id="openHelpTourBtn" role="menuitem">
+              <span>🖼 4 图功能全景导览</span>
+              <span class="um-meta">4 张图 →</span>
+            </button>
+            <button type="button" class="um-row" id="openHelpStarterBtn" role="menuitem">
+              <span>✨ 新手 3 步上手</span>
+              <span class="um-meta" data-starter-count>0 / 3</span>
+            </button>
+          </div>
+        </div>
+      </div>
       <button class="icon-btn" id="themeToggleBtn" title="切换浅色纸面 / 深色暗夜" aria-label="切换明暗主题">◐</button>
       <div class="unified-menu-wrap">
-        <button class="icon-btn" id="unifiedMenuBtn" title="书房配色、口令、AI 设置与指南" aria-label="打开更多菜单">⚙</button>
+        <button class="icon-btn" id="unifiedMenuBtn" title="书房配色、口令与 AI 设置" aria-label="打开书房设置">⚙</button>
         <div class="unified-menu hidden" id="unifiedMenuPopover">
           <div class="um-section">
             <div class="um-head-row">
@@ -70,22 +93,14 @@
               <span>🔑 AI 模型与密钥</span>
               <span class="um-pill-ok" id="umAiStatusBadge">设置</span>
             </button>
-            <button type="button" class="um-row" id="openGuideBtn">
-              <span>🗺 能力提升地图</span>
-              <span class="um-meta">说明 →</span>
-            </button>
-            <button type="button" class="um-row" id="reopenTourBtn">
-              <span>🖼 4 图功能全景导览</span>
-              <span class="um-meta">4 张图 →</span>
-            </button>
             <button type="button" class="um-row" id="reopenWelcomeBtn">
               <span>🎯 快捷选择今日目标</span>
               <span class="um-meta">3 选 1 →</span>
             </button>
-            <a class="um-row" href="https://github.com/080514-Ning/NH-English/releases/latest/download/NH_English_Windows_OneClick.zip" target="_blank" rel="noopener" style="text-decoration:none;">
+            <button type="button" class="um-row" id="openLocalExeModalBtn">
               <span>💻 下载本地免安装整合包 (EXE)</span>
-              <span class="um-meta">26.6MB 直连 ↓</span>
-            </a>
+              <span class="um-meta">说明与下载 →</span>
+            </button>
           </div>
           <div class="um-section um-foot-stats">
             <span id="umStatsSummary">已闭环 0 篇 · 待复习 0 卡</span>
@@ -146,7 +161,7 @@
     <main class="studio" id="studioMain">
       <!-- Contextual One-Time Micro-Tip: Daily Reading -->
       <div class="ctx-tip-banner hidden" id="tipBannerReading">
-        <span>💡 <strong>日常精听精读提示：</strong>单击句子可自由切换盲听/原文；拖选任意<strong>单个单词</strong>直接查牛津风格双解并入卡，拖选短语/句子由 AI 结合原句精讲。</span>
+        <span>💡 <strong>精听精读：</strong>点句可切换盲听与原文，拖选单词或短语即可查词、精讲并入卡。</span>
         <button type="button" class="ctx-tip-close" data-dismiss-tip="reading" aria-label="关闭提示">✕</button>
       </div>
 
@@ -303,7 +318,7 @@
       <!-- DEDICATED VIEW: Standalone Flashcard Review & Mobile Sync Center -->
       <section class="cards-studio-view hidden" id="cardsStudioView">
         <div class="ctx-tip-banner hidden" id="tipBannerCards">
-          <span>💡 <strong>刷卡与手机同步提示：</strong>电脑按 <kbd>Space</kbd> 翻面、<kbd>1/2/3</kbd> 按「困难 / 模糊 / 轻松」三档打分（按钮直接预告下次复习天数）；点右上「📱 手机同步」扫码后，电脑关机或断网都能在手机离线刷卡。</span>
+          <span>💡 <strong>卡片复习：</strong>按 Space 翻面，再按 1 / 2 / 3 完成一次复习评分。</span>
           <button type="button" class="ctx-tip-close" data-dismiss-tip="cards" aria-label="关闭提示">✕</button>
         </div>
         <div class="exam-studio-head">
@@ -333,6 +348,7 @@
                 <option value="CET-6">CET-6</option>
                 <option value="Academic">Academic</option>
                 <option value="Highlight">全站划词</option>
+                <option value="微输出改写">微输出改写</option>
                 <option value="IELTS Writing">雅思写作</option>
                 <option value="CET-6 Trans">六级翻译</option>
                 <option value="CET-6 Writing">六级写作</option>
@@ -373,7 +389,7 @@
       <!-- DEDICATED VIEW: IELTS & CET-6 Exam & Practice Drill Studio -->
       <section class="exam-studio-view hidden" id="examStudioView">
         <div class="ctx-tip-banner hidden" id="tipBannerExam">
-          <span>💡 <strong>真题考场提示：</strong>左侧精读目录已自动隐藏、电脑端自动分屏；听读刷题已拆分为「六级 / 雅思」两板块，右侧 AI 按钮专找库外空白年份真题，做题正文同样支持划词入卡。</span>
+          <span>💡 <strong>真题考场：</strong>作答后交卷即可查看答案与解析，原文也支持划词入卡。</span>
           <button type="button" class="ctx-tip-close" data-dismiss-tip="exam" aria-label="关闭提示">✕</button>
         </div>
         <div class="exam-studio-head">
@@ -437,19 +453,23 @@
                 <div id="drillSetCatalog" class="drill-catalog-list"></div>
               </div>
 
-              <!-- Right Column: AI Agent Discovering NEW Out-of-Bank Past Exams by Exact Section & Level -->
+              <!-- Right Column: Dual-Mode Exam Sourcing (Web Real Past Papers + AI Custom Mock) -->
               <div class="card-surface split-col">
                 <div class="agent-bar-head-row">
-                  <div class="agent-bar-title">🤖 AI 寻库外新真题（自动避开已有年份与 Section）</div>
-                  <button type="button" class="btn btn-xs btn-subtle" id="refreshDrillChipsBtn">↻ 换一批库外推荐</button>
+                  <div class="agent-bar-title" id="drillAgentTitle">🌐 联网搜真题 / ✨ AI 高仿模拟</div>
+                  <button type="button" class="btn btn-xs btn-subtle" id="refreshDrillChipsBtn">↻ 换一批推荐</button>
                 </div>
-                <p class="hint-note" style="margin:0 0 12px;">
-                  以下推荐均已自动排除库里已有的年份/分部空白，点一下立刻按真实试卷分部与难度组卷开刷：
+                <div class="segmented source-mode-toggle" id="drillSourceModeToggle" style="margin:8px 0 10px;">
+                  <button type="button" class="seg-btn active" data-smode="web_real">🌐 联网搜真题（入库）</button>
+                  <button type="button" class="seg-btn" data-smode="ai_mock">✨ AI 高仿模拟卷</button>
+                </div>
+                <p class="hint-note" id="drillAgentModeHint" style="margin:0 0 12px;">
+                  联网实时检索公开历年真题网页并整理入你的题库（保留真题原貌与出处链接，绝不编造；若搜不到可一键切到「AI 高仿模拟卷」）：
                 </p>
                 <div class="quick-topic-chips" id="drillAgentQuickChips" style="margin-bottom:14px;"></div>
 
                 <div class="drill-custom-gen-box">
-                  <div class="label-muted" style="font-weight:600;margin-bottom:8px;">或精确指定你想练的具体 Section / 难度 / 年份：</div>
+                  <div class="label-muted" id="drillCustomBoxLabel" style="font-weight:600;margin-bottom:8px;">或指定具体年份 / Section 联网检索入库：</div>
                   <div class="agent-bar-controls" style="margin-bottom:8px;">
                     <select id="drillAgentSection" class="select-compact" style="flex:1;min-width:170px;"></select>
                     <select id="drillAgentLevel" class="select-compact" title="目标难度">
@@ -460,8 +480,8 @@
                     </select>
                   </div>
                   <div class="agent-bar-controls">
-                    <input id="drillAgentTopicInput" class="input-field" placeholder="如：2023年6月六级 / 人工智能伦理（留空自动选题）" />
-                    <button class="btn btn-primary" id="drillAgentGenBtn">生成并开刷</button>
+                    <input id="drillAgentTopicInput" class="input-field" placeholder="如：2024年12月六级听力 / 2023年6月六级阅读（联网检索并收录入库）" />
+                    <button class="btn btn-primary" id="drillAgentGenBtn">🌐 搜真题入库</button>
                   </div>
                 </div>
               </div>
@@ -473,6 +493,8 @@
             <div class="card-surface drill-active-topbar">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <button type="button" class="btn btn-xs btn-subtle" id="drillBackToHubBtn">← 返回套卷目录</button>
+                <span class="badge badge-web-real hidden" id="drillActiveWebRealBadge">🌐 联网真题</span>
+                <span class="badge badge-ai-mock hidden" id="drillActiveMockBadge">AI 高仿模拟</span>
                 <span class="badge badge-accent" id="drillActiveBadge"></span>
                 <span class="badge lv-badge" id="drillActiveLevelBadge"></span>
                 <span class="label-muted" id="drillActiveMetaText"></span>
@@ -520,13 +542,17 @@
             <div class="card-surface split-pane">
               <div class="agent-prompt-bar">
                 <div class="agent-bar-head-row">
-                  <div class="agent-bar-title">🤖 寻库外新真题（点击按钮直接出题）</div>
+                  <div class="agent-bar-title" id="examAgentTitle">🌐 联网搜真题 / ✨ AI 定制模拟</div>
                   <button type="button" class="btn btn-xs btn-subtle" id="refreshExamChipsBtn">↻ 换一批</button>
                 </div>
+                <div class="segmented source-mode-toggle" id="examSourceModeToggle" style="margin:6px 0 8px;">
+                  <button type="button" class="seg-btn active" data-smode="web_real">🌐 联网搜真题（入库）</button>
+                  <button type="button" class="seg-btn" data-smode="ai_mock">✨ AI 定制模拟题</button>
+                </div>
                 <div class="agent-bar-controls">
-                  <input id="examAgentTopicInput" class="input-field" placeholder="指定年份如 2025年12月六级 / 剑桥19，或任意话题" />
+                  <input id="examAgentTopicInput" class="input-field" placeholder="输入真题年份如 2024年12月六级 / 剑桥18（自动联网搜真题入库）" />
                   <select id="examAgentLengthSelect" class="select-compact"></select>
-                  <button class="btn btn-primary" id="examAgentGenBtn">寻新题</button>
+                  <button class="btn btn-primary" id="examAgentGenBtn">🌐 搜真题入库</button>
                 </div>
                 <div class="quick-topic-chips" id="examAgentQuickChips" style="margin-top:8px;"></div>
               </div>
@@ -537,7 +563,11 @@
               </div>
 
               <div class="field" style="margin-top:12px;margin-bottom:0;">
-                <label id="examPromptInputLabel">题目 / 原文（可直接修改或粘贴任意真题）</label>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
+                  <label id="examPromptInputLabel" style="margin:0;">题目 / 原文（可直接修改或粘贴任意真题）</label>
+                  <span class="badge badge-web-real hidden" id="examPromptWebRealBadge">🌐 联网真题</span>
+                  <span class="badge badge-ai-mock hidden" id="examPromptMockBadge">AI 高仿模拟</span>
+                </div>
                 <textarea id="examPromptInput" class="input-field" rows="8" placeholder="粘贴任意雅思写作题目、六级写作题目，或六级翻译中文段落…"></textarea>
                 <p class="hint-note" id="examPromptTip"></p>
               </div>
@@ -853,30 +883,71 @@
     </div>
   </div>
 
-  <!-- MODAL 3: Skill Map Guide -->
-  <div class="modal-backdrop hidden" id="guideModal">
-    <div class="modal-card modal-lg">
+  <!-- MODAL 3: On-Demand Help Hub (Skill Map / Visual Tour / Starter Checklist) -->
+  <div class="modal-backdrop hidden" id="helpModal">
+    <div class="modal-card help-modal-card">
       <div class="modal-head">
-        <h3>NH English · 能力提升地图</h3>
-        <button class="icon-btn close-modal" data-close="guideModal">✕</button>
+        <h3>帮助与导览</h3>
+        <button type="button" class="icon-btn close-modal" data-close="helpModal" aria-label="关闭帮助与导览">✕</button>
       </div>
-      <div class="modal-body">
-        <div class="guide-item">
-          <h4>01 精听跟读 → 听力辨音与口语语流</h4>
-          <p><strong>对应提分：</strong>六级/雅思听力 Section 3–4 学术讲座听不懂、雅思口语中式平调。通过 <strong>0.9x~1.15x 英美音可逆盲听 + 实词挖空 + 连读弱读标注 + 录音自听对比</strong>，专门打通“看着认识、听着反应不过来”的堵点。</p>
-        </div>
-        <div class="guide-item">
-          <h4>02 精读拆句 → 长难句解析力与学术词汇深度</h4>
-          <p><strong>对应提分：</strong>六级/雅思学术阅读做不完、读英文原版论文慢。通过 <strong>主干提取 + 从句结构拆解 + 自由划词入卡</strong>，把被动“看大意”升级为精准拆结构并沉淀任意优秀表达。</p>
-        </div>
-        <div class="guide-item">
-          <h4>03 精炼输出 → 去中式表达（Chinglish）与学术写作</h4>
-          <p><strong>对应提分：</strong>六级/雅思 Task 2 写作卡在 6.0、英文论文摘要写得像直译。每天只需 <strong>2~3 句低阻力微输出</strong>，让 AI 逐点纠偏中式表达并对照 <strong>自然 / 雅思 7.5+ / 学术论文级</strong> 三档改写。</p>
-        </div>
-        <div class="guide-item">
-          <h4>04 卡片复习 → 语境化长期留存</h4>
-          <p><strong>对应提分：</strong>背完就忘、写作时想不起高级词。只复习你亲手在精读划词和写作批改中挑出的高价值表达，带原句语境按 <strong>SM-2 遗忘曲线</strong> 调度，部署到 Render 后在手机网页随时随地都能流畅使用全套功能。</p>
-        </div>
+      <div class="help-tabs" role="tablist" aria-label="帮助内容">
+        <button type="button" class="help-tab active" id="helpTabGuide" data-help-tab="guide" role="tab" aria-selected="true">🗺 能力提升地图</button>
+        <button type="button" class="help-tab" id="helpTabTour" data-help-tab="tour" role="tab" aria-selected="false">🖼 功能全景导览</button>
+        <button type="button" class="help-tab" id="helpTabStarter" data-help-tab="starter" role="tab" aria-selected="false">✨ 新手 3 步上手 <span class="starter-count" data-starter-count>0 / 3</span></button>
+      </div>
+      <div class="modal-body help-modal-body">
+        <section class="help-panel" id="helpPanelGuide" role="tabpanel" aria-labelledby="helpTabGuide">
+          <div class="guide-item">
+            <h4>01 精听跟读 → 听力辨音与口语语流</h4>
+            <p><strong>对应提分：</strong>六级/雅思听力 Section 3–4 学术讲座听不懂、雅思口语中式平调。通过 <strong>0.9x~1.15x 英美音可逆盲听 + 实词挖空 + 连读弱读标注 + 录音自听对比</strong>，专门打通“看着认识、听着反应不过来”的堵点。</p>
+          </div>
+          <div class="guide-item">
+            <h4>02 精读拆句 → 长难句解析力与学术词汇深度</h4>
+            <p><strong>对应提分：</strong>六级/雅思学术阅读做不完、读英文原版论文慢。通过 <strong>主干提取 + 从句结构拆解 + 自由划词入卡</strong>，把被动“看大意”升级为精准拆结构并沉淀任意优秀表达。</p>
+          </div>
+          <div class="guide-item">
+            <h4>03 精炼输出 → 去中式表达（Chinglish）与学术写作</h4>
+            <p><strong>对应提分：</strong>六级/雅思 Task 2 写作卡在 6.0、英文论文摘要写得像直译。每天只需 <strong>2~3 句低阻力微输出</strong>，让 AI 逐点纠偏中式表达并对照 <strong>自然 / 雅思 7.5+ / 学术论文级</strong> 三档改写。</p>
+          </div>
+          <div class="guide-item">
+            <h4>04 卡片复习 → 语境化长期留存</h4>
+            <p><strong>对应提分：</strong>背完就忘、写作时想不起高级词。只复习你亲手在精读划词和写作批改中挑出的高价值表达，带原句语境按 <strong>SM-2 遗忘曲线</strong> 调度，部署到 Render 后在手机网页随时随地都能流畅使用全套功能。</p>
+          </div>
+        </section>
+
+        <section class="help-panel hidden" id="helpPanelTour" role="tabpanel" aria-labelledby="helpTabTour">
+          <div class="tour-head">
+            <div>
+              <span class="badge badge-accent" id="tourStepBadge">功能全景 · 1 / 4</span>
+              <h3 class="tour-title" id="tourTitle">🎧 日常精听精读 + AI 学术文献寻源</h3>
+            </div>
+          </div>
+          <div class="tour-visual-wrap">
+            <img id="tourImg" src="/static/tour_v2_1_daily.svg" alt="NH English 功能导览示意图" />
+          </div>
+          <ul class="tour-points" id="tourPoints"></ul>
+          <div class="tour-foot">
+            <span class="label-muted">可随时点右上角 ? 回来查看</span>
+            <div class="tour-dots" id="tourDots">
+              <span class="tour-dot active" data-tidx="0"></span>
+              <span class="tour-dot" data-tidx="1"></span>
+              <span class="tour-dot" data-tidx="2"></span>
+              <span class="tour-dot" data-tidx="3"></span>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-subtle hidden" id="tourPrevBtn">上一张</button>
+              <button type="button" class="btn btn-primary" id="tourNextBtn">下一张 (2/4) →</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="help-panel hidden" id="helpPanelStarter" role="tabpanel" aria-labelledby="helpTabStarter">
+          <p class="hint-note" style="margin:0 0 12px;">按自己的节奏体验即可，进度只保存在当前浏览器；完成对应动作后会自动打勾。</p>
+          <div class="starter-panel-head">
+            <strong>✨ 动手试这 3 下，秒懂全站精华</strong>
+          </div>
+          <div class="starter-list" id="starterTaskList"></div>
+        </section>
       </div>
     </div>
   </div>
@@ -959,7 +1030,7 @@
           <div class="goal-icon">✍️</div>
           <div class="goal-main">
             <div class="goal-name">刷六级 / 雅思写作与翻译真题</div>
-            <div class="goal-desc">支持按年份智能寻真题（如 25 年 12 月六级），考官级四维 / 15 分制逐句精批</div>
+            <div class="goal-desc">内置真题与 AI 定制模拟题一键练习，考官级四维 / 15 分制逐句精批</div>
           </div>
           <span class="goal-arrow">→</span>
         </button>
@@ -981,57 +1052,6 @@
         </label>
         <button type="button" class="welcome-skip-btn" id="skipWelcomeBtn">跳过导览，自由浏览书房 →</button>
       </div>
-    </div>
-  </div>
-
-  <!-- MODAL 7: 4-Slide Updated Visual Overview (With 3 crisp bullet takeaways per slide) -->
-  <div class="modal-backdrop hidden" id="tourModal">
-    <div class="tour-card">
-      <div class="tour-nudge-strip">
-        ⏱ 建议花 <strong>15 秒</strong> 滑完这 4 张图，解锁<strong>手机离线背词、单字牛津双解与 AI 寻库外真题</strong>等隐藏效率功能（错过可随时在右上角 ⚙ 重看）
-      </div>
-      <div class="tour-head">
-        <div>
-          <span class="badge badge-accent" id="tourStepBadge">功能全景 · 1 / 4</span>
-          <h3 class="tour-title" id="tourTitle">🎧 日常精听精读 + AI 学术文献寻源</h3>
-        </div>
-        <button class="icon-btn" id="closeTourBtn" title="关闭导览">✕</button>
-      </div>
-      <div class="tour-visual-wrap">
-        <img id="tourImg" src="/static/tour_v2_1_daily.svg" alt="NH English 功能导览示意图" />
-      </div>
-      <ul class="tour-points" id="tourPoints"></ul>
-      <div class="tour-foot">
-        <button type="button" class="tour-skip-quiet" id="skipTourBtn">暂不看，直接进入</button>
-        <div class="tour-dots" id="tourDots">
-          <span class="tour-dot active" data-tidx="0"></span>
-          <span class="tour-dot" data-tidx="1"></span>
-          <span class="tour-dot" data-tidx="2"></span>
-          <span class="tour-dot" data-tidx="3"></span>
-        </div>
-        <div style="display:flex;gap:8px;">
-          <button type="button" class="btn btn-subtle hidden" id="tourPrevBtn">上一张</button>
-          <button type="button" class="btn btn-primary" id="tourNextBtn">下一张 (2/4) →</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Light Floating 3-Step Hands-On Starter Checklist (Auto-hides once completed or dismissed) -->
-  <div class="starter-widget hidden" id="starterChecklistWidget">
-    <button type="button" class="starter-pill" id="starterToggleBtn" title="展开新手 3 步动手上手指南">
-      <span>✨ 新手 3 步上手</span>
-      <span class="starter-count" id="starterCountBadge">0 / 3</span>
-    </button>
-    <div class="starter-panel hidden" id="starterPanel">
-      <div class="starter-panel-head">
-        <strong>✨ 动手试这 3 下，秒懂全站精华</strong>
-        <div style="display:flex;gap:4px;">
-          <button type="button" class="ctx-tip-close" id="starterMinimizeBtn" title="收起为胶囊">—</button>
-          <button type="button" class="ctx-tip-close" id="starterDismissBtn" title="不再显示">✕</button>
-        </div>
-      </div>
-      <div class="starter-list" id="starterTaskList"></div>
     </div>
   </div>
 
@@ -1082,8 +1102,55 @@
     </div>
   </div>
 
+  <!-- MODAL 9: Local Windows EXE Trust & Download Guide -->
+  <div class="modal-backdrop hidden" id="localExeModal">
+    <div class="modal-card modal-md">
+      <div class="modal-head">
+        <h3>💻 下载 Windows 本地免安装版 (EXE)</h3>
+        <button type="button" class="icon-btn close-modal" data-close="localExeModal" aria-label="关闭下载说明">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="exe-trust-item">
+          <h4>1. 为什么提供本地版？</h4>
+          <p>
+            云端海外机房无法连通国内高校内网接口。本地版可在你电脑上<strong>纯本地离线运行</strong>，并自动绕过代理直连高校校园网免费 API（如天津大学 <code>ai.tju.edu.cn</code>），不限次数、不耗公共免费额度，所有学习记录与密钥仅存在本机 <code>data/studio.db</code>。
+          </p>
+        </div>
+
+        <div class="exe-trust-item exe-trust-warn">
+          <h4>2. 安全提示（Windows Defender 说明）</h4>
+          <p>
+            本项目由独立学生开发者开源制作，未购买商业代码签名证书。解压后首次双击 <code>NH_English_双击打开(自动创建桌面快捷方式).exe</code> 时，Windows 可能会弹出「Windows 已保护你的电脑」蓝屏提示——点击<strong>「更多信息」→「仍要运行」</strong>即可（首次运行会自动在桌面创建暗紫图标快捷方式）。
+          </p>
+        </div>
+
+        <div class="exe-trust-item">
+          <h4>3. 开源源码与版本核验</h4>
+          <p>
+            项目全部前后端代码均在 GitHub 公开透明，技术访客可先核验源码或自行用 Python 本地启动：
+          </p>
+          <div class="exe-repo-links">
+            <a class="exe-repo-link" href="https://github.com/080514-Ning/NH-English" target="_blank" rel="noopener">↗ GitHub 开源仓库（080514-Ning/NH-English）</a>
+            <a class="exe-repo-link" href="https://github.com/080514-Ning/NH-English/releases/latest" target="_blank" rel="noopener">↗ 查看最新 Release 发布记录与 SHA-256</a>
+          </div>
+        </div>
+
+        <div class="modal-footer space-between">
+          <button type="button" class="btn btn-subtle close-modal" data-close="localExeModal">暂不下载</button>
+          <a
+            class="btn btn-primary"
+            id="confirmDownloadExeBtn"
+            href="https://github.com/080514-Ning/NH-English/releases/latest/download/NH_English_Windows_OneClick.zip"
+            target="_blank"
+            rel="noopener"
+          >确认下载 EXE (29.7MB)</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261217v12"></script>
+  <script src="/static/app.js?v=20261219v15"></script>
 </body>
 </html>

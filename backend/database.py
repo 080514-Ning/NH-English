@@ -203,10 +203,17 @@ def init_db() -> None:
             prompt TEXT NOT NULL,
             source_zh TEXT DEFAULT '',
             tip TEXT DEFAULT '',
+            source_type TEXT NOT NULL DEFAULT 'ai_mock',
+            source_url TEXT DEFAULT '',
             created_at TEXT NOT NULL
         )
         """
     )
+    ecp_cols = {r["name"] for r in cur.execute("PRAGMA table_info(exam_custom_prompts)").fetchall()}
+    if "source_type" not in ecp_cols:
+        cur.execute("ALTER TABLE exam_custom_prompts ADD COLUMN source_type TEXT NOT NULL DEFAULT 'ai_mock'")
+    if "source_url" not in ecp_cols:
+        cur.execute("ALTER TABLE exam_custom_prompts ADD COLUMN source_url TEXT DEFAULT ''")
 
     cur.execute(
         """
@@ -222,10 +229,17 @@ def init_db() -> None:
             source_note TEXT DEFAULT '',
             passage_text TEXT NOT NULL,
             questions_json TEXT NOT NULL,
+            source_type TEXT NOT NULL DEFAULT 'ai_mock',
+            source_url TEXT DEFAULT '',
             created_at TEXT NOT NULL
         )
         """
     )
+    ecd_cols = {r["name"] for r in cur.execute("PRAGMA table_info(exam_custom_drills)").fetchall()}
+    if "source_type" not in ecd_cols:
+        cur.execute("ALTER TABLE exam_custom_drills ADD COLUMN source_type TEXT NOT NULL DEFAULT 'ai_mock'")
+    if "source_url" not in ecd_cols:
+        cur.execute("ALTER TABLE exam_custom_drills ADD COLUMN source_url TEXT DEFAULT ''")
 
     for key, value in DEFAULT_SETTINGS.items():
         cur.execute(
@@ -989,16 +1003,20 @@ def save_custom_exam_prompt(
     source_zh: str = "",
     tip: str = "",
     user_space: str = "default",
+    source_type: str = "ai_mock",
+    source_url: str = "",
 ) -> dict[str, Any]:
     space = sanitize_space(user_space)
+    stype = source_type if source_type in ("web_real", "ai_mock") else "ai_mock"
     now = datetime.now().isoformat(timespec="seconds")
     conn = get_conn()
     conn.execute(
         """
-        INSERT INTO exam_custom_prompts (id, user_space, mode, badge, title, prompt, source_zh, tip, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO exam_custom_prompts
+            (id, user_space, mode, badge, title, prompt, source_zh, tip, source_type, source_url, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (prompt_id, space, mode, badge, title, prompt, source_zh, tip, now),
+        (prompt_id, space, mode, badge, title, prompt, source_zh, tip, stype, source_url, now),
     )
     conn.commit()
     conn.close()
@@ -1010,7 +1028,9 @@ def save_custom_exam_prompt(
         "prompt": prompt,
         "source_zh": source_zh,
         "tip": tip,
-        "is_agent": True,
+        "source_type": stype,
+        "source_url": source_url,
+        "is_agent": stype == "ai_mock",
         "created_at": now,
     }
 
@@ -1026,20 +1046,26 @@ def list_custom_exam_prompts(user_space: str = "default", mode: str | None = Non
     query += " ORDER BY created_at DESC"
     rows = conn.execute(query, params).fetchall()
     conn.close()
-    return [
-        {
-            "id": r["id"],
-            "mode": r["mode"],
-            "badge": r["badge"],
-            "title": r["title"],
-            "prompt": r["prompt"],
-            "source_zh": r["source_zh"],
-            "tip": r["tip"],
-            "is_agent": True,
-            "created_at": r["created_at"],
-        }
-        for r in rows
-    ]
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        stype = r["source_type"] if "source_type" in r.keys() and r["source_type"] else "ai_mock"
+        surl = r["source_url"] if "source_url" in r.keys() and r["source_url"] else ""
+        out.append(
+            {
+                "id": r["id"],
+                "mode": r["mode"],
+                "badge": r["badge"],
+                "title": r["title"],
+                "prompt": r["prompt"],
+                "source_zh": r["source_zh"],
+                "tip": r["tip"],
+                "source_type": stype,
+                "source_url": surl,
+                "is_agent": stype == "ai_mock",
+                "created_at": r["created_at"],
+            }
+        )
+    return out
 
 
 def save_custom_drill(
@@ -1054,15 +1080,18 @@ def save_custom_drill(
     voice: str = "en-GB-SoniaNeural",
     source_note: str = "",
     user_space: str = "default",
+    source_type: str = "ai_mock",
+    source_url: str = "",
 ) -> dict[str, Any]:
     space = sanitize_space(user_space)
+    stype = source_type if source_type in ("web_real", "ai_mock") else "ai_mock"
     now = datetime.now().isoformat(timespec="seconds")
     conn = get_conn()
     conn.execute(
         """
         INSERT INTO exam_custom_drills
-            (id, user_space, exam, skill, year_group, badge, title, voice, source_note, passage_text, questions_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (id, user_space, exam, skill, year_group, badge, title, voice, source_note, passage_text, questions_json, source_type, source_url, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             drill_id,
@@ -1076,6 +1105,8 @@ def save_custom_drill(
             source_note,
             passage_text,
             json.dumps(questions, ensure_ascii=False),
+            stype,
+            source_url,
             now,
         ),
     )
@@ -1092,7 +1123,9 @@ def save_custom_drill(
         "source_note": source_note,
         "passage_text": passage_text,
         "questions": questions,
-        "is_agent": True,
+        "source_type": stype,
+        "source_url": source_url,
+        "is_agent": stype == "ai_mock",
         "created_at": now,
     }
 
@@ -1113,20 +1146,26 @@ def list_custom_drills(
     query += " ORDER BY created_at DESC"
     rows = conn.execute(query, params).fetchall()
     conn.close()
-    return [
-        {
-            "id": r["id"],
-            "exam": r["exam"],
-            "skill": r["skill"],
-            "year_group": r["year_group"],
-            "badge": r["badge"],
-            "title": r["title"],
-            "voice": r["voice"],
-            "source_note": r["source_note"],
-            "passage_text": r["passage_text"],
-            "questions": json.loads(r["questions_json"]),
-            "is_agent": True,
-            "created_at": r["created_at"],
-        }
-        for r in rows
-    ]
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        stype = r["source_type"] if "source_type" in r.keys() and r["source_type"] else "ai_mock"
+        surl = r["source_url"] if "source_url" in r.keys() and r["source_url"] else ""
+        out.append(
+            {
+                "id": r["id"],
+                "exam": r["exam"],
+                "skill": r["skill"],
+                "year_group": r["year_group"],
+                "badge": r["badge"],
+                "title": r["title"],
+                "voice": r["voice"],
+                "source_note": r["source_note"],
+                "passage_text": r["passage_text"],
+                "questions": json.loads(r["questions_json"]),
+                "source_type": stype,
+                "source_url": surl,
+                "is_agent": stype == "ai_mock",
+                "created_at": r["created_at"],
+            }
+        )
+    return out

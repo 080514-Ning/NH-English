@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -40,6 +40,7 @@ from .llm_service import (
     score_shadowing_pronunciation,
     start_speaking_mock,
     test_connection,
+    transcribe_audio,
 )
 from .seed_data import BUILTIN_PASSAGES
 from .tts_service import synthesize_speech
@@ -173,6 +174,7 @@ class ExamAgentPromptPayload(BaseModel):
     mode: str = Field(..., pattern="^(ielts_writing|cet6_writing|cet6_translation)$")
     topic_hint: str = ""
     length_style: str = "standard"
+    source_mode: str = Field(default="web_real", pattern="^(web_real|ai_mock)$")
 
 
 class ExamAgentDrillPayload(BaseModel):
@@ -181,6 +183,7 @@ class ExamAgentDrillPayload(BaseModel):
     topic_hint: str = ""
     section_type: str = ""
     target_level: int = Field(default=3, ge=1, le=4)
+    source_mode: str = Field(default="web_real", pattern="^(web_real|ai_mock)$")
 
 
 class SpeakingStartPayload(BaseModel):
@@ -494,6 +497,38 @@ async def api_tts(
         raise HTTPException(status_code=503, detail=f"TTS 语音合成暂时不可用：{exc}") from exc
 
 
+@app.post("/api/asr")
+async def api_asr(
+    file: UploadFile = File(...),
+    lang: str = Form(default="en"),
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, str]:
+    space = db.sanitize_space(x_user_space)
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        audio_bytes = await file.read()
+        if not audio_bytes:
+            return {"text": ""}
+        if len(audio_bytes) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="录音文件过大（超过 15MB），请分段录音后再转写。")
+        result = await transcribe_audio(
+            audio_bytes=audio_bytes,
+            filename=file.filename,
+            mime_type=file.content_type,
+            lang=lang,
+            llm_override=override,
+            user_space=space,
+        )
+        return {"text": str(result.get("text") or "").strip()}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/cards")
 def api_list_cards(
     due_only: bool = Query(default=False),
@@ -711,11 +746,11 @@ def api_exam_studio_prompts(
 ) -> dict[str, Any]:
     space = db.sanitize_space(x_user_space)
     custom = db.list_custom_exam_prompts(user_space=space, mode=mode)
-    builtin = (
-        [p for p in EXAM_STUDIO_PROMPTS if p["mode"] == mode]
-        if (mode and mode != "all")
-        else EXAM_STUDIO_PROMPTS
-    )
+    builtin = [
+        {**p, "source_type": "builtin", "source_url": "", "is_agent": False}
+        for p in EXAM_STUDIO_PROMPTS
+        if not mode or mode == "all" or p["mode"] == mode
+    ]
     return {"prompts": custom + builtin}
 
 
@@ -737,19 +772,25 @@ async def api_exam_agent_prompt(
             mode=payload.mode,
             topic_hint=payload.topic_hint,
             length_style=payload.length_style,
+            source_mode=payload.source_mode,
             existing_titles=existing,
             llm_override=override,
         )
-        new_id = f"agent_{uuid.uuid4().hex[:8]}"
+        stype = generated.get("source_type") or payload.source_mode
+        prefix = "webreal" if stype == "web_real" else "agent"
+        new_id = f"{prefix}_{uuid.uuid4().hex[:8]}"
+        default_badge = "🌐 联网真题" if stype == "web_real" else "AI 定制模拟题"
         saved = db.save_custom_exam_prompt(
             prompt_id=new_id,
             mode=payload.mode,
-            badge=generated.get("badge", "AI 智能体出题"),
-            title=generated.get("title", payload.topic_hint or "AI 新题"),
+            badge=generated.get("badge", default_badge),
+            title=generated.get("title", payload.topic_hint or default_badge),
             prompt=generated.get("prompt", ""),
             source_zh=generated.get("source_zh", ""),
             tip=generated.get("tip", ""),
             user_space=space,
+            source_type=stype,
+            source_url=generated.get("source_url", ""),
         )
         return {"prompt": saved}
     except Exception as exc:
@@ -765,7 +806,7 @@ def api_exam_studio_drills(
     space = db.sanitize_space(x_user_space)
     custom = db.list_custom_drills(user_space=space, exam=exam, skill=skill)
     builtin = [
-        d
+        {**d, "source_type": "builtin", "source_url": "", "is_agent": False}
         for d in BUILTIN_DRILL_SETS
         if (exam in ("", "all") or d["exam"] == exam)
         and (skill in ("", "all") or d["skill"] == skill)
@@ -793,25 +834,36 @@ async def api_exam_agent_drill(
             topic_hint=payload.topic_hint,
             section_type=payload.section_type,
             target_level=payload.target_level,
+            source_mode=payload.source_mode,
             existing_titles=existing,
             llm_override=override,
             user_space=space,
         )
-        new_id = f"drill_{uuid.uuid4().hex[:8]}"
+        stype = generated.get("source_type") or payload.source_mode
+        prefix = "webdrill" if stype == "web_real" else "drill"
+        new_id = f"{prefix}_{uuid.uuid4().hex[:8]}"
         sec_code = generated.get("section_code") or payload.section_type or ""
-        badge_val = generated.get("badge") or (f"AI 寻题 · {sec_code}" if sec_code else "AI 寻题套卷")
+        default_group = "🌐 联网真题库" if stype == "web_real" else "AI 高仿模拟卷"
+        default_badge = (
+            (f"🌐 联网真题 · {sec_code}" if sec_code else "🌐 联网真题")
+            if stype == "web_real"
+            else (f"AI 高仿模拟 · {sec_code}" if sec_code else "AI 高仿模拟卷")
+        )
+        badge_val = generated.get("badge") or default_badge
         saved = db.save_custom_drill(
             drill_id=new_id,
             exam=payload.exam,
             skill=payload.skill,
-            year_group=generated.get("year_group", "AI 专项"),
+            year_group=generated.get("year_group", default_group),
             badge=badge_val,
-            title=generated.get("title", payload.topic_hint or "AI 真题套卷"),
+            title=generated.get("title", payload.topic_hint or default_group),
             passage_text=generated.get("passage_text", ""),
             questions=generated.get("questions", []),
             voice=generated.get("voice", "en-GB-RyanNeural" if payload.exam == "ielts" else "en-US-AriaNeural"),
             source_note=generated.get("source_note", ""),
             user_space=space,
+            source_type=stype,
+            source_url=generated.get("source_url", ""),
         )
         saved["section_code"] = sec_code
         saved["difficulty_rank"] = payload.target_level
