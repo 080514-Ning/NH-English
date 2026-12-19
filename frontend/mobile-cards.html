@@ -424,26 +424,49 @@
       else { state.tag = "all"; sel.value = "all"; }
     }
 
-    function speakCard(text) {
+    async function speakCard(text) {
       if (!text) return;
       if (state.audio) { try { state.audio.pause(); } catch (_) {} }
-      if (navigator.onLine) {
+      if (state.ttsAbort) { try { state.ttsAbort.abort(); } catch (_) {} state.ttsAbort = null; }
+      if (!navigator.onLine) {
+        fallbackSpeech(text, false);
+        return;
+      }
+      const controller = new AbortController();
+      state.ttsAbort = controller;
+      let timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 5000);
+      try {
         const url = `/api/tts?text=${encodeURIComponent(text)}&voice=${encodeURIComponent("en-GB-SoniaNeural")}&rate=1.0`;
-        const a = new Audio(url);
+        const resp = await fetch(url, { signal: controller.signal });
+        clearTimeout(timer);
+        if (!resp.ok || resp.status !== 200) throw new Error(`HTTP ${resp.status}`);
+        const blob = await resp.blob();
+        if (!blob || blob.size < 128) throw new Error("Empty audio");
+        if (state.ttsBlobUrl) { try { URL.revokeObjectURL(state.ttsBlobUrl); } catch (_) {} }
+        state.ttsBlobUrl = URL.createObjectURL(blob);
+        const a = new Audio(state.ttsBlobUrl);
         state.audio = a;
-        a.onerror = () => fallbackSpeech(text);
-        a.play().catch(() => fallbackSpeech(text));
-      } else {
-        fallbackSpeech(text);
+        a.onerror = () => fallbackSpeech(text, true);
+        await a.play();
+      } catch (err) {
+        clearTimeout(timer);
+        if (err && err.name === "AbortError" && !timedOut) return;
+        fallbackSpeech(text, true);
+      } finally {
+        if (state.ttsAbort === controller) state.ttsAbort = null;
       }
     }
 
-    function fallbackSpeech(text) {
+    function fallbackSpeech(text, notify = false) {
       if (!window.speechSynthesis) return;
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = "en-GB";
-      window.speechSynthesis.speak(u);
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = "en-GB";
+        window.speechSynthesis.speak(u);
+        if (notify) showToast("网络较慢，已切至本机语音朗读", 2200);
+      } catch (_) {}
     }
 
     function renderStage() {

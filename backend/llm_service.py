@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from datetime import date
 from difflib import SequenceMatcher
 from html import unescape
@@ -1948,3 +1949,227 @@ async def generate_drill_set_via_agent(
     data["questions"] = qs
     data["voice"] = "en-GB-RyanNeural" if exam == "ielts" else "en-US-AriaNeural"
     return data
+
+
+def _resolve_asr_credentials(
+    llm_override: dict[str, str] | None = None,
+    user_space: str = "default",
+) -> tuple[str, str, str]:
+    """Resolve (api_key, base_url, model) for /api/asr reusing existing user/public API config."""
+    override = llm_override or {}
+    settings = get_settings()
+    req_provider = (override.get("provider") or "").strip().lower()
+    req_base = (override.get("base_url") or "").strip()
+    req_key = (override.get("api_key") or "").strip()
+    req_model = (override.get("model") or "").strip()
+
+    use_public_free = (
+        req_provider == "public_free"
+        or req_base == "__PUBLIC_FREE__"
+        or (not req_key and not settings.get("llm_api_key", "").strip() and bool(PUBLIC_FREE_API_KEY))
+    )
+    if use_public_free:
+        if not PUBLIC_FREE_API_KEY:
+            raise RuntimeError(
+                "当前未配置可用的语音转写 API Key。请在右上角【设置】配置 Groq（推荐 whisper-large-v3-turbo）、阿里云百炼、硅基流动或站内免费通道。"
+            )
+        _consume_public_quota(user_space)
+        return PUBLIC_FREE_API_KEY, PUBLIC_FREE_BASE_URL, PUBLIC_FREE_MODEL
+
+    base_url = req_base or settings.get("llm_base_url", "").strip() or "https://api.deepseek.com"
+    model = req_model or settings.get("llm_model", "").strip() or "deepseek-chat"
+    api_key = req_key or settings.get("llm_api_key", "").strip()
+    if not api_key and ("11434" in base_url or req_provider == "ollama"):
+        api_key = "ollama"
+    if not api_key:
+        raise RuntimeError(
+            "尚未配置语音转写 API Key。请在右上角【设置】切回「站内免费通道」，或填入 Groq / 阿里云百炼 / 硅基流动等支持语音识别的公网 API Key。"
+        )
+    return api_key, base_url, model
+
+
+def _normalize_audio_meta(filename: str | None, mime_type: str | None) -> tuple[str, str, str]:
+    """Return (safe_filename, full_mime, base_mime) honoring real uploaded MIME type and extension."""
+    raw_mime = (mime_type or "").strip().lower()
+    base_mime = raw_mime.split(";")[0].strip()
+    raw_name = (filename or "").strip()
+
+    ext = ""
+    if "." in raw_name:
+        ext = "." + raw_name.rsplit(".", 1)[-1].lower()
+    if ext not in (".webm", ".mp4", ".m4a", ".aac", ".ogg", ".wav", ".mp3"):
+        if "mp4" in base_mime:
+            ext = ".mp4"
+        elif "aac" in base_mime or "m4a" in base_mime:
+            ext = ".m4a"
+        elif "ogg" in base_mime:
+            ext = ".ogg"
+        elif "wav" in base_mime:
+            ext = ".wav"
+        elif "mpeg" in base_mime or "mp3" in base_mime:
+            ext = ".mp3"
+        else:
+            ext = ".webm"
+
+    if not base_mime or base_mime == "application/octet-stream":
+        mime_by_ext = {
+            ".webm": "audio/webm",
+            ".mp4": "audio/mp4",
+            ".m4a": "audio/aac",
+            ".aac": "audio/aac",
+            ".ogg": "audio/ogg",
+            ".wav": "audio/wav",
+            ".mp3": "audio/mpeg",
+        }
+        base_mime = mime_by_ext.get(ext, "audio/webm")
+        full_mime = base_mime
+    else:
+        full_mime = raw_mime or base_mime
+
+    safe_name = f"recording{ext}"
+    return safe_name, full_mime, base_mime
+
+
+async def transcribe_audio(
+    audio_bytes: bytes,
+    filename: str | None = None,
+    mime_type: str | None = None,
+    lang: str = "en",
+    llm_override: dict[str, str] | None = None,
+    user_space: str = "default",
+) -> dict[str, str]:
+    """
+    Cross-platform backend ASR forwarder:
+    - Preserves real uploaded MIME type & extension (.webm / .mp4 / .m4a).
+    - Reuses user's configured public API Key (Groq whisper-large-v3-turbo, Aliyun Bailian DashScope,
+      Google Gemini audio, SiliconFlow SenseVoice, or OpenAI-compatible /audio/transcriptions).
+    - Strictly returns {"text": "..."}.
+    """
+    if not audio_bytes or len(audio_bytes) < 64:
+        return {"text": ""}
+
+    api_key, base_url, model = _resolve_asr_credentials(llm_override, user_space=user_space)
+    safe_name, full_mime, base_mime = _normalize_audio_meta(filename, mime_type)
+    low_base = base_url.lower().rstrip("/")
+    lang_short = (lang or "en").split("-")[0].strip().lower() or "en"
+    is_campus = _is_campus_or_local_url(base_url)
+
+    async with httpx.AsyncClient(timeout=28.0, trust_env=not is_campus) as client:
+        # 1. Groq Whisper (whisper-large-v3-turbo) — preferred ultra-fast public Whisper
+        if "groq.com" in low_base:
+            endpoint = f"{low_base}/audio/transcriptions"
+            resp = await client.post(
+                endpoint,
+                headers={"Authorization": f"Bearer {api_key}"},
+                files={"file": (safe_name, audio_bytes, full_mime)},
+                data={
+                    "model": "whisper-large-v3-turbo",
+                    "language": lang_short,
+                    "response_format": "json",
+                },
+            )
+            if resp.status_code != 200:
+                raise RuntimeError(f"Groq 语音转写失败（HTTP {resp.status_code}），请检查 API Key 或网络状态。")
+            return {"text": str(resp.json().get("text") or "").strip()}
+
+        # 2. Aliyun Bailian / DashScope (qwen3-asr-flash via OpenAI-compatible multimodal chat)
+        if "dashscope.aliyuncs.com" in low_base:
+            chat_base = low_base if low_base.endswith("/v1") else "https://dashscope.aliyuncs.com/compatible-mode/v1"
+            endpoint = f"{chat_base}/chat/completions"
+            b64 = base64.b64encode(audio_bytes).decode("ascii")
+            fmt = safe_name.rsplit(".", 1)[-1]
+            payload = {
+                "model": "qwen3-asr-flash",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "input_audio",
+                                "input_audio": {
+                                    "data": f"data:{base_mime};base64,{b64}",
+                                    "format": fmt,
+                                },
+                            }
+                        ],
+                    }
+                ],
+                "extra_body": {"asr_options": {"language": lang_short, "enable_itn": True}},
+            }
+            resp = await client.post(
+                endpoint,
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                json=payload,
+            )
+            if resp.status_code != 200:
+                # Fallback to qwen-audio-turbo if qwen3-asr-flash is not enabled on this Bailian account
+                payload["model"] = "qwen-audio-turbo"
+                payload.pop("extra_body", None)
+                payload["messages"][0]["content"].append(
+                    {"type": "text", "text": "Transcribe the spoken English accurately. Output ONLY the transcript text."}
+                )
+                resp = await client.post(
+                    endpoint,
+                    headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                    json=payload,
+                )
+            if resp.status_code != 200:
+                raise RuntimeError(f"阿里云百炼语音识别失败（HTTP {resp.status_code}），请确认账号已开通语音识别模型。")
+            body = resp.json()
+            text = (body.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+            return {"text": str(text).strip()}
+
+        # 3. Google Gemini native multimodal audio transcription (works with station free Gemini channel!)
+        if "generativelanguage.googleapis.com" in low_base:
+            gemini_model = model if "gemini" in model.lower() else "gemini-2.5-flash-lite"
+            endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{gemini_model}:generateContent"
+            b64 = base64.b64encode(audio_bytes).decode("ascii")
+            gemini_mime = base_mime if base_mime in ("audio/webm", "audio/mp4", "audio/aac", "audio/ogg", "audio/wav", "audio/mpeg") else "audio/webm"
+            resp = await client.post(
+                endpoint,
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json={
+                    "contents": [
+                        {
+                            "parts": [
+                                {
+                                    "text": (
+                                        f"Transcribe the spoken audio ({lang}) faithfully word-for-word. "
+                                        "Output ONLY the raw transcript text with proper punctuation, no explanations or quotes. "
+                                        "If there is only silence/noise, output an empty string."
+                                    )
+                                },
+                                {"inline_data": {"mime_type": gemini_mime, "data": b64}},
+                            ]
+                        }
+                    ],
+                    "generationConfig": {"temperature": 0},
+                },
+            )
+            if resp.status_code != 200:
+                raise RuntimeError(f"Gemini 语音转写失败（HTTP {resp.status_code}），请稍后重试或在设置中配置 Groq Key。")
+            cands = resp.json().get("candidates") or []
+            parts = (cands[0].get("content", {}).get("parts") if cands else None) or []
+            text = "".join(str(p.get("text") or "") for p in parts).strip()
+            return {"text": text}
+
+        # 4. SiliconFlow or generic OpenAI-compatible /audio/transcriptions endpoint
+        asr_model = "FunAudioLLM/SenseVoiceSmall" if "siliconflow" in low_base else "whisper-1"
+        endpoint = f"{low_base}/audio/transcriptions"
+        try:
+            resp = await client.post(
+                endpoint,
+                headers={"Authorization": f"Bearer {api_key}"},
+                files={"file": (safe_name, audio_bytes, full_mime)},
+                data={"model": asr_model, "language": lang_short},
+            )
+        except (httpx.TimeoutException, httpx.ConnectError) as exc:
+            raise _format_llm_network_error(exc, base_url) from exc
+
+        if resp.status_code != 200:
+            raise RuntimeError(
+                f"当前配置的接口（{base_url}）不支持语音转写（HTTP {resp.status_code}）。"
+                "请在右上角【设置】切换为 Groq（whisper-large-v3-turbo）、阿里云百炼、硅基流动或站内免费通道以启用录音转写。"
+            )
+        data = resp.json()
+        return {"text": str(data.get("text") or "").strip()}

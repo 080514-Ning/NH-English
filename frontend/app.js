@@ -54,6 +54,11 @@ const state = {
   shadowAiScoreEnabled: localStorage.getItem("nh_shadow_ai_score") !== "0",
   shadowScores: {},
   shadowRecMeta: null,
+  dictateRec: null,
+  ttsReqId: 0,
+  ttsAbortController: null,
+  ttsBlobUrl: "",
+  ttsFallbackToastAt: 0,
   activeRewriteTab: "ielts",
   lastGrading: null,
   savedUpgradeKeys: new Set(),
@@ -788,18 +793,208 @@ function switchStep(step) {
   });
 }
 
-/* ==================== TTS Audio Engine ==================== */
+/* ==================== Cross-Platform Audio / ASR Helpers ==================== */
+
+function pickBestAudioRecordingFormat() {
+  if (typeof MediaRecorder === "undefined") {
+    return { mimeType: "", ext: "webm" };
+  }
+  const candidates = [
+    { mimeType: "audio/webm;codecs=opus", ext: "webm" },
+    { mimeType: "audio/webm", ext: "webm" },
+    { mimeType: "audio/mp4", ext: "mp4" },
+    { mimeType: "audio/aac", ext: "m4a" },
+  ];
+  if (typeof MediaRecorder.isTypeSupported === "function") {
+    for (const c of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(c.mimeType)) return c;
+      } catch (_) {}
+    }
+  }
+  return { mimeType: "", ext: "webm" };
+}
+
+function inferAudioExtFromMime(mimeType = "") {
+  const low = String(mimeType || "").toLowerCase();
+  if (low.includes("mp4")) return "mp4";
+  if (low.includes("aac") || low.includes("m4a")) return "m4a";
+  if (low.includes("ogg")) return "ogg";
+  if (low.includes("wav")) return "wav";
+  return "webm";
+}
+
+function createAdaptiveMediaRecorder(stream) {
+  const picked = pickBestAudioRecordingFormat();
+  let recorder;
+  if (picked.mimeType) {
+    try {
+      recorder = new MediaRecorder(stream, { mimeType: picked.mimeType });
+    } catch (_) {
+      recorder = new MediaRecorder(stream);
+    }
+  } else {
+    recorder = new MediaRecorder(stream);
+  }
+  const actualMime = recorder.mimeType || picked.mimeType || "audio/webm";
+  const ext = picked.mimeType ? picked.ext : inferAudioExtFromMime(actualMime);
+  return { recorder, mimeType: actualMime, ext };
+}
+
+async function uploadAudioForAsr(blob, mimeType, ext, lang = "en") {
+  const form = new FormData();
+  const safeExt = ext || inferAudioExtFromMime(mimeType);
+  form.append("file", blob, `recording.${safeExt}`);
+  form.append("lang", lang || "en");
+
+  const headers = {
+    "X-User-Space": state.userSpace || "default",
+  };
+  if (state.localLlm && state.localLlm.api_key) {
+    headers["X-LLM-API-Key"] = state.localLlm.api_key;
+  }
+  if (state.localLlm && state.localLlm.base_url) {
+    headers["X-LLM-Base-URL"] = state.localLlm.base_url;
+  }
+  if (state.localLlm && state.localLlm.model) {
+    headers["X-LLM-Model"] = state.localLlm.model;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const res = await fetch("/api/asr", {
+      method: "POST",
+      headers,
+      body: form,
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      let detail = `录音转写失败 (${res.status})`;
+      try {
+        const err = await res.json();
+        if (err.detail) detail = err.detail;
+      } catch (_) {}
+      throw new Error(detail);
+    }
+    const data = await res.json();
+    return String(data?.text || "").trim();
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      throw new Error("录音转写请求超时，请检查网络或缩短单段录音后重试");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let _mobileAudioUnlocked = false;
+function unlockMobileAudioOnce() {
+  if (_mobileAudioUnlocked) return;
+  _mobileAudioUnlocked = true;
+  const audio = $("#globalAudio");
+  if (!audio) return;
+  try {
+    // Tiny valid 1-sample silent WAV unlocks reusable <audio> on iOS Safari within user gesture
+    audio.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+    const p = audio.play();
+    if (p && typeof p.then === "function") {
+      p.then(() => {
+        audio.pause();
+        audio.currentTime = 0;
+      }).catch(() => {});
+    }
+  } catch (_) {}
+}
+document.addEventListener("pointerdown", unlockMobileAudioOnce, { once: true, passive: true });
+document.addEventListener("touchstart", unlockMobileAudioOnce, { once: true, passive: true });
+
+/* ==================== TTS Audio Engine (With 5s Timeout & Silent Browser Fallback) ==================== */
 
 function stopAudio() {
+  state.ttsReqId += 1;
+  if (state.ttsAbortController) {
+    try {
+      state.ttsAbortController.abort();
+    } catch (_) {}
+    state.ttsAbortController = null;
+  }
   const audio = $("#globalAudio");
-  audio.pause();
-  audio.currentTime = 0;
-  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  if (audio) {
+    audio.onended = null;
+    audio.onerror = null;
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch (_) {}
+  }
+  if (window.speechSynthesis) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch (_) {}
+  }
   $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
 }
 
+function speakWithBrowserFallback(text, highlightIdx = null, showNotice = true) {
+  const statusEl = $("#audioStatus");
+  if (!window.speechSynthesis) {
+    if (statusEl) statusEl.textContent = "当前浏览器不支持本机语音朗读";
+    $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
+    if (showNotice) showToast("语音服务暂时不可用且当前环境不支持本机朗读");
+    return false;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    const targetLang = state.voice.startsWith("en-GB")
+      ? "en-GB"
+      : state.voice.startsWith("en-AU")
+        ? "en-AU"
+        : "en-US";
+    utter.lang = targetLang;
+    utter.rate = state.rate || 1.0;
+
+    // Pick best matching browser voice if loaded
+    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+    const matched =
+      voices.find((v) => (v.lang || "").toLowerCase() === targetLang.toLowerCase()) ||
+      voices.find((v) => (v.lang || "").toLowerCase().startsWith("en"));
+    if (matched) utter.voice = matched;
+
+    utter.onend = () => {
+      if (statusEl) statusEl.textContent = "本机语音朗读结束";
+      $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
+    };
+    utter.onerror = () => {
+      $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
+    };
+
+    if (highlightIdx !== null) {
+      const card = $(`#listen-card-${highlightIdx}`);
+      if (card) card.classList.add("playing");
+    }
+    const accentLabel = targetLang === "en-GB" ? "英音" : targetLang === "en-AU" ? "澳音" : "美音";
+    if (statusEl) statusEl.textContent = `本机兜底朗读中（${accentLabel} · ${state.rate}x）`;
+    window.speechSynthesis.speak(utter);
+
+    if (showNotice && Date.now() - (state.ttsFallbackToastAt || 0) > 15000) {
+      state.ttsFallbackToastAt = Date.now();
+      showToast("云端语音响应较慢，已自动切换为本机语音朗读", 2600);
+    }
+    return true;
+  } catch (_) {
+    $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
+    return false;
+  }
+}
+
 async function speakText(text, highlightIdx = null) {
+  const cleanText = String(text || "").trim();
+  if (!cleanText) return;
   stopAudio();
+  const reqId = state.ttsReqId;
   const statusEl = $("#audioStatus");
   if (statusEl) statusEl.textContent = "正在加载神经网络真人语音…";
   if (highlightIdx !== null) {
@@ -807,26 +1002,67 @@ async function speakText(text, highlightIdx = null) {
     if (card) card.classList.add("playing");
   }
 
-  const qs = new URLSearchParams({ text, voice: state.voice, rate: String(state.rate) });
   const audio = $("#globalAudio");
+  const qs = new URLSearchParams({ text: cleanText, voice: state.voice, rate: String(state.rate) });
+  const controller = new AbortController();
+  state.ttsAbortController = controller;
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 5000);
 
   try {
-    audio.src = `/api/tts?${qs.toString()}`;
+    const resp = await fetch(`/api/tts?${qs.toString()}`, { signal: controller.signal });
+    clearTimeout(timeoutId);
+    if (reqId !== state.ttsReqId) return;
+    if (!resp.ok || resp.status !== 200) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const blob = await resp.blob();
+    if (reqId !== state.ttsReqId) return;
+    if (!blob || blob.size < 128) {
+      throw new Error("Empty TTS audio");
+    }
+    if (state.ttsBlobUrl) {
+      try {
+        URL.revokeObjectURL(state.ttsBlobUrl);
+      } catch (_) {}
+    }
+    const blobUrl = URL.createObjectURL(blob);
+    state.ttsBlobUrl = blobUrl;
+    audio.src = blobUrl;
+
     await audio.play();
-    if (statusEl) statusEl.textContent = `正在播放（${state.voice.includes("GB") ? "英音" : state.voice.includes("AU") ? "澳音" : "美音"} · ${state.rate}x）`;
+    if (reqId !== state.ttsReqId) return;
+    const accentLabel = state.voice.includes("GB") ? "英音" : state.voice.includes("AU") ? "澳音" : "美音";
+    if (statusEl) statusEl.textContent = `正在播放（${accentLabel} · ${state.rate}x）`;
     audio.onended = () => {
+      if (reqId !== state.ttsReqId) return;
       if (statusEl) statusEl.textContent = "播放结束（音频已缓存，再次点击即点即播）";
       $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
     };
+    audio.onerror = () => {
+      if (reqId !== state.ttsReqId) return;
+      speakWithBrowserFallback(cleanText, highlightIdx, true);
+    };
   } catch (err) {
-    if (statusEl) statusEl.textContent = "离线回退：正在使用浏览器内置语音朗读";
-    if (window.speechSynthesis) {
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = state.voice.startsWith("en-GB") ? "en-GB" : "en-US";
-      utter.rate = state.rate;
-      window.speechSynthesis.speak(utter);
-    } else {
-      showToast("无法播放语音：" + err.message);
+    clearTimeout(timeoutId);
+    if (reqId !== state.ttsReqId) return;
+    // If aborted manually by user calling stopAudio() (not our 5s timeout), stay silent
+    if (err && err.name === "AbortError" && !timedOut) return;
+    // iOS Safari async autoplay restriction: avoid noisy failure, try browser speech or gentle tap hint
+    if (err && err.name === "NotAllowedError") {
+      const ok = speakWithBrowserFallback(cleanText, highlightIdx, false);
+      if (!ok && statusEl) {
+        statusEl.textContent = "请点击播放按钮收听语音（受移动端自动播放限制）";
+      }
+      return;
+    }
+    speakWithBrowserFallback(cleanText, highlightIdx, true);
+  } finally {
+    if (state.ttsAbortController === controller) {
+      state.ttsAbortController = null;
     }
   }
 }
@@ -1033,8 +1269,9 @@ async function toggleShadowRecord(idx) {
     stopAudio();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const chunks = [];
-    const mr = new MediaRecorder(stream);
+    const { recorder: mr, mimeType: recMime, ext: recExt } = createAdaptiveMediaRecorder(stream);
     const useAiScore = Boolean(state.shadowAiScoreEnabled);
+    const asrLang = state.voice.startsWith("en-US") ? "en-US" : "en-GB";
     const meta = {
       startTs: Date.now(),
       transcript: "",
@@ -1042,18 +1279,47 @@ async function toggleShadowRecord(idx) {
       confSum: 0,
       confCnt: 0,
       asrError: "",
+      fallbackMode: false,
       recognition: null,
+      startWatchdog: null,
     };
     state.shadowRecMeta = meta;
+
+    const switchShadowToFallback = (reason) => {
+      if (meta.fallbackMode) return;
+      meta.fallbackMode = true;
+      meta.asrError = reason || "fallback";
+      if (meta.startWatchdog) {
+        clearTimeout(meta.startWatchdog);
+        meta.startWatchdog = null;
+      }
+      if (meta.recognition) {
+        try {
+          meta.recognition.onend = null;
+          meta.recognition.stop();
+        } catch (_) {}
+        meta.recognition = null;
+      }
+      showToast("当前环境已切换为录音转写模式", 2600);
+    };
 
     if (useAiScore) {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (SR) {
         const rec = new SR();
-        rec.lang = state.voice.startsWith("en-US") ? "en-US" : "en-GB";
+        rec.lang = asrLang;
         rec.continuous = true;
         rec.interimResults = true;
+        let started = false;
+        rec.onstart = () => {
+          started = true;
+          if (meta.startWatchdog) {
+            clearTimeout(meta.startWatchdog);
+            meta.startWatchdog = null;
+          }
+        };
         rec.onresult = (ev) => {
+          started = true;
           let fin = "";
           let intr = "";
           for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -1072,22 +1338,39 @@ async function toggleShadowRecord(idx) {
           meta.interim = intr.trim();
         };
         rec.onerror = (ev) => {
-          if (ev.error !== "no-speech") meta.asrError = ev.error;
+          if (ev.error === "no-speech") return;
+          if (ev.error === "network" || ev.error === "service-not-allowed" || ev.error === "service-not-available") {
+            switchShadowToFallback(ev.error);
+          } else {
+            meta.asrError = ev.error;
+          }
         };
         try {
           rec.start();
           meta.recognition = rec;
-        } catch (_) {}
+          meta.startWatchdog = setTimeout(() => {
+            if (!started && state.recordingIdx === idx) {
+              switchShadowToFallback("timeout");
+            }
+          }, 3500);
+        } catch (_) {
+          switchShadowToFallback("start-failed");
+        }
       } else {
-        meta.asrError = "unsupported";
+        switchShadowToFallback("unsupported");
       }
     }
 
-    mr.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+    mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
     mr.onstop = () => {
+      if (meta.startWatchdog) {
+        clearTimeout(meta.startWatchdog);
+        meta.startWatchdog = null;
+      }
       stream.getTracks().forEach((t) => t.stop());
       const durationSec = Math.max(0.5, (Date.now() - meta.startTs) / 1000);
-      state.recordings[idx] = URL.createObjectURL(new Blob(chunks, { type: "audio/webm" }));
+      const audioBlob = new Blob(chunks, { type: recMime || "audio/webm" });
+      state.recordings[idx] = URL.createObjectURL(audioBlob);
       state.recordingIdx = null;
 
       if (!useAiScore) {
@@ -1096,10 +1379,38 @@ async function toggleShadowRecord(idx) {
         return;
       }
 
-      // Give Web Speech API a brief moment to flush its final result
-      setTimeout(() => {
-        const finalText = (meta.transcript || meta.interim || "").trim();
+      // Give Web Speech API a brief moment to flush its final result, then seamlessly fall back to /api/asr
+      setTimeout(async () => {
+        let finalText = (meta.transcript || meta.interim || "").trim();
         const avgConf = meta.confCnt > 0 ? meta.confSum / meta.confCnt : 0;
+
+        if (!finalText && audioBlob.size > 256) {
+          if (!meta.fallbackMode) {
+            showToast("当前环境已切换为录音转写模式", 2400);
+          }
+          state.shadowScores[idx] = {
+            transcript: "",
+            duration_sec: durationSec,
+            confidence: 0,
+            loading: true,
+            result: null,
+            error: "",
+          };
+          renderListenPanel();
+          try {
+            finalText = await uploadAudioForAsr(audioBlob, recMime, recExt, asrLang);
+          } catch (err) {
+            state.shadowScores[idx] = {
+              transcript: "",
+              loading: false,
+              result: null,
+              error: `录音已保存；云端录音转写失败：${err.message}`,
+            };
+            renderListenPanel();
+            return;
+          }
+        }
+
         if (finalText) {
           state.shadowScores[idx] = {
             transcript: finalText,
@@ -1112,16 +1423,15 @@ async function toggleShadowRecord(idx) {
           renderListenPanel();
           runShadowAiScoring(idx);
         } else {
-          const reason =
-            meta.asrError === "network"
-              ? "录音已保存；但浏览器未能连通 Google 语音识别服务（可开代理或换 Edge 解锁 AI 跟读打分）"
-              : meta.asrError === "unsupported"
-              ? "录音已保存；当前浏览器不支持语音识别转写（推荐 Chrome / Edge 开启 AI 跟读打分）"
-              : "录音已保存；未检测到清晰英文语音内容，请靠近麦克风重试或先回听录音";
-          state.shadowScores[idx] = { transcript: "", loading: false, result: null, error: reason };
+          state.shadowScores[idx] = {
+            transcript: "",
+            loading: false,
+            result: null,
+            error: "录音已保存；未检测到清晰英文语音内容，请靠近麦克风重试或先回听录音",
+          };
           renderListenPanel();
         }
-      }, 450);
+      }, meta.fallbackMode ? 80 : 420);
     };
     state.mediaRecorder = mr;
     state.recordingIdx = idx;
@@ -2558,11 +2868,15 @@ function updateSpeakingBrowserSupport() {
   const el = $("#speakingBrowserSupport");
   if (!el) return;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const hasMic = Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== "undefined");
   if (SR) {
-    el.textContent = "✓ 浏览器支持 Google/Edge 原生实时语音识别";
+    el.textContent = "✓ 支持实时语音识别（弱网/受限环境自动降级为录音转写模式）";
+    el.style.color = "var(--accent)";
+  } else if (hasMic) {
+    el.textContent = "🎙 已适配跨端录音转写模式（iOS Safari / 微信直接录音，说完自动转写）";
     el.style.color = "var(--accent)";
   } else {
-    el.textContent = "⚠ 当前浏览器不支持内置语音识别（推荐 Chrome / Edge，也可直接打字模拟对话）";
+    el.textContent = "⚠ 当前环境不支持麦克风录音（请使用 HTTPS 站点或直接打字模拟对话）";
     el.style.color = "var(--warm)";
   }
 }
@@ -2955,6 +3269,10 @@ function stopSpeakingRecording() {
   sp.isRecording = false;
   clearInterval(sp.recTimerId);
   sp.recTimerId = null;
+  if (sp.asrWatchdogId) {
+    clearTimeout(sp.asrWatchdogId);
+    sp.asrWatchdogId = null;
+  }
 
   if (sp.recognition) {
     try {
@@ -2974,7 +3292,9 @@ function stopSpeakingRecording() {
   $("#speakingRecTimer").classList.remove("recording");
   $("#speakingInterimLine").classList.add("hidden");
   $("#speakingInterimLine").textContent = "";
-  $("#speakingAsrStatus").textContent = `录音已停止（本轮累计 ${Math.round(sp.recElapsedSec)} 秒），可直接修改文字或点击右侧「提交回答」。`;
+  if (!sp.asrFallbackMode) {
+    $("#speakingAsrStatus").textContent = `录音已停止（本轮累计 ${Math.round(sp.recElapsedSec)} 秒），可直接修改文字或点击右侧「提交回答」。`;
+  }
 }
 
 async function startSpeakingRecording() {
@@ -2986,20 +3306,28 @@ async function startSpeakingRecording() {
   stopAudio();
 
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    showToast("当前浏览器不支持原生英文语音识别，建议使用 Chrome / Edge，或直接打字作答", 4500);
+  const hasMediaRec = Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== "undefined");
+  if (!SR && !hasMediaRec) {
+    showToast("当前浏览器不支持语音识别与录音（请在 HTTPS 站点使用，或直接打字作答）", 4500);
     return;
   }
 
   sp.isRecording = true;
   sp.recStartTs = Date.now();
   sp.audioChunks = [];
+  sp.asrFallbackMode = false;
+  sp.turnNativeGotText = false;
+  sp.audioMimeType = "audio/webm";
+  sp.audioExt = "webm";
+
   $("#speakingMicBtn").classList.add("btn-recording");
   $("#speakingMicBtn").textContent = "⏹ 停止录音";
   $("#speakingRecTimer").classList.add("recording");
-  $("#speakingAsrStatus").textContent = "🎙 正在通过浏览器语音引擎实时聆听英语…";
+  $("#speakingAsrStatus").textContent = SR
+    ? "🎙 正在通过浏览器语音引擎实时聆听英语…"
+    : "🎙 录音转写模式：请开始说英语，说完后点「停止录音」自动转写…";
   $("#speakingInterimLine").classList.remove("hidden");
-  $("#speakingInterimLine").textContent = "Listening…";
+  $("#speakingInterimLine").textContent = SR ? "Listening…" : "Recording…";
 
   clearInterval(sp.recTimerId);
   const baseElapsed = sp.recElapsedSec || 0;
@@ -3008,28 +3336,86 @@ async function startSpeakingRecording() {
     $("#speakingRecTimer").textContent = formatSecClock(sp.recElapsedSec);
   }, 250);
 
-  // Optional parallel local audio capture so candidate can replay their own pronunciation
-  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  let mediaReady = false;
+  if (hasMediaRec) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream);
+      const { recorder: mr, mimeType, ext } = createAdaptiveMediaRecorder(stream);
       sp.mediaRecorder = mr;
+      sp.audioMimeType = mimeType;
+      sp.audioExt = ext;
+      mediaReady = true;
       mr.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) sp.audioChunks.push(e.data);
       };
-      mr.onstop = () => {
+      mr.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        if (sp.audioChunks.length) {
-          const blob = new Blob(sp.audioChunks, { type: "audio/webm" });
-          sp.lastAudioUrl = URL.createObjectURL(blob);
-          $("#speakingSelfAudio").src = sp.lastAudioUrl;
-          $("#speakingSelfAudioWrap").classList.remove("hidden");
+        if (!sp.audioChunks.length) return;
+        const blob = new Blob(sp.audioChunks, { type: sp.audioMimeType || "audio/webm" });
+        sp.lastAudioUrl = URL.createObjectURL(blob);
+        $("#speakingSelfAudio").src = sp.lastAudioUrl;
+        $("#speakingSelfAudioWrap").classList.remove("hidden");
+
+        // Automatically transcribe via /api/asr when in fallback mode or if Web Speech yielded nothing
+        if ((sp.asrFallbackMode || !sp.turnNativeGotText) && blob.size > 256) {
+          $("#speakingAsrStatus").textContent = "⏳ 正在将录音转写为英文文本…";
+          try {
+            const lang = $("#speakingAsrLang").value || "en-GB";
+            const text = await uploadAudioForAsr(blob, sp.audioMimeType, sp.audioExt, lang);
+            if (text) {
+              const box = $("#speakingAnswerInput");
+              box.value = (box.value.trim() ? box.value.trim() + " " : "") + text;
+              updateSpeakingWordCount();
+              $("#speakingAsrStatus").textContent = `✓ 录音转写完成（累计 ${Math.round(sp.recElapsedSec)} 秒），可核对后提交回答。`;
+              showToast("语音转写已填入回答框");
+            } else {
+              $("#speakingAsrStatus").textContent = "录音已保存，但未识别到清晰英文，请靠近麦克风重试或直接输入。";
+            }
+          } catch (err) {
+            $("#speakingAsrStatus").textContent = "⚠ 录音转写失败：" + err.message;
+            showToast(err.message, 5000);
+          }
         }
       };
       mr.start();
-    } catch (_) {
-      // Microphone stream failed or declined; SpeechRecognition will report status cleanly
+    } catch (err) {
+      if (!SR) {
+        showToast("无法开启麦克风：" + err.message, 4500);
+        stopSpeakingRecording();
+        return;
+      }
     }
+  }
+
+  const switchSpeakingToFallback = (reasonLabel = "") => {
+    if (sp.asrFallbackMode) return;
+    if (sp.asrWatchdogId) {
+      clearTimeout(sp.asrWatchdogId);
+      sp.asrWatchdogId = null;
+    }
+    if (sp.recognition) {
+      try {
+        sp.recognition.onend = null;
+        sp.recognition.stop();
+      } catch (_) {}
+      sp.recognition = null;
+    }
+    if (!mediaReady) {
+      $("#speakingAsrStatus").textContent = `⚠ 语音识别不可用（${reasonLabel || "麦克风未就绪"}），请允许麦克风权限或直接打字回答`;
+      showToast("当前浏览器未能启用语音识别，请允许麦克风权限或直接打字", 4500);
+      stopSpeakingRecording();
+      return;
+    }
+    sp.asrFallbackMode = true;
+    $("#speakingAsrStatus").textContent = "🎙 录音转写模式：请继续说英语，说完后点「停止录音」自动转写…";
+    $("#speakingInterimLine").textContent = "Recording (录音转写模式)…";
+    showToast("当前环境已切换为录音转写模式", 2800);
+  };
+
+  if (!SR) {
+    sp.asrFallbackMode = true;
+    showToast("当前环境已切换为录音转写模式", 2800);
+    return;
   }
 
   const startRecInstance = () => {
@@ -3038,8 +3424,18 @@ async function startSpeakingRecording() {
     rec.continuous = true;
     rec.interimResults = true;
     sp.recognition = rec;
+    let started = false;
+
+    rec.onstart = () => {
+      started = true;
+      if (sp.asrWatchdogId) {
+        clearTimeout(sp.asrWatchdogId);
+        sp.asrWatchdogId = null;
+      }
+    };
 
     rec.onresult = (ev) => {
+      started = true;
       let interim = "";
       let finalAdded = "";
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -3051,6 +3447,7 @@ async function startSpeakingRecording() {
         }
       }
       if (finalAdded.trim()) {
+        sp.turnNativeGotText = true;
         const box = $("#speakingAnswerInput");
         box.value = (box.value.trim() ? box.value.trim() + " " : "") + finalAdded.trim();
         updateSpeakingWordCount();
@@ -3060,32 +3457,39 @@ async function startSpeakingRecording() {
 
     rec.onerror = (ev) => {
       if (ev.error === "no-speech") return;
-      const map = {
-        network: "浏览器未能连上 Google 语音识别服务器（Chrome 国内直连易受限，可开启网络代理或换用 Edge，也可直接手动输入回答）",
-        "not-allowed": "麦克风权限被拒绝，请在浏览器地址栏允许麦克风权限",
-        "audio-capture": "未检测到可用麦克风设备",
-      };
-      $("#speakingAsrStatus").textContent = "⚠ " + (map[ev.error] || `语音识别提示：${ev.error}`);
-      showToast(map[ev.error] || `语音识别出错：${ev.error}`, 5000);
-      stopSpeakingRecording();
+      if (ev.error === "not-allowed") {
+        $("#speakingAsrStatus").textContent = "⚠ 麦克风权限被拒绝，请在浏览器地址栏允许麦克风权限";
+        showToast("麦克风权限被拒绝，请允许麦克风后重试", 4500);
+        stopSpeakingRecording();
+        return;
+      }
+      if (ev.error === "network" || ev.error === "service-not-allowed" || ev.error === "service-not-available") {
+        switchSpeakingToFallback(ev.error);
+        return;
+      }
+      switchSpeakingToFallback(ev.error);
     };
 
     rec.onend = () => {
-      // Auto-restart continuous session if browser silently pauses mid-speech (common in Part 2)
-      if (state.speaking.isRecording) {
+      if (state.speaking.isRecording && !state.speaking.asrFallbackMode) {
         try {
           startRecInstance();
         } catch (_) {
-          stopSpeakingRecording();
+          switchSpeakingToFallback("restart-failed");
         }
       }
     };
 
     try {
       rec.start();
+      clearTimeout(sp.asrWatchdogId);
+      sp.asrWatchdogId = setTimeout(() => {
+        if (!started && state.speaking.isRecording && !state.speaking.asrFallbackMode) {
+          switchSpeakingToFallback("timeout");
+        }
+      }, 3500);
     } catch (err) {
-      showToast("启动语音识别失败：" + err.message, 4000);
-      stopSpeakingRecording();
+      switchSpeakingToFallback(err.message);
     }
   };
 
@@ -3491,22 +3895,126 @@ function bindEvents() {
     const words = e.target.value.trim() ? e.target.value.trim().split(/\s+/).length : 0;
     $("#wordCounter").textContent = `${words} 词`;
   });
-  $("#dictateBtn").addEventListener("click", () => {
+  $("#dictateBtn").addEventListener("click", async () => {
+    const btn = $("#dictateBtn");
+    // If currently recording in MediaRecorder fallback mode, click again stops & transcribes
+    if (state.dictateRec && state.dictateRec.state === "recording") {
+      btn.disabled = true;
+      btn.textContent = "⏳ 正在转写…";
+      try {
+        state.dictateRec.stop();
+      } catch (_) {
+        btn.disabled = false;
+        btn.textContent = "🎙 口语转写";
+      }
+      return;
+    }
+
+    const lang = state.voice.startsWith("en-GB") ? "en-GB" : "en-US";
+    const startDictateFallback = async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+        showToast("当前浏览器不支持录音转写，请直接键盘输入");
+        btn.textContent = "🎙 口语转写";
+        return;
+      }
+      try {
+        showToast("当前环境已切换为录音转写模式", 2600);
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const { recorder: mr, mimeType, ext } = createAdaptiveMediaRecorder(stream);
+        const chunks = [];
+        mr.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunks.push(e.data);
+        };
+        mr.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          state.dictateRec = null;
+          btn.classList.remove("btn-recording");
+          const blob = new Blob(chunks, { type: mimeType || "audio/webm" });
+          try {
+            const text = await uploadAudioForAsr(blob, mimeType, ext, lang);
+            if (text) {
+              const box = $("#writingInput");
+              box.value = (box.value ? box.value.trim() + " " : "") + text;
+              box.dispatchEvent(new Event("input"));
+              showToast("录音转写已填入");
+            } else {
+              showToast("未识别到清晰英文，请靠近麦克风重试");
+            }
+          } catch (err) {
+            showToast(err.message, 5000);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "🎙 口语转写";
+          }
+        };
+        state.dictateRec = mr;
+        mr.start();
+        btn.classList.add("btn-recording");
+        btn.textContent = "⏹ 停止并转写";
+      } catch (err) {
+        showToast("无法开启麦克风：" + err.message);
+        btn.textContent = "🎙 口语转写";
+      }
+    };
+
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { showToast("当前浏览器不支持原生英文语音转写（推荐 Edge / Chrome）"); return; }
+    if (!SR) {
+      await startDictateFallback();
+      return;
+    }
+
     const rec = new SR();
-    rec.lang = state.voice.startsWith("en-GB") ? "en-GB" : "en-US";
+    rec.lang = lang;
     rec.interimResults = false;
-    $("#dictateBtn").textContent = "🎙 正在聆听英文…";
+    let started = false;
+    let fellBack = false;
+    btn.textContent = "🎙 正在聆听英文…";
+
+    const watchdog = setTimeout(() => {
+      if (!started && !fellBack) {
+        fellBack = true;
+        try { rec.stop(); } catch (_) {}
+        startDictateFallback();
+      }
+    }, 3500);
+
+    rec.onstart = () => {
+      started = true;
+      clearTimeout(watchdog);
+    };
     rec.onresult = (ev) => {
+      started = true;
+      clearTimeout(watchdog);
       const box = $("#writingInput");
       box.value = (box.value ? box.value.trim() + " " : "") + ev.results[0][0].transcript;
       box.dispatchEvent(new Event("input"));
       showToast("语音转写已填入");
     };
-    rec.onerror = (ev) => showToast("语音转写出错：" + ev.error);
-    rec.onend = () => ($("#dictateBtn").textContent = "🎙 口语转写");
-    rec.start();
+    rec.onerror = (ev) => {
+      clearTimeout(watchdog);
+      if (ev.error === "network" || ev.error === "service-not-allowed" || ev.error === "service-not-available") {
+        if (!fellBack) {
+          fellBack = true;
+          try { rec.stop(); } catch (_) {}
+          startDictateFallback();
+        }
+        return;
+      }
+      if (ev.error !== "aborted") {
+        showToast("语音转写出错：" + ev.error);
+      }
+    };
+    rec.onend = () => {
+      clearTimeout(watchdog);
+      if (!fellBack) btn.textContent = "🎙 口语转写";
+    };
+    try {
+      rec.start();
+    } catch (_) {
+      clearTimeout(watchdog);
+      fellBack = true;
+      await startDictateFallback();
+    }
   });
 
   $("#gradeWritingBtn").addEventListener("click", async () => {

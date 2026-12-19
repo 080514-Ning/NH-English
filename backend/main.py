@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -40,6 +40,7 @@ from .llm_service import (
     score_shadowing_pronunciation,
     start_speaking_mock,
     test_connection,
+    transcribe_audio,
 )
 from .seed_data import BUILTIN_PASSAGES
 from .tts_service import synthesize_speech
@@ -494,6 +495,38 @@ async def api_tts(
         )
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"TTS 语音合成暂时不可用：{exc}") from exc
+
+
+@app.post("/api/asr")
+async def api_asr(
+    file: UploadFile = File(...),
+    lang: str = Form(default="en"),
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, str]:
+    space = db.sanitize_space(x_user_space)
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        audio_bytes = await file.read()
+        if not audio_bytes:
+            return {"text": ""}
+        if len(audio_bytes) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="录音文件过大（超过 15MB），请分段录音后再转写。")
+        result = await transcribe_audio(
+            audio_bytes=audio_bytes,
+            filename=file.filename,
+            mime_type=file.content_type,
+            lang=lang,
+            llm_override=override,
+            user_space=space,
+        )
+        return {"text": str(result.get("text") or "").strip()}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/cards")
