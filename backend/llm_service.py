@@ -1067,10 +1067,10 @@ async def _gemini_google_search_json(
     Zero CAPTCHA, zero scraping; returns (parsed_json, grounding_source_urls).
     """
     models_to_try = [model]
-    if model != "gemini-2.5-flash":
-        models_to_try.append("gemini-2.5-flash")
+    if model != "gemini-3.5-flash":
+        models_to_try.append("gemini-3.5-flash")
 
-    last_err = ""
+    errs: list[str] = []
     body: dict[str, Any] = {}
     async with httpx.AsyncClient(timeout=32.0) as client:
         for mdl in models_to_try:
@@ -1087,17 +1087,17 @@ async def _gemini_google_search_json(
             )
             if resp.status_code == 200:
                 body = resp.json()
-                last_err = ""
+                errs.clear()
                 break
             err_msg = ""
             try:
                 err_msg = str((resp.json().get("error") or {}).get("message") or "")[:140]
             except Exception:
                 err_msg = resp.text[:140]
-            last_err = f"HTTP {resp.status_code} ({mdl}): {err_msg}"
+            errs.append(f"HTTP {resp.status_code} ({mdl}): {err_msg}")
 
-    if last_err:
-        raise RuntimeError(f"Google Search Grounding 调用失败：{last_err}")
+    if errs:
+        raise RuntimeError(f"Google Search Grounding 调用失败：{' | '.join(errs)}")
 
     cands = body.get("candidates") or []
     if not cands:
