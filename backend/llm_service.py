@@ -3,9 +3,11 @@ from __future__ import annotations
 import asyncio
 from datetime import date
 from difflib import SequenceMatcher
+from html import unescape
 import json
 import re
 from typing import Any
+from urllib.parse import quote
 import httpx
 from openai import APIConnectionError, APITimeoutError, AsyncOpenAI
 
@@ -696,6 +698,14 @@ async def grade_writing(
     "ielts": "雅思 7.5+ 高分版（词汇精准、句式多样、衔接自然）",
     "academic": "学术论文级改写（客观克制、名词化与正式学术动词得当）"
   }},
+  "upgrade_pairs": [
+    {{
+      "original_chinglish": "学习者原文中不够地道或偏平庸的表达片段（2~4组）",
+      "upgraded_expr": "三档改写中对应的地道高分升级表达",
+      "explanation": "简明中文说明为何这样升级更地道（20~45字）",
+      "context_sentence": "包含该升级表达的一句完整英文例句（优先摘自上方三档改写）"
+    }}
+  ],
   "recommended_cards": [
     {{
       "front": "值得存入记忆卡片的升级短语/句型",
@@ -705,15 +715,37 @@ async def grade_writing(
   ]
 }}"""
     try:
-        resp = await client.chat.completions.create(
-            model=model,
+        data = await _chat_json(
+            client,
+            model,
             messages=[
                 {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": user_prompt},
             ],
             temperature=0.3,
         )
-        return _extract_json(resp.choices[0].message.content or "{}")
+        # Normalize structured upgrade_pairs defensively so frontend fields always align
+        raw_pairs = data.get("upgrade_pairs") or []
+        clean_pairs: list[dict[str, str]] = []
+        if isinstance(raw_pairs, list):
+            for p in raw_pairs[:4]:
+                if not isinstance(p, dict):
+                    continue
+                orig = str(p.get("original_chinglish") or p.get("original") or "").strip()
+                upg = str(p.get("upgraded_expr") or p.get("improved") or "").strip()
+                exp = str(p.get("explanation") or p.get("reason") or "").strip()
+                ctx = str(p.get("context_sentence") or "").strip()
+                if orig and upg:
+                    clean_pairs.append(
+                        {
+                            "original_chinglish": orig,
+                            "upgraded_expr": upg,
+                            "explanation": exp,
+                            "context_sentence": ctx,
+                        }
+                    )
+        data["upgrade_pairs"] = clean_pairs
+        return data
     except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
         raise _format_llm_network_error(exc, base_url) from exc
 
@@ -841,84 +873,338 @@ def _is_past_exam_request(text: str) -> bool:
     return any(re.search(p, s) for p in patterns)
 
 
+_WEB_EXAM_BLOCKLIST = (
+    "sm.cn",
+    "uc.cn",
+    "quark.cn",
+    "alicdn",
+    "doc88.com",
+    "docin.com",
+    "wk.baidu.com",
+    "wenku.baidu.com",
+    "wenku.so.com",
+    "max.book118.com",
+    "renrendoc.com",
+    "bilibili.com",
+    "youtube.com",
+    "youtu.be",
+    "weibo.",
+    "zhihu.com/signin",
+    "baidu.com/link",
+    "javascript:",
+)
+
+_WEB_EXAM_PREFERRED = (
+    "lazynote.cn",
+    "xdf.cn",
+    "koolearn.com",
+    "guojiya.cn",
+    "cet4.top",
+    "cet6",
+    "ielts",
+    "cambridge",
+    "mini-ielts",
+    "ielts-mentor",
+    "ieltsliz",
+    "kekenet.com",
+    "51test.net",
+    "24en.com",
+    "eol.cn",
+    "chinadaily",
+    "gogotype.com",
+)
+
+
+def _decode_html_bytes(raw: bytes, fallback_enc: str | None = "utf-8") -> str:
+    m = re.search(rb'charset=["\']?([a-zA-Z0-9_\-]+)', raw[:2048], flags=re.I)
+    enc = m.group(1).decode("ascii", "ignore") if m else (fallback_enc or "utf-8")
+    try:
+        return raw.decode(enc, errors="replace")
+    except LookupError:
+        return raw.decode("utf-8", errors="replace")
+
+
+def _html_to_clean_text(raw_html: str, max_chars: int = 4200) -> str:
+    cleaned = re.sub(r"<(script|style|noscript|svg|iframe)[^>]*>.*?</\1>", " ", raw_html, flags=re.S | re.I)
+    cleaned = re.sub(r"<(br|p|div|li|h[1-6]|tr)[^>]*>", "\n", cleaned, flags=re.I)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = unescape(cleaned)
+    lines = [re.sub(r"[ \t\u3000]+", " ", ln).strip() for ln in cleaned.splitlines()]
+    lines = [ln for ln in lines if len(ln) >= 2]
+    text = "\n".join(lines)
+    return text[:max_chars]
+
+
+async def _web_search_real_exam(query: str, max_pages: int = 3) -> list[dict[str, str]]:
+    """
+    Live web search for authentic past exam papers (CET-6 / IELTS):
+    1. Searches Shenma mobile index (accessible in China & overseas without API keys).
+    2. Filters out paywall/video/login domains and prioritizes open exam archives.
+    3. Fetches top candidate pages concurrently to collect verbatim ground-truth text.
+    """
+    q = (query or "").strip()
+    if not q:
+        return []
+    search_headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+            "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        ),
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+    }
+    page_headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+    }
+
+    candidates: list[dict[str, str]] = []
+    try:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True, headers=search_headers) as client:
+            resp = await client.get(f"https://m.sm.cn/s?q={quote(q)}")
+            if resp.status_code != 200:
+                return []
+            html = _decode_html_bytes(resp.content, resp.encoding)
+    except Exception:
+        return []
+
+    links = re.findall(r'href="(https?://[^"]+)"[^>]*>(.*?)</a>', html, flags=re.S)
+    seen: set[str] = set()
+    for raw_url, raw_label in links:
+        url = unescape(raw_url).strip()
+        low_url = url.lower()
+        if any(bad in low_url for bad in _WEB_EXAM_BLOCKLIST):
+            continue
+        if url in seen:
+            continue
+        label = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", raw_label))).strip()
+        if len(label) < 8:
+            continue
+        seen.add(url)
+        score = 2 if any(pref in low_url for pref in _WEB_EXAM_PREFERRED) else 0
+        if any(k in label for k in ("真题", "试题", "原文", "答案", "IELTS", "Cambridge", "剑桥", "六级", "CET")):
+            score += 1
+        candidates.append({"title": label[:120], "url": url, "snippet": label[:260], "score": str(score)})
+
+    if not candidates:
+        return []
+
+    candidates.sort(key=lambda x: int(x["score"]), reverse=True)
+    picked = candidates[: max(1, min(max_pages, 4))]
+
+    async def _fetch_one(item: dict[str, str]) -> dict[str, str]:
+        content = ""
+        try:
+            async with httpx.AsyncClient(timeout=6.0, follow_redirects=True, headers=page_headers) as client:
+                r = await client.get(item["url"])
+                if r.status_code == 200 and "text/html" in (r.headers.get("content-type") or "").lower():
+                    raw_html = _decode_html_bytes(r.content, r.encoding)
+                    content = _html_to_clean_text(raw_html, max_chars=4200)
+        except Exception:
+            content = ""
+        return {
+            "title": item["title"],
+            "url": item["url"],
+            "snippet": item["snippet"],
+            "content": content or item["snippet"],
+        }
+
+    fetched = await asyncio.gather(*(_fetch_one(it) for it in picked))
+    return [f for f in fetched if len(f.get("content") or "") >= 30]
+
+
+def _format_web_evidence_block(evidence: list[dict[str, str]], max_total_chars: int = 9500) -> str:
+    chunks: list[str] = []
+    used = 0
+    for idx, item in enumerate(evidence, 1):
+        block = (
+            f"【网页来源 {idx}】\n"
+            f"标题：{item['title']}\n"
+            f"链接：{item['url']}\n"
+            f"摘录正文：\n{item['content'][:3200]}\n"
+        )
+        if used + len(block) > max_total_chars and chunks:
+            break
+        chunks.append(block)
+        used += len(block)
+    return "\n---\n".join(chunks)
+
+
 async def generate_exam_prompt_via_agent(
     mode: str,
     topic_hint: str = "",
     length_style: str = "standard",
+    source_mode: str = "web_real",
     existing_titles: list[str] | None = None,
     llm_override: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """
-    AI Exam Prompt Agent:
-    - Supports specific past-exam requests (e.g. '2025年12月六级翻译', '2024年6月六级写作', '剑桥雅思18 Test 2')
-      with strict honesty about exact recall vs. high-fidelity simulation.
-    - Also supports free-form topic/instruction generation with anti-duplication.
+    Dual-mode Exam Prompt Sourcing:
+    - source_mode == 'web_real': live web search for authentic past exam papers, strictly grounded
+      extraction into the local question bank (refuses to fabricate if not found on web).
+    - source_mode == 'ai_mock': AI-synthesized custom simulation prompt with clear mock labeling.
     """
     client, model, base_url = _get_client_and_model(llm_override)
     avoid_list = "、".join((existing_titles or [])[-12:]) or "无"
     user_req = topic_hint.strip()
-    is_past_exam = _is_past_exam_request(user_req)
+    is_web_real = source_mode == "web_real"
 
-    if is_past_exam:
-        past_exam_rule = (
-            f"【指定真题寻题指令】：用户明确希望练习「{user_req}」。\n"
-            f"1. 请优先从你确切掌握的历年官方真题记忆中，精准还原该场次/套卷的真实考题（若有三套卷，可避开已有题目「{avoid_list}」挑选其中一套完整还原，并在 badge 注明「真题还原 · 具体年份/套别」）。\n"
-            f"2. 【绝对诚实原则】：若该年份/场次已超出你的知识库边界或你无法 100% 确认逐字官方原题，严禁伪造冒充官方逐字原题！请如实在 badge 标注「高仿真还原 · {user_req}参考」，按该年份真实命题风格与难度生成同等质量练手题，并在 tip 开头诚实说明「模型暂未核实该场次逐字官方原题，以下为同风格高仿真练手题；如需批改逐字原题可直接粘贴到题目框」。"
-        )
-    elif user_req:
-        past_exam_rule = f"用户指定需求或话题方向：{user_req}\n严禁重复以下已有题目：{avoid_list}"
-    else:
-        past_exam_rule = f"请自主挑选近三年真实考场高频、有思辨度且未重复的新话题或经典历年真题方向。\n严禁重复以下已有题目：{avoid_list}"
+    if is_web_real:
+        if mode == "cet6_translation":
+            search_q = f"{user_req} 英语六级 翻译 真题 原文" if user_req else "2024年12月 英语六级 翻译 真题 原文"
+            mode_label = "大学英语六级（CET-6）中文段落翻译真题"
+        elif mode == "cet6_writing":
+            search_q = f"{user_req} 英语六级 作文 写作 真题 Directions" if user_req else "2024年12月 英语六级 作文 真题 原文"
+            mode_label = "大学英语六级（CET-6）英文写作真题"
+        else:
+            task_tag = "Task 1" if length_style == "task1" else "Task 2"
+            search_q = f"{user_req} IELTS Writing {task_tag} 雅思写作 真题 题目" if user_req else f"剑桥雅思18 Writing {task_tag} 真题 题目"
+            mode_label = f"雅思学术类写作（IELTS Academic {task_tag}）真题"
+
+        evidence = await _web_search_real_exam(search_q, max_pages=3)
+        if not evidence:
+            raise RuntimeError(
+                "联网暂未检索到该考次的公开真题网页（可能网络受限或关键词过窄）。"
+                "建议补充具体年份场次重试，或切换为「✨ AI 定制模拟」模式按同风格出题。"
+            )
+        evidence_text = _format_web_evidence_block(evidence)
+        valid_urls = {e["url"] for e in evidence}
+
+        if mode == "cet6_translation":
+            schema_block = """{
+  "found_real": true,
+  "source_url": "上面网页来源中实际提取出真题原文的完整 URL",
+  "badge": "🌐 联网真题 · 具体年份与套别（如：🌐 联网真题 · 2024年12月第2套）",
+  "title": "简练中文标题（含年份与核心主题，8~16字）",
+  "prompt": "请将以下中文段落翻译为地道、准确的英文（六级真题段落翻译标准）：",
+  "source_zh": "从上方联网网页中逐字提取的完整真实中文翻译原题段落（不要改写或杜撰）",
+  "tip": "注明真实考次出处 + 针对本道真题的 3~4 个核心难点词与断句重构提示（50~90字）"
+}"""
+        elif mode == "cet6_writing":
+            schema_block = """{
+  "found_real": true,
+  "source_url": "上面网页来源中实际提取出真题的完整 URL",
+  "badge": "🌐 联网真题 · 具体年份与套别（如：🌐 联网真题 · 2024年12月六级写作）",
+  "title": "简练标题（含年份与主题，6~14字）",
+  "prompt": "从上方联网网页中提取的完整真实英文六级作文 Directions 题干",
+  "source_zh": "",
+  "tip": "注明真实考次出处 + 针对本道真题的审题立意与三段式展开提示（50~90字）"
+}"""
+        else:
+            task_tag = "Task 1" if length_style == "task1" else "Task 2"
+            schema_block = f"""{{
+  "found_real": true,
+  "source_url": "上面网页来源中实际提取出真题的完整 URL",
+  "badge": "🌐 联网真题 · 具体出处（如：🌐 联网真题 · 剑桥雅思 / IELTS {task_tag}）",
+  "title": "简练英文标题（4~10词）",
+  "prompt": "从上方联网网页中提取的完整真实雅思英文题干",
+  "source_zh": "",
+  "tip": "注明真实考次/剑桥出处 + 考官视角的审题破题点与避坑提示（50~90字）"
+}}"""
+
+        extract_prompt = f"""你是严谨的英语考试真题库采编员。用户正在执行「联网搜真题入库」：
+- 目标题型：{mode_label}
+- 用户检索词：{user_req or search_q}
+- 请尽量避开题库中已存在的题目：{avoid_list}
+
+【联网实时检索到的网页材料】
+{evidence_text}
+
+【严格采编原则】
+1. 只能从上方提供的【网页材料】中提取真实考题原文（逐字忠实提取，不得删减，不得用想象编造题目！）。
+2. 若网页材料中确实包含对应题型的完整真实考题，设 "found_real": true，并把真实考题原文与对应真题考点提示填入 JSON。
+3. 若网页材料里只有广告、新闻摘要、无关年份或残缺片段，无法提取完整真实的该类考题，**必须**返回 {{"found_real": false}}，严禁编造冒充真题！
+4. JSON 字符串值内部严禁出现未转义的英文双引号 "，中文引号请用「」或“”。
+
+严格返回合法 JSON：
+{schema_block}"""
+
+        try:
+            data = await _chat_json(
+                client,
+                model,
+                messages=[{"role": "user", "content": extract_prompt}],
+                temperature=0.1,
+            )
+        except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+            raise _format_llm_network_error(exc, base_url) from exc
+
+        main_body = (data.get("source_zh") if mode == "cet6_translation" else data.get("prompt")) or ""
+        if not data.get("found_real") or len(str(main_body).strip()) < 25:
+            raise RuntimeError(
+                "联网检索到的网页暂未包含可完整核验的该场次真题原文，已拒绝编造。"
+                "请换更具体的年份/套别关键词重试，或切换为「✨ AI 定制模拟」模式按同风格出题。"
+            )
+        picked_url = str(data.get("source_url") or "").strip()
+        if picked_url not in valid_urls:
+            picked_url = evidence[0]["url"]
+        data["source_type"] = "web_real"
+        data["source_url"] = picked_url
+        if not str(data.get("badge") or "").startswith("🌐"):
+            data["badge"] = f"🌐 联网真题 · {str(data.get('badge') or '').strip() or '公开题库'}"
+        return data
+
+    # Mode 2: AI Custom High-Fidelity Mock Prompt
+    mock_rule = (
+        f"用户指定定制模拟方向或话题：{user_req}\n严禁重复以下已有题目：{avoid_list}"
+        if user_req
+        else f"请自主挑选近三年真实考场高频、有思辨度且未重复的新话题，原创一道高仿真模拟题。\n严禁重复以下已有题目：{avoid_list}"
+    )
 
     if mode == "cet6_translation":
-        char_target = "220~270 个汉字（加长强化训练篇幅，5~6 个层次丰富的长短句）" if length_style == "extended" else "165~200 个汉字（严格对标大学英语六级真题段落翻译标准篇幅，4~5 句）"
-        prompt = f"""你是大学英语六级（CET-6）资深命题专家与智能寻题助手。请根据用户需求提供一道高度贴合六级考场标准的中文段落翻译题。
-{past_exam_rule}
-篇幅要求：{char_target}（若为确切真题还原，以完整真实段落篇幅为准，不要截断删减）。
+        char_target = "220~270 个汉字（加长强化训练篇幅，5~6 个层次丰富的长短句）" if length_style == "extended" else "165~200 个汉字（严格对标大学英语六级段落翻译标准篇幅，4~5 句）"
+        prompt = f"""你是大学英语六级（CET-6）资深命题专家。请根据用户需求原创一道高质量、高度贴合六级考场标准的 AI 定制模拟翻译题（不要冒充官方历年真题）。
+{mock_rule}
+篇幅要求：{char_target}。
 命题/考点要求：自然覆盖中国当代社会、科技发展、生态环保、传统文化、高等教育或公共基础设施等经典六级领域，突出无主句、四字格、长定语与专有词汇难点。
 
 严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，中文引号请用「」或“”）：
 {{
-  "badge": "例如：真题还原 · 2024年12月六级 / 高仿真参考 · 2025年12月 / AI 寻题 · 六级翻译",
-  "title": "简练中文标题（含年份或核心主题，8~16字）",
-  "prompt": "请将以下中文段落翻译为地道、准确的英文（六级段落翻译标准）：",
-  "source_zh": "完整的中文翻译原文段落（达到完整真题篇幅，不要偷工减料）",
-  "tip": "诚实说明出处/还原度 + 3~4 个核心难点词提示与断句重构建议（50~90字）"
+  "badge": "AI 定制模拟题 · 六级翻译",
+  "title": "简练中文标题（8~16字）",
+  "prompt": "请将以下中文段落翻译为地道、准确的英文（六级段落翻译模拟训练）：",
+  "source_zh": "完整的中文翻译模拟原文段落",
+  "tip": "标注「AI 定制模拟题」+ 3~4 个核心难点词提示与断句重构建议（50~90字）"
 }}"""
     elif mode == "cet6_writing":
-        prompt = f"""你是大学英语六级（CET-6）资深命题专家与智能寻题助手。请根据用户需求提供一道六级英文写作题（观点论证、名言阐释或社会现象评述）。
-{past_exam_rule}
+        prompt = f"""你是大学英语六级（CET-6）资深命题专家。请根据用户需求原创一道高质量六级英文写作模拟题（观点论证、名言阐释或社会现象评述，不要冒充官方真题）。
+{mock_rule}
 
 严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号或「」）：
 {{
-  "badge": "例如：真题还原 · 2024年6月六级 / 高仿真参考 · 2025年12月 / AI 寻题 · 六级写作",
-  "title": "简练标题（含年份或主题，6~12词/字）",
-  "prompt": "完整的英文六级作文 Directions 题干（包含 30 minutes 和 at least 150 words 规范要求）",
+  "badge": "AI 定制模拟题 · 六级写作",
+  "title": "简练标题（6~12词/字）",
+  "prompt": "完整的英文六级作文 Directions 模拟题干（包含 30 minutes 和 at least 150 words 规范要求）",
   "source_zh": "",
-  "tip": "诚实说明出处/还原度 + 审题立意与三段式展开建议（50~90字）"
+  "tip": "标注「AI 定制模拟题」+ 审题立意与三段式展开建议（50~90字）"
 }}"""
     else:
-        sub_type = "IELTS Academic Task 1 数据图表/流程描述题（给出清晰具体数值以便纯文本练习）" if length_style == "task1" else "IELTS Academic Task 2 大作文议论文（Discuss both views / To what extent do you agree / Do advantages outweigh disadvantages / Problem & Solution）"
-        prompt = f"""你是资深雅思写作命题专家与智能寻题助手。请根据用户需求提供一道雅思学术写作题。
+        sub_type = "IELTS Academic Task 1 数据图表/流程描述模拟题（给出清晰具体数值以便纯文本练习）" if length_style == "task1" else "IELTS Academic Task 2 大作文议论文模拟题（Discuss both views / To what extent do you agree / Do advantages outweigh disadvantages / Problem & Solution）"
+        prompt = f"""你是资深雅思写作命题专家。请根据用户需求原创一道高质量雅思学术写作模拟题（不要冒充剑桥官方原题）。
 题型定位：{sub_type}
-{past_exam_rule}
+{mock_rule}
 
 严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号或「」）：
 {{
-  "badge": "例如：真题还原 · 剑桥雅思 / 高仿真参考 / AI 寻题 · IELTS {'Task 1' if length_style == 'task1' else 'Task 2'}",
+  "badge": "AI 定制模拟题 · IELTS {'Task 1' if length_style == 'task1' else 'Task 2'}",
   "title": "简练英文标题（4~10词）",
-  "prompt": "地道、严谨的完整雅思英文题干",
+  "prompt": "地道、严谨的完整雅思英文模拟题干",
   "source_zh": "",
-  "tip": "诚实说明出处/还原度 + 考官视角的审题破题点与扣分避坑提示（50~90字）"
+  "tip": "标注「AI 定制模拟题」+ 考官视角的审题破题点与扣分避坑提示（50~90字）"
 }}"""
 
     try:
-        return await _chat_json(
+        data = await _chat_json(
             client,
             model,
             messages=[{"role": "user", "content": prompt}],
-            temperature=0.35 if is_past_exam else 0.7,
+            temperature=0.7,
         )
+        data["source_type"] = "ai_mock"
+        data["source_url"] = ""
+        return data
     except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
         raise _format_llm_network_error(exc, base_url) from exc
 
@@ -1483,15 +1769,20 @@ async def generate_drill_set_via_agent(
     topic_hint: str = "",
     section_type: str = "",
     target_level: int = 3,
+    source_mode: str = "web_real",
     existing_titles: list[str] | None = None,
     llm_override: dict[str, str] | None = None,
     user_space: str = "default",
 ) -> dict[str, Any]:
-    """Generate a full CET-6 or IELTS Listening/Reading MCQ practice drill set via AI agent with exact section & difficulty."""
+    """
+    Dual-mode Drill Set Sourcing:
+    - source_mode == 'web_real': live web search for authentic past CET-6 / IELTS listening or reading
+      papers, strictly extracted from retrieved web pages and persisted into the question bank.
+    - source_mode == 'ai_mock': AI-synthesized high-fidelity simulation drill set.
+    """
     client, model, base_url = _get_client_and_model(llm_override, user_space=user_space)
     avoid = "、".join((existing_titles or [])[-12:]) or "无"
     hint = topic_hint.strip()
-    is_past = _is_past_exam_request(hint)
     exam_name = "大学英语六级 (CET-6)" if exam == "cet6" else "雅思学术类 (IELTS Academic)"
     sec_label = section_type.strip()
     if not sec_label:
@@ -1500,33 +1791,107 @@ async def generate_drill_set_via_agent(
         else:
             sec_label = "Part 4 · 大学学术讲座" if skill == "listening" else "Passage 2 · 跨学科研究阅读"
 
-    is_dialogue = any(k in sec_label.lower() for k in ("section a", "长对话", "part 1", "part 3", "讨论", "对话"))
-    if skill == "listening":
-        if is_dialogue:
-            skill_desc = f"{sec_label}（双人真实对话，必须使用 'M: ...' / 'W: ...' 或 'Tutor: ...' / 'Student: ...' 轮流对话格式，总计 180~230 词 + 3~4 道标准选择题）"
+    is_web_real = source_mode == "web_real"
+    if is_web_real:
+        skill_zh = "听力 原文 题目 答案" if skill == "listening" else "阅读 仔细阅读 真题 原文 题目 答案"
+        if exam == "cet6":
+            search_q = f"{hint} 英语六级 {skill_zh}" if hint else f"2024年12月 英语六级 {skill_zh}"
         else:
-            skill_desc = f"{sec_label}（适合直接朗读的 190~240 词自然英文独白/篇章/讲座 + 3~4 道标准听力选择题）"
+            skill_en = "Listening transcript questions" if skill == "listening" else "Reading passage questions answers"
+            search_q = f"{hint} 剑桥雅思 IELTS {skill_en} 真题" if hint else f"剑桥雅思18 Test 1 {skill_en} 真题"
+
+        evidence = await _web_search_real_exam(search_q, max_pages=3)
+        if not evidence:
+            raise RuntimeError(
+                "联网暂未检索到该考次的公开真题网页（可能网络受限或关键词过窄）。"
+                "建议补充具体年份/分部重试，或切换为「✨ AI 高仿模拟」模式按指定 Section 组卷。"
+            )
+        evidence_text = _format_web_evidence_block(evidence)
+        valid_urls = {e["url"] for e in evidence}
+
+        prompt = f"""你是严谨的{exam_name}真题库采编员。用户正在执行「联网搜真题入库」：
+- 目标考试与分部：{exam_name} · {sec_label}（{'听力' if skill == 'listening' else '阅读'}）
+- 用户检索词：{hint or search_q}
+- 尽量避开题库中已有题目：{avoid}
+
+【联网实时检索到的网页材料】
+{evidence_text}
+
+【严格采编原则】
+1. 只能从上方【网页材料】中忠实提取真实的英文{'听力原文（对话保留 M:/W: 标识）' if skill == 'listening' else '阅读文章'}与对应的真实选择题（至少 2 道，优先 3~5 道，含选项、正确答案索引 0~3 及基于真题定位句的中文解析）。
+2. 若网页材料中确实包含完整的真实英文原文与考题，设 "found_real": true，并如实填写来源 URL、年份归类与真题考点提示。
+3. 若网页材料里只有新闻简介、广告、中文目录或残缺片段，无法提取完整的真实英文原文与选择题，**必须**返回 {{"found_real": false}}，严禁凭空编造冒充真题！
+4. JSON 字符串值内部严禁出现未转义的英文双引号 "，如需引用请用单引号或「」。
+
+严格返回合法 JSON：
+{{
+  "found_real": true,
+  "source_url": "上面网页来源中实际提取出真题的完整 URL",
+  "year_group": "🌐 联网真题 · 具体年份或剑桥册数（如：🌐 联网真题 · 2024年12月六级 / 🌐 联网真题 · 剑桥雅思18）",
+  "section_code": "{sec_label}",
+  "badge": "🌐 联网真题 · {sec_label}",
+  "title": "英文主标题（中文副标题）",
+  "source_note": "标注「🌐 联网检索真题」+ 具体真实考次/分部与核心考点提示（50字以内）",
+  "passage_text": "从网页中忠实提取的完整真实英文听力原文或阅读文章",
+  "questions": [
+    {{
+      "q": "1. 真实英文题干",
+      "options": ["A) 选项一", "B) 选项二", "C) 选项三", "D) 选项四"],
+      "answer": 1,
+      "explanation": "精准中文真题解析：标明原文定位句与正确/干扰项排除理由（35~70字）"
+    }}
+  ]
+}}"""
+        try:
+            data = await _chat_json(
+                client,
+                model,
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.15,
+            )
+        except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+            raise _format_llm_network_error(exc, base_url) from exc
+
+        if not data.get("found_real") or len(str(data.get("passage_text") or "").strip()) < 80:
+            raise RuntimeError(
+                "联网检索到的网页中暂未包含可完整核验的该场次真题原文与题目，已拒绝编造。"
+                "建议换更具体的年份/套别重试，或切换为「✨ AI 高仿模拟」模式按该 Section 立刻组卷。"
+            )
+        picked_url = str(data.get("source_url") or "").strip()
+        if picked_url not in valid_urls:
+            picked_url = evidence[0]["url"]
+        data["source_type"] = "web_real"
+        data["source_url"] = picked_url
+        if not str(data.get("badge") or "").startswith("🌐"):
+            data["badge"] = f"🌐 联网真题 · {sec_label}"
     else:
-        skill_desc = (
-            f"{sec_label}（230~280 词分 2~3 段 + 4 道含 TRUE/FALSE/NOT GIVEN 与单选的雅思阅读题）"
-            if exam == "ielts"
-            else f"{sec_label}（230~270 词分 2~3 段 + 4 道标准六级深度阅读四选一题目）"
+        is_dialogue = any(k in sec_label.lower() for k in ("section a", "长对话", "part 1", "part 3", "讨论", "对话"))
+        if skill == "listening":
+            if is_dialogue:
+                skill_desc = f"{sec_label}（双人真实对话，必须使用 'M: ...' / 'W: ...' 或 'Tutor: ...' / 'Student: ...' 轮流对话格式，总计 180~230 词 + 3~4 道标准选择题）"
+            else:
+                skill_desc = f"{sec_label}（适合直接朗读的 190~240 词自然英文独白/篇章/讲座 + 3~4 道标准听力选择题）"
+        else:
+            skill_desc = (
+                f"{sec_label}（230~280 词分 2~3 段 + 4 道含 TRUE/FALSE/NOT GIVEN 与单选的雅思阅读题）"
+                if exam == "ielts"
+                else f"{sec_label}（230~270 词分 2~3 段 + 4 道标准六级深度阅读四选一题目）"
+            )
+
+        level_map = {
+            1: "Lv.1 · 基础入门（词汇常见、句式直接，约 B2 初阶 / 雅思 6.0）",
+            2: "Lv.2 · 考场标准（贴合真实平均难度，约 B2+ / 雅思 6.5）",
+            3: "Lv.3 · 进阶较难（高频同义替换与隐含推理，约 C1 / 雅思 7.0）",
+            4: "Lv.4 · 高分攻坚（高密度学术词汇与长难句思辨，约 C1+ / 雅思 7.5+）",
+        }
+        level_desc = level_map.get(max(1, min(4, int(target_level or 3))), level_map[3])
+        req_clause = (
+            f"用户指定定制模拟主题或风格方向：「{hint}」（原创高仿真模拟卷，不冒充官方逐字原题）"
+            if hint
+            else "请自主挑选近三年高频热点话题原创命题"
         )
 
-    level_map = {
-        1: "Lv.1 · 基础入门（词汇常见、句式直接，约 B2 初阶 / 雅思 6.0）",
-        2: "Lv.2 · 考场标准（贴合真实平均难度，约 B2+ / 雅思 6.5）",
-        3: "Lv.3 · 进阶较难（高频同义替换与隐含推理，约 C1 / 雅思 7.0）",
-        4: "Lv.4 · 高分攻坚（高密度学术词汇与长难句思辨，约 C1+ / 雅思 7.5+）",
-    }
-    level_desc = level_map.get(max(1, min(4, int(target_level or 3))), level_map[3])
-    req_clause = (
-        f"用户指定考次或话题方向：「{hint}」（若指定了具体年份考次且无法 100% 核实逐字官方原题，请在 source_note 如实标注「高仿真同源考点精编」，绝不冒充逐字原题）"
-        if hint
-        else "请自主挑选近三年高频热点话题命题"
-    )
-
-    prompt = f"""你是资深{exam_name}命题专家。请为考生编制一套高质量、严格对标真实试卷分部结构、可直接在线刷题判分的客观练习套题。
+        prompt = f"""你是资深{exam_name}命题专家。请为考生编制一套高质量、严格对标真实试卷分部结构、可直接在线刷题判分的 AI 高仿模拟客观练习套题。
 - 考试与具体分部：{exam_name} · {skill_desc}
 - 目标难度档位：{level_desc}
 - {req_clause}
@@ -1534,11 +1899,11 @@ async def generate_drill_set_via_agent(
 
 严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号或「」）：
 {{
-  "year_group": "简短归类标签，如：2025年12月 · 六级 / 2024年6月 · 六级 / 剑桥雅思 · AI 专项",
+  "year_group": "简短归类标签，如：AI 高仿模拟卷 · 六级 / AI 高仿模拟卷 · 雅思",
   "section_code": "{sec_label}",
-  "badge": "例如：AI 寻题 · {sec_label}",
+  "badge": "AI 高仿模拟 · {sec_label}",
   "title": "英文主标题（中文副标题）",
-  "source_note": "明确写出具体分部 {sec_label}、难度档位与同源考点说明（45字以内）",
+  "source_note": "明确标注「AI 高仿模拟卷」及具体分部 {sec_label}、难度档位与考点说明（45字以内）",
   "passage_text": "完整的英文听力原文（若是对话请按行用 W:/M: 标注）或阅读文章（阅读可用换行分段）",
   "questions": [
     {{
@@ -1549,34 +1914,37 @@ async def generate_drill_set_via_agent(
     }}
   ]
 }}"""
-    try:
-        data = await _chat_json(
-            client,
-            model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.45 if is_past else 0.65,
-        )
-        # Sanitize questions list defensively
-        qs = []
-        for idx, item in enumerate(data.get("questions") or [], 1):
-            opts = item.get("options") or []
-            if len(opts) < 2:
-                continue
-            ans = int(item.get("answer", 0))
-            if ans < 0 or ans >= len(opts):
-                ans = 0
-            qs.append(
-                {
-                    "q": str(item.get("q") or f"{idx}. Question {idx}"),
-                    "options": [str(o) for o in opts],
-                    "answer": ans,
-                    "explanation": str(item.get("explanation") or ""),
-                }
+        try:
+            data = await _chat_json(
+                client,
+                model,
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.65,
             )
-        if not qs:
-            raise RuntimeError("AI 未能生成有效选择题，请重试一次。")
-        data["questions"] = qs
-        data["voice"] = "en-GB-RyanNeural" if exam == "ielts" else "en-US-AriaNeural"
-        return data
-    except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
-        raise _format_llm_network_error(exc, base_url) from exc
+            data["source_type"] = "ai_mock"
+            data["source_url"] = ""
+        except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+            raise _format_llm_network_error(exc, base_url) from exc
+
+    # Sanitize questions list defensively
+    qs = []
+    for idx, item in enumerate(data.get("questions") or [], 1):
+        opts = item.get("options") or []
+        if len(opts) < 2:
+            continue
+        ans = int(item.get("answer", 0))
+        if ans < 0 or ans >= len(opts):
+            ans = 0
+        qs.append(
+            {
+                "q": str(item.get("q") or f"{idx}. Question {idx}"),
+                "options": [str(o) for o in opts],
+                "answer": ans,
+                "explanation": str(item.get("explanation") or ""),
+            }
+        )
+    if not qs:
+        raise RuntimeError("未能整理出有效选择题，请重试一次或切换模式。")
+    data["questions"] = qs
+    data["voice"] = "en-GB-RyanNeural" if exam == "ielts" else "en-US-AriaNeural"
+    return data

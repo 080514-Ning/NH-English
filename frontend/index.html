@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261219t4" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261219v14" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -348,6 +348,7 @@
                 <option value="CET-6">CET-6</option>
                 <option value="Academic">Academic</option>
                 <option value="Highlight">全站划词</option>
+                <option value="微输出改写">微输出改写</option>
                 <option value="IELTS Writing">雅思写作</option>
                 <option value="CET-6 Trans">六级翻译</option>
                 <option value="CET-6 Writing">六级写作</option>
@@ -452,19 +453,23 @@
                 <div id="drillSetCatalog" class="drill-catalog-list"></div>
               </div>
 
-              <!-- Right Column: AI Agent Discovering NEW Out-of-Bank Past Exams by Exact Section & Level -->
+              <!-- Right Column: Dual-Mode Exam Sourcing (Web Real Past Papers + AI Custom Mock) -->
               <div class="card-surface split-col">
                 <div class="agent-bar-head-row">
-                  <div class="agent-bar-title">🤖 AI 寻库外新真题（自动避开已有年份与 Section）</div>
-                  <button type="button" class="btn btn-xs btn-subtle" id="refreshDrillChipsBtn">↻ 换一批库外推荐</button>
+                  <div class="agent-bar-title" id="drillAgentTitle">🌐 联网搜真题 / ✨ AI 高仿模拟</div>
+                  <button type="button" class="btn btn-xs btn-subtle" id="refreshDrillChipsBtn">↻ 换一批推荐</button>
                 </div>
-                <p class="hint-note" style="margin:0 0 12px;">
-                  以下推荐均已自动排除库里已有的年份/分部空白，点一下立刻按真实试卷分部与难度组卷开刷：
+                <div class="segmented source-mode-toggle" id="drillSourceModeToggle" style="margin:8px 0 10px;">
+                  <button type="button" class="seg-btn active" data-smode="web_real">🌐 联网搜真题（入库）</button>
+                  <button type="button" class="seg-btn" data-smode="ai_mock">✨ AI 高仿模拟卷</button>
+                </div>
+                <p class="hint-note" id="drillAgentModeHint" style="margin:0 0 12px;">
+                  联网实时检索公开历年真题网页并整理入你的题库（保留真题原貌与出处链接，绝不编造；若搜不到可一键切到「AI 高仿模拟卷」）：
                 </p>
                 <div class="quick-topic-chips" id="drillAgentQuickChips" style="margin-bottom:14px;"></div>
 
                 <div class="drill-custom-gen-box">
-                  <div class="label-muted" style="font-weight:600;margin-bottom:8px;">或精确指定你想练的具体 Section / 难度 / 年份：</div>
+                  <div class="label-muted" id="drillCustomBoxLabel" style="font-weight:600;margin-bottom:8px;">或指定具体年份 / Section 联网检索入库：</div>
                   <div class="agent-bar-controls" style="margin-bottom:8px;">
                     <select id="drillAgentSection" class="select-compact" style="flex:1;min-width:170px;"></select>
                     <select id="drillAgentLevel" class="select-compact" title="目标难度">
@@ -475,8 +480,8 @@
                     </select>
                   </div>
                   <div class="agent-bar-controls">
-                    <input id="drillAgentTopicInput" class="input-field" placeholder="如：2023年6月六级 / 人工智能伦理（留空自动选题）" />
-                    <button class="btn btn-primary" id="drillAgentGenBtn">生成并开刷</button>
+                    <input id="drillAgentTopicInput" class="input-field" placeholder="如：2024年12月六级听力 / 2023年6月六级阅读（联网检索并收录入库）" />
+                    <button class="btn btn-primary" id="drillAgentGenBtn">🌐 搜真题入库</button>
                   </div>
                 </div>
               </div>
@@ -488,6 +493,8 @@
             <div class="card-surface drill-active-topbar">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <button type="button" class="btn btn-xs btn-subtle" id="drillBackToHubBtn">← 返回套卷目录</button>
+                <span class="badge badge-web-real hidden" id="drillActiveWebRealBadge">🌐 联网真题</span>
+                <span class="badge badge-ai-mock hidden" id="drillActiveMockBadge">AI 高仿模拟</span>
                 <span class="badge badge-accent" id="drillActiveBadge"></span>
                 <span class="badge lv-badge" id="drillActiveLevelBadge"></span>
                 <span class="label-muted" id="drillActiveMetaText"></span>
@@ -535,13 +542,17 @@
             <div class="card-surface split-pane">
               <div class="agent-prompt-bar">
                 <div class="agent-bar-head-row">
-                  <div class="agent-bar-title">🤖 寻库外新真题（点击按钮直接出题）</div>
+                  <div class="agent-bar-title" id="examAgentTitle">🌐 联网搜真题 / ✨ AI 定制模拟</div>
                   <button type="button" class="btn btn-xs btn-subtle" id="refreshExamChipsBtn">↻ 换一批</button>
                 </div>
+                <div class="segmented source-mode-toggle" id="examSourceModeToggle" style="margin:6px 0 8px;">
+                  <button type="button" class="seg-btn active" data-smode="web_real">🌐 联网搜真题（入库）</button>
+                  <button type="button" class="seg-btn" data-smode="ai_mock">✨ AI 定制模拟题</button>
+                </div>
                 <div class="agent-bar-controls">
-                  <input id="examAgentTopicInput" class="input-field" placeholder="指定年份如 2025年12月六级 / 剑桥19，或任意话题" />
+                  <input id="examAgentTopicInput" class="input-field" placeholder="输入真题年份如 2024年12月六级 / 剑桥18（自动联网搜真题入库）" />
                   <select id="examAgentLengthSelect" class="select-compact"></select>
-                  <button class="btn btn-primary" id="examAgentGenBtn">寻新题</button>
+                  <button class="btn btn-primary" id="examAgentGenBtn">🌐 搜真题入库</button>
                 </div>
                 <div class="quick-topic-chips" id="examAgentQuickChips" style="margin-top:8px;"></div>
               </div>
@@ -552,7 +563,11 @@
               </div>
 
               <div class="field" style="margin-top:12px;margin-bottom:0;">
-                <label id="examPromptInputLabel">题目 / 原文（可直接修改或粘贴任意真题）</label>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
+                  <label id="examPromptInputLabel" style="margin:0;">题目 / 原文（可直接修改或粘贴任意真题）</label>
+                  <span class="badge badge-web-real hidden" id="examPromptWebRealBadge">🌐 联网真题</span>
+                  <span class="badge badge-ai-mock hidden" id="examPromptMockBadge">AI 高仿模拟</span>
+                </div>
                 <textarea id="examPromptInput" class="input-field" rows="8" placeholder="粘贴任意雅思写作题目、六级写作题目，或六级翻译中文段落…"></textarea>
                 <p class="hint-note" id="examPromptTip"></p>
               </div>
@@ -1015,7 +1030,7 @@
           <div class="goal-icon">✍️</div>
           <div class="goal-main">
             <div class="goal-name">刷六级 / 雅思写作与翻译真题</div>
-            <div class="goal-desc">支持按年份智能寻真题（如 25 年 12 月六级），考官级四维 / 15 分制逐句精批</div>
+            <div class="goal-desc">内置真题与 AI 定制模拟题一键练习，考官级四维 / 15 分制逐句精批</div>
           </div>
           <span class="goal-arrow">→</span>
         </button>
@@ -1136,6 +1151,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261219t4"></script>
+  <script src="/static/app.js?v=20261219v14"></script>
 </body>
 </html>

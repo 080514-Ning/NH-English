@@ -56,17 +56,20 @@ const state = {
   shadowRecMeta: null,
   activeRewriteTab: "ielts",
   lastGrading: null,
+  savedUpgradeKeys: new Set(),
   examStudioOpen: false,
   examMode: "exam_drill",
   examPrompts: [],
   examActiveModelTab: "polished",
   examLastFeedback: null,
   examChipBatch: 0,
+  examSourceMode: "web_real",
   drill: {
     sets: [],
     examFilter: "cet6",
     skillFilter: "all",
     levelFilter: "all",
+    sourceMode: "web_real",
     activeId: null,
     answers: {},
     submitted: false,
@@ -310,7 +313,7 @@ const TOUR_SLIDES = [
     title: "📝 真题刷题考场 · 听读 / 写译 / 口语",
     img: "/static/tour_v2_2_exam.svg",
     points: [
-      "<strong>六级 / 雅思听读二分</strong>：按年份套卷有序开刷；右侧 AI 按钮自动排除库中已有题，专找库外空白新真题。",
+      "<strong>六级 / 雅思听读二分</strong>：内置按年份成套真题；右侧可按指定 Section 与难度生成「AI 高仿模拟卷」，卷面清晰标识。",
       "<strong>电脑双栏自动隐目录</strong>：切入考场自动隐藏左侧书架，写译/听读采用左题右答双栏，不再来回上下翻滚。",
       "<strong>全真雅思口语考官</strong>：支持 Part 1~3 与三段联考，英音提问 + 谷歌语音转写对话 + 四维成绩单。",
     ],
@@ -415,7 +418,7 @@ function syncContextualTips() {
 
 const STARTER_TASKS = [
   { key: "card", label: "在正文划选任意 1 个单词查牛津双解并入卡", action: "去划词", go: "read" },
-  { key: "exam", label: "进「真题刷题考场」开刷 1 套题或 AI 寻新题", action: "去考场", go: "exam" },
+  { key: "exam", label: "进「真题刷题考场」开刷 1 套真题或 AI 模拟卷", action: "去考场", go: "exam" },
   { key: "review", label: "进「卡片复习」刷 1 张卡或打开手机扫码同步", action: "去刷卡", go: "cards" },
 ];
 
@@ -1423,8 +1426,10 @@ async function quickAddCard(payload) {
     completeStarterTask("card");
     scheduleSilentCloudSync();
     showToast(`已收入复习卡：${payload.front.slice(0, 30)}`);
+    return true;
   } catch (err) {
     showToast("入卡失败：" + err.message);
+    return false;
   }
 }
 
@@ -1433,6 +1438,7 @@ async function quickAddCard(payload) {
 function renderWritePanel() {
   const p = state.currentPassage;
   if (!p) return;
+  state.savedUpgradeKeys = new Set();
   $("#writingPromptText").textContent = p.writing_prompt || "";
   $("#writingHintText").textContent = p.writing_hint ? `建议尝试融入：${p.writing_hint}` : "";
   $("#sampleRewriteBox").textContent = p.sample_rewrite || "（可提交你的输出让 AI 生成三档改写示范）";
@@ -1443,7 +1449,34 @@ function renderWritePanel() {
   renderSubmissionHistory(p.submissions || []);
 }
 
+function getStructuredUpgradePairs(feedback) {
+  const raw = Array.isArray(feedback?.upgrade_pairs) ? feedback.upgrade_pairs : [];
+  const clean = raw
+    .filter((p) => p && p.original_chinglish && p.upgraded_expr)
+    .map((p) => ({
+      original_chinglish: String(p.original_chinglish).trim(),
+      upgraded_expr: String(p.upgraded_expr).trim(),
+      explanation: String(p.explanation || "").trim(),
+      context_sentence: String(p.context_sentence || "").trim(),
+    }));
+  if (clean.length) return clean;
+  // Graceful compatibility for legacy grading history saved before upgrade_pairs existed
+  const fixes = Array.isArray(feedback?.chinglish_fixes) ? feedback.chinglish_fixes : [];
+  return fixes
+    .filter((f) => f && f.original && f.improved)
+    .slice(0, 4)
+    .map((f) => ({
+      original_chinglish: String(f.original).trim(),
+      upgraded_expr: String(f.improved).trim(),
+      explanation: String(f.reason || "").trim(),
+      context_sentence: String(feedback?.rewrites?.ielts || feedback?.rewrites?.natural || "").trim(),
+    }));
+}
+
 function renderGradingResult(feedback) {
+  if (state.lastGrading !== feedback) {
+    state.savedUpgradeKeys = new Set();
+  }
   state.lastGrading = feedback;
   const el = $("#gradingResult");
   el.classList.remove("hidden");
@@ -1460,6 +1493,28 @@ function renderGradingResult(feedback) {
 
   const rewrites = feedback.rewrites || {};
   const activeRewrite = rewrites[state.activeRewriteTab] || rewrites.ielts || rewrites.natural || "";
+
+  const upgradePairs = getStructuredUpgradePairs(feedback);
+  const upgradePairsHtml = upgradePairs
+    .map((u, i) => {
+      const key = `${u.original_chinglish}::${u.upgraded_expr}`;
+      const isSaved = state.savedUpgradeKeys.has(key);
+      return `
+      <div class="upgrade-pair-row">
+        <div class="upgrade-pair-main">
+          <div><span class="fix-orig">${esc(u.original_chinglish)}</span> → <span class="fix-new">${esc(u.upgraded_expr)}</span></div>
+          ${u.explanation ? `<div class="hint-note" style="margin-top:3px;">${esc(u.explanation)}</div>` : ""}
+          ${u.context_sentence ? `<div class="upgrade-pair-ctx">${esc(u.context_sentence)}</div>` : ""}
+        </div>
+        <button
+          type="button"
+          class="btn btn-xs ${isSaved ? "btn-saved" : "btn-warm"} upgrade-card-save-btn"
+          data-upidx="${i}"
+          ${isSaved ? "disabled" : ""}
+        >${isSaved ? "✓ 已入卡" : "＋ 一键入卡"}</button>
+      </div>`;
+    })
+    .join("");
 
   const recCardsHtml = (feedback.recommended_cards || [])
     .map(
@@ -1498,7 +1553,8 @@ function renderGradingResult(feedback) {
         </div>
         <div class="rewrite-box">${esc(activeRewrite)}</div>
       </div>
-      ${recCardsHtml ? `<div style="margin-top:16px;"><strong>推荐沉淀表达</strong>${recCardsHtml}</div>` : ""}
+      ${upgradePairsHtml ? `<div style="margin-top:18px;"><strong>升级表达对照（一键入卡 → 标签「微输出改写」）</strong>${upgradePairsHtml}</div>` : ""}
+      ${recCardsHtml ? `<div style="margin-top:16px;"><strong>更多推荐沉淀表达</strong>${recCardsHtml}</div>` : ""}
     </div>`;
 
   $$("#rewriteTabSwitch .seg-btn").forEach((b) =>
@@ -1508,16 +1564,48 @@ function renderGradingResult(feedback) {
     })
   );
   $("#playRewriteBtn").addEventListener("click", () => { if (activeRewrite) speakText(activeRewrite); });
+  $$(".upgrade-card-save-btn").forEach((b) =>
+    b.addEventListener("click", async () => {
+      if (b.disabled) return;
+      const u = upgradePairs[Number(b.dataset.upidx)];
+      if (!u) return;
+      const key = `${u.original_chinglish}::${u.upgraded_expr}`;
+      b.disabled = true;
+      b.textContent = "入卡中…";
+      const ok = await quickAddCard({
+        front: u.original_chinglish,
+        back: u.explanation ? `${u.upgraded_expr}\n${u.explanation}` : u.upgraded_expr,
+        context_sentence: u.context_sentence || "",
+        tag: "微输出改写",
+        passage_id: state.currentPassage ? state.currentPassage.id : "",
+      });
+      if (ok) {
+        state.savedUpgradeKeys.add(key);
+        b.classList.remove("btn-warm");
+        b.classList.add("btn-saved");
+        b.textContent = "✓ 已入卡";
+      } else {
+        b.disabled = false;
+        b.textContent = "＋ 一键入卡";
+      }
+    })
+  );
   $$(".rec-card-save-btn").forEach((b) =>
     b.addEventListener("click", async () => {
       const c = feedback.recommended_cards[Number(b.dataset.rcidx)];
-      await quickAddCard({
+      const ok = await quickAddCard({
         front: c.front,
         back: c.back,
         context_sentence: c.context_sentence || "",
         tag: "Writing Upgrade",
         passage_id: state.currentPassage ? state.currentPassage.id : "",
       });
+      if (ok) {
+        b.disabled = true;
+        b.classList.remove("btn-warm");
+        b.classList.add("btn-saved");
+        b.textContent = "✓ 已入卡";
+      }
     })
   );
 }
@@ -2019,6 +2107,77 @@ function syncExamSubWorkspace() {
   }
 }
 
+function getExamSourceType(item) {
+  if (!item) return "builtin";
+  if (item.source_type === "web_real" || item.source_type === "ai_mock" || item.source_type === "builtin") {
+    return item.source_type;
+  }
+  const idStr = String(item.id || "");
+  if (idStr.startsWith("webreal_") || idStr.startsWith("webdrill_")) return "web_real";
+  if (item.is_agent || idStr.startsWith("drill_") || idStr.startsWith("agent_")) return "ai_mock";
+  return "builtin";
+}
+
+function buildSafeOriginLinkHtml(url) {
+  const s = String(url || "").trim();
+  if (!/^https?:\/\//i.test(s)) return "";
+  return `<a class="source-origin-link" href="${esc(s)}" target="_blank" rel="noopener noreferrer">查看真题来源网页 ↗</a>`;
+}
+
+function syncDrillSourceModeUI() {
+  const isWeb = (state.drill.sourceMode || "web_real") === "web_real";
+  const isIelts = state.drill.examFilter === "ielts";
+  $$("#drillSourceModeToggle .seg-btn").forEach((b) =>
+    b.classList.toggle("active", b.dataset.smode === (isWeb ? "web_real" : "ai_mock"))
+  );
+  if ($("#drillAgentModeHint")) {
+    $("#drillAgentModeHint").textContent = isWeb
+      ? "联网实时检索公开历年真题网页并整理收录入你的题库（保留真题原貌与出处链接，绝不编造；若暂未搜到完整公开原文可切到「AI 高仿模拟卷」）："
+      : "按真实考试分部结构与目标难度，由 AI 原创高仿真模拟练习套卷（卷面顶部带「AI 高仿模拟」徽章，与内置及联网真题清晰区分）：";
+  }
+  if ($("#drillCustomBoxLabel")) {
+    $("#drillCustomBoxLabel").textContent = isWeb
+      ? "或指定具体年份 / Section 联网检索真题并入库："
+      : "或精确指定你想练的具体 Section / 难度 / 话题方向由 AI 定制模拟卷：";
+  }
+  if ($("#drillAgentGenBtn") && !$("#drillAgentGenBtn").disabled) {
+    $("#drillAgentGenBtn").textContent = isWeb ? "🌐 搜真题入库" : "✨ 生成 AI 模拟卷";
+  }
+  if ($("#drillAgentTopicInput")) {
+    $("#drillAgentTopicInput").placeholder = isWeb
+      ? isIelts
+        ? "如：剑桥18 Test 1 Reading / 剑桥19 Test 2 Listening（自动联网搜真题入库）"
+        : "如：2024年12月六级听力 / 2024年6月六级阅读（自动联网搜真题入库）"
+      : isIelts
+        ? "如：城市生态规划 / 深海探索（AI 生成高仿模拟卷，留空自动命题）"
+        : "如：人工智能伦理 / 绿色低碳交通（AI 生成高仿模拟卷，留空自动命题）";
+  }
+}
+
+function syncExamSourceModeUI() {
+  const isWeb = (state.examSourceMode || "web_real") === "web_real";
+  const mode = state.examMode;
+  $$("#examSourceModeToggle .seg-btn").forEach((b) =>
+    b.classList.toggle("active", b.dataset.smode === (isWeb ? "web_real" : "ai_mock"))
+  );
+  if ($("#examAgentGenBtn") && !$("#examAgentGenBtn").disabled) {
+    $("#examAgentGenBtn").textContent = isWeb ? "🌐 搜真题入库" : "✨ 生成模拟题";
+  }
+  if ($("#examAgentTopicInput")) {
+    if (isWeb) {
+      $("#examAgentTopicInput").placeholder =
+        mode === "ielts_writing"
+          ? "输入真题出处如 剑桥18 Test 1 Task 2 / 2024雅思写作真题（自动联网收录）"
+          : "输入具体年份场次如 2024年12月六级 / 2023年6月六级（自动联网搜真题入库）";
+    } else {
+      $("#examAgentTopicInput").placeholder =
+        mode === "ielts_writing"
+          ? "输入想练话题如 AI ethics / Urban green spaces（AI 定制模拟题）"
+          : "输入想练话题如 数字文博 / 终身学习（AI 定制高仿模拟题，留空自动命题）";
+    }
+  }
+}
+
 function syncDrillExamUiMeta() {
   const isIelts = state.drill.examFilter === "ielts";
   $$("#drillExamFilter .drill-exam-bigtab").forEach((b) =>
@@ -2035,11 +2194,7 @@ function syncDrillExamUiMeta() {
     const opts = DRILL_SECTION_OPTIONS[isIelts ? "ielts" : "cet6"];
     secSel.innerHTML = opts.map((o) => `<option value="${esc(o.value)}" data-lvl="${o.level}">${esc(o.label)}</option>`).join("");
   }
-  if ($("#drillAgentTopicInput")) {
-    $("#drillAgentTopicInput").placeholder = isIelts
-      ? "如：剑桥18 Test 2 / 城市生态（留空自动选题）"
-      : "如：2023年6月六级 / 科技伦理（留空自动选题）";
-  }
+  syncDrillSourceModeUI();
 }
 
 async function loadExamDrills() {
@@ -2054,15 +2209,37 @@ async function loadExamDrills() {
   }
 }
 
+const DRILL_MOCK_CHIP_POOLS = {
+  cet6: [
+    { label: "AI 医疗诊断与伦理 · 学术讲座", exam: "cet6", skill: "listening", section: "Section C · 学术讲座", level: 3, topic: "AI Medical Diagnosis and Clinical Ethics", matchKey: "medical diagnosis" },
+    { label: "高校跨学科科研合作 · 长对话", exam: "cet6", skill: "listening", section: "Section A · 长对话", level: 2, topic: "Interdisciplinary University Research Collaboration", matchKey: "interdisciplinary" },
+    { label: "城市微气候与绿建 · 仔细阅读", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 1", level: 3, topic: "Urban Microclimate and Green Architecture", matchKey: "microclimate" },
+    { label: "算法推荐与注意力经济 · 深度阅读", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 2", level: 4, topic: "Algorithmic Feeds and the Attention Economy", matchKey: "attention economy" },
+  ],
+  ielts: [
+    { label: "Part 3 · 海洋微塑料采样讨论", exam: "ielts", skill: "listening", section: "Part 3 · 学术师生讨论", level: 3, topic: "Marine Microplastic Sampling Seminar Discussion", matchKey: "microplastic" },
+    { label: "Part 4 · 古建筑抗震声学讲座", exam: "ielts", skill: "listening", section: "Part 4 · 大学学术讲座", level: 4, topic: "Seismic Resilience in Historic Timber Structures", matchKey: "seismic" },
+    { label: "Passage 2 · 垂直农业能源效率", exam: "ielts", skill: "reading", section: "Passage 2 · 跨学科研究阅读", level: 3, topic: "Energy Economics of Vertical Farming TFNG", matchKey: "vertical farming" },
+    { label: "Passage 3 · 双语认知与决策偏差", exam: "ielts", skill: "reading", section: "Passage 3 · 深度学术思辨", level: 4, topic: "Bilingual Cognition and Decision Bias", matchKey: "bilingual cognition" },
+  ],
+};
+
 function renderDrillQuickChips() {
   const el = $("#drillAgentQuickChips");
   if (!el) return;
   const examKey = state.drill.examFilter === "ielts" ? "ielts" : "cet6";
-  const fullPool = DRILL_CHIP_POOLS[examKey] || DRILL_CHIP_POOLS.cet6;
+  const isWeb = (state.drill.sourceMode || "web_real") === "web_real";
+  const fullPool = isWeb
+    ? (DRILL_CHIP_POOLS[examKey] || DRILL_CHIP_POOLS.cet6)
+    : (DRILL_MOCK_CHIP_POOLS[examKey] || DRILL_MOCK_CHIP_POOLS.cet6);
   const outOfBankPool = fullPool.filter((item) => !isDrillCandidateInBank(item));
 
   if (!outOfBankPool.length) {
-    el.innerHTML = `<div class="hint-note">预设库外推荐已全部刷入题库！可在下方精确指定 Section 与难度继续由 AI 出题。</div>`;
+    el.innerHTML = `<div class="hint-note">${
+      isWeb
+        ? "预设真题年份已全部检索收录！可在下方输入更多年份/套别继续联网搜真题。"
+        : "预设模拟方向已全部生成！可在下方指定 Section、难度与话题继续由 AI 定制模拟卷。"
+    }</div>`;
     return;
   }
 
@@ -2072,10 +2249,11 @@ function renderDrillQuickChips() {
   for (let i = 0; i < count; i++) {
     batch.push(outOfBankPool[(start + i) % outOfBankPool.length]);
   }
+  const icon = isWeb ? "🌐" : "✨";
   el.innerHTML = batch
     .map(
       (item, idx) =>
-        `<button type="button" class="quick-action-btn drill-quick-btn" data-dqidx="${idx}">✦ ${esc(item.label)} <span style="opacity:0.7;font-size:11px;">Lv.${item.level}</span></button>`
+        `<button type="button" class="quick-action-btn drill-quick-btn" data-dqidx="${idx}">${icon} ${esc(item.label)} <span style="opacity:0.7;font-size:11px;">Lv.${item.level}</span></button>`
     )
     .join("");
   $$(".drill-quick-btn").forEach((b) => {
@@ -2096,7 +2274,9 @@ async function triggerDrillAgent(
   forcedLevel = null
 ) {
   const mainBtn = $("#drillAgentGenBtn");
-  const origMain = mainBtn.textContent;
+  const sourceMode = state.drill.sourceMode || "web_real";
+  const isWeb = sourceMode === "web_real";
+  const origMain = isWeb ? "🌐 搜真题入库" : "✨ 生成 AI 模拟卷";
   const exam = forcedExam || state.drill.examFilter || "cet6";
   const rawSec = ($("#drillAgentSection")?.value || "listening|Section C · 学术讲座").split("|");
   const skill = forcedSkill || rawSec[0] || "listening";
@@ -2104,7 +2284,7 @@ async function triggerDrillAgent(
   const targetLevel = Number(forcedLevel || $("#drillAgentLevel")?.value || 3);
 
   mainBtn.disabled = true;
-  mainBtn.textContent = "🤖 正在按分部组卷…";
+  mainBtn.textContent = isWeb ? "🌐 正在联网搜真题…" : "✨ 正在生成模拟卷…";
   if (triggerBtn && triggerBtn !== mainBtn) triggerBtn.disabled = true;
   try {
     const res = await api("/api/exam-studio/agent-drill", {
@@ -2114,6 +2294,7 @@ async function triggerDrillAgent(
         skill,
         section_type: sectionType,
         target_level: targetLevel,
+        source_mode: sourceMode,
         topic_hint: $("#drillAgentTopicInput").value.trim(),
       }),
     });
@@ -2129,9 +2310,14 @@ async function triggerDrillAgent(
     renderDrillCatalog();
     renderDrillQuickChips();
     selectDrillSet(created.id, true);
-    showToast(`🤖 已生成库外新套题（${created.section_code} · Lv.${created.difficulty_rank}）`);
+    const createdType = getExamSourceType(created);
+    showToast(
+      createdType === "web_real"
+        ? `🌐 已联网检索并收录真题入库（${created.section_code}）`
+        : `✨ 已生成 AI 高仿模拟卷（${created.section_code} · Lv.${created.difficulty_rank}）`
+    );
   } catch (err) {
-    showToast(err.message, 5000);
+    showToast(err.message, 6000);
   } finally {
     mainBtn.disabled = false;
     mainBtn.textContent = origMain;
@@ -2153,7 +2339,7 @@ function renderDrillCatalog() {
   if (!el) return;
   const list = getFilteredDrillSets();
   if (!list.length) {
-    el.innerHTML = `<div class="hint-note">当前筛选（技能 / 难度）下暂无套题，可切换筛选条件或点击右侧「🤖 AI 寻库外新真题」按指定 Section 与难度立刻生成！</div>`;
+    el.innerHTML = `<div class="hint-note">当前筛选（技能 / 难度）下暂无套题，可切换筛选条件或点击右侧「🤖 AI 高仿模拟卷」按指定 Section 与难度立刻生成！</div>`;
     return;
   }
 
@@ -2183,10 +2369,18 @@ function renderDrillCatalog() {
             const rank = d.difficulty_rank || 3;
             const sec = d.section_code || (d.skill === "listening" ? "听力" : "阅读");
             const diffLbl = d.difficulty_label || `Lv.${rank}`;
+            const stype = getExamSourceType(d);
+            const originBadgeHtml =
+              stype === "web_real"
+                ? `<span class="badge badge-web-real">🌐 联网真题</span>`
+                : stype === "ai_mock"
+                  ? `<span class="badge badge-ai-mock">AI 高仿模拟</span>`
+                  : "";
             return `
               <button type="button" class="drill-card-item ${d.id === state.drill.activeId ? "active" : ""}" data-drill-id="${esc(d.id)}">
                 <div class="drill-card-meta-row">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    ${originBadgeHtml}
                     <span class="badge ${d.skill === "listening" ? "badge-accent" : "badge-warm"}">${d.skill === "listening" ? "🎧" : "📖"} ${esc(sec)}</span>
                     <span class="badge lv-badge lv-${rank}">${renderLevelBars(rank)} ${esc(diffLbl)}</span>
                   </div>
@@ -2235,6 +2429,13 @@ function renderActiveDrill() {
   }
   stage.classList.remove("hidden");
   const rank = item.difficulty_rank || 3;
+  const stype = getExamSourceType(item);
+  if ($("#drillActiveWebRealBadge")) {
+    $("#drillActiveWebRealBadge").classList.toggle("hidden", stype !== "web_real");
+  }
+  if ($("#drillActiveMockBadge")) {
+    $("#drillActiveMockBadge").classList.toggle("hidden", stype !== "ai_mock");
+  }
   $("#drillActiveBadge").textContent = `${item.year_group} · ${item.section_code || item.badge}`;
   const lvEl = $("#drillActiveLevelBadge");
   if (lvEl) {
@@ -2245,7 +2446,11 @@ function renderActiveDrill() {
     $("#drillActiveMetaText").textContent = `${(item.questions || []).length} 题 · 建议 ${item.suggested_minutes || 6} 分钟 · ${item.word_count || 0} 词`;
   }
   $("#drillActiveTitle").textContent = item.title;
-  $("#drillActiveNote").textContent = item.source_note || "";
+  const noteEl = $("#drillActiveNote");
+  if (noteEl) {
+    const linkHtml = stype === "web_real" ? buildSafeOriginLinkHtml(item.source_url) : "";
+    noteEl.innerHTML = `${esc(item.source_note || "")}${linkHtml}`;
+  }
 
   const isListening = item.skill === "listening";
   $("#drillAudioBox").classList.toggle("hidden", !isListening);
@@ -2306,13 +2511,15 @@ function renderActiveDrill() {
 
 async function triggerExamAgentPrompt(forcedTopic = null, triggerBtn = null) {
   const btn = $("#examAgentGenBtn");
-  const origBtnText = btn.textContent;
+  const sourceMode = state.examSourceMode || "web_real";
+  const isWeb = sourceMode === "web_real";
+  const origBtnText = isWeb ? "🌐 搜真题入库" : "✨ 生成模拟题";
   const topic = forcedTopic !== null ? forcedTopic : $("#examAgentTopicInput").value.trim();
   if (forcedTopic !== null) {
     $("#examAgentTopicInput").value = forcedTopic;
   }
   btn.disabled = true;
-  btn.textContent = "寻题中…";
+  btn.textContent = isWeb ? "🌐 联网搜题中…" : "✨ 生成中…";
   if (triggerBtn && triggerBtn !== btn) triggerBtn.disabled = true;
   try {
     const res = await api("/api/exam-studio/agent-prompt", {
@@ -2321,6 +2528,7 @@ async function triggerExamAgentPrompt(forcedTopic = null, triggerBtn = null) {
         mode: state.examMode,
         topic_hint: topic,
         length_style: $("#examAgentLengthSelect").value || "standard",
+        source_mode: sourceMode,
       }),
     });
     const created = res.prompt;
@@ -2331,9 +2539,14 @@ async function triggerExamAgentPrompt(forcedTopic = null, triggerBtn = null) {
     $("#examWordCounter").textContent = "0 词";
     $("#examGradingResult").classList.add("hidden");
     completeStarterTask("exam");
-    showToast(`🤖 已生成新题：${created.title}`);
+    const createdType = getExamSourceType(created);
+    showToast(
+      createdType === "web_real"
+        ? `🌐 已联网收录真题入库：${created.title}`
+        : `✨ 已生成 AI 定制模拟题：${created.title}`
+    );
   } catch (err) {
-    showToast(err.message, 5000);
+    showToast(err.message, 6000);
   } finally {
     btn.disabled = false;
     btn.textContent = origBtnText;
@@ -2368,24 +2581,25 @@ function populateExamPrompts(selectId = null) {
 
   const lenSel = $("#examAgentLengthSelect");
   if (mode === "cet6_translation") {
-    $("#examPromptInputLabel").textContent = "六级翻译中文原文（可直接修改、粘贴真题，或点上方智能体指定年份寻真题）";
+    $("#examPromptInputLabel").textContent = "六级翻译中文原文（可直接修改、粘贴真题，或用上方 AI 定制模拟题）";
     $("#examAnswerLabel").textContent = "你的英文译文";
     lenSel.innerHTML = `
-      <option value="standard">标准真题 (~180字)</option>
+      <option value="standard">标准篇幅 (~180字)</option>
       <option value="extended">加长强化 (~240字)</option>
     `;
   } else if (mode === "cet6_writing") {
-    $("#examPromptInputLabel").textContent = "六级写作题目（可直接修改、粘贴真题，或点上方智能体指定年份寻真题）";
+    $("#examPromptInputLabel").textContent = "六级写作题目（可直接修改、粘贴真题，或用上方 AI 定制模拟题）";
     $("#examAnswerLabel").textContent = "你的六级英文作文（建议 150+ 词）";
     lenSel.innerHTML = `<option value="standard">标准六级 (150+词)</option>`;
   } else {
-    $("#examPromptInputLabel").textContent = "雅思写作题目（Task 1 / Task 2，支持指定剑桥真题或任意话题）";
+    $("#examPromptInputLabel").textContent = "雅思写作题目（Task 1 / Task 2，支持粘贴真题或 AI 定制模拟题）";
     $("#examAnswerLabel").textContent = "你的雅思英文作文（Task 2 建议 250+ 词，也可先交单段精批）";
     lenSel.innerHTML = `
       <option value="standard">IELTS Task 2 议论文</option>
       <option value="task1">IELTS Task 1 图表描述</option>
     `;
   }
+  syncExamSourceModeUI();
   renderExamQuickChips();
   applySelectedExamPrompt();
 }
@@ -2393,7 +2607,11 @@ function populateExamPrompts(selectId = null) {
 function renderExamQuickChips() {
   const chipsEl = $("#examAgentQuickChips");
   if (!chipsEl) return;
-  const rawPool = EXAM_CHIP_POOLS[state.examMode] || EXAM_CHIP_POOLS.ielts_writing;
+  const isWeb = (state.examSourceMode || "web_real") === "web_real";
+  const allPool = EXAM_CHIP_POOLS[state.examMode] || EXAM_CHIP_POOLS.ielts_writing;
+  const isYearChip = (q) => /20\d{2}年|剑桥雅思/.test(q);
+  const modePool = allPool.filter((q) => (isWeb ? isYearChip(q) : !isYearChip(q)));
+  const rawPool = modePool.length ? modePool : allPool;
   const existingHay = state.examPrompts
     .filter((p) => p.mode === state.examMode)
     .map((p) => `${p.badge || ""} ${p.title || ""} ${p.prompt || ""} ${p.source_zh || ""}`.toLowerCase())
@@ -2434,6 +2652,8 @@ function renderExamQuickChips() {
 function applySelectedExamPrompt() {
   const val = $("#examPromptSelect").value;
   if (val === "__custom__") {
+    if ($("#examPromptWebRealBadge")) $("#examPromptWebRealBadge").classList.add("hidden");
+    if ($("#examPromptMockBadge")) $("#examPromptMockBadge").classList.add("hidden");
     $("#examPromptInput").value = "";
     $("#examPromptTip").textContent = "直接粘贴你正在练习的雅思写作题、六级写作题或六级中文翻译原文即可。";
     $("#examPromptInput").focus();
@@ -2441,8 +2661,20 @@ function applySelectedExamPrompt() {
   }
   const item = state.examPrompts.find((p) => p.id === val);
   if (!item) return;
+  const stype = getExamSourceType(item);
+  if ($("#examPromptWebRealBadge")) {
+    $("#examPromptWebRealBadge").classList.toggle("hidden", stype !== "web_real");
+  }
+  if ($("#examPromptMockBadge")) {
+    $("#examPromptMockBadge").classList.toggle("hidden", stype !== "ai_mock");
+  }
   $("#examPromptInput").value = item.mode === "cet6_translation" ? item.source_zh : item.prompt;
-  $("#examPromptTip").textContent = item.tip ? `备考提示：${item.tip}` : "";
+  const tipEl = $("#examPromptTip");
+  if (tipEl) {
+    const baseTip = item.tip ? `备考提示：${item.tip}` : "";
+    const linkHtml = stype === "web_real" ? buildSafeOriginLinkHtml(item.source_url) : "";
+    tipEl.innerHTML = `${esc(baseTip)}${linkHtml}`;
+  }
 }
 
 function renderExamGradingResult(feedback) {
@@ -3638,6 +3870,14 @@ function bindEvents() {
   });
 
   $("#examPromptSelect").addEventListener("change", applySelectedExamPrompt);
+  $$("#examSourceModeToggle .seg-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.examSourceMode = b.dataset.smode === "ai_mock" ? "ai_mock" : "web_real";
+      state.examChipBatch = 0;
+      syncExamSourceModeUI();
+      renderExamQuickChips();
+    })
+  );
   $("#refreshExamChipsBtn").addEventListener("click", () => {
     state.examChipBatch += 1;
     renderExamQuickChips();
@@ -3645,6 +3885,14 @@ function bindEvents() {
   $("#examAgentGenBtn").addEventListener("click", () => triggerExamAgentPrompt(null, $("#examAgentGenBtn")));
 
   // Dedicated Listening & Reading Drill Bank bindings
+  $$("#drillSourceModeToggle .seg-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.drill.sourceMode = b.dataset.smode === "ai_mock" ? "ai_mock" : "web_real";
+      state.drill.chipBatch = 0;
+      syncDrillSourceModeUI();
+      renderDrillQuickChips();
+    })
+  );
   $("#refreshDrillChipsBtn").addEventListener("click", () => {
     state.drill.chipBatch += 1;
     renderDrillQuickChips();

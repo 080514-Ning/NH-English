@@ -550,6 +550,33 @@ html, body {
 
 .badge-accent { background: var(--accent-soft); color: var(--accent); }
 .badge-warm { background: var(--warm-soft); color: var(--warm); }
+.badge-ai-mock {
+  background: var(--warm-soft);
+  color: var(--warm);
+  border: 1px solid var(--warm);
+  font-weight: 700;
+}
+.badge-web-real {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  font-weight: 700;
+}
+.source-mode-toggle {
+  display: flex;
+  width: 100%;
+}
+.source-mode-toggle .seg-btn {
+  flex: 1;
+  text-align: center;
+  justify-content: center;
+}
+.source-origin-link {
+  color: var(--accent);
+  text-decoration: underline;
+  margin-left: 6px;
+  font-weight: 600;
+}
 
 /* Difficulty Level Badges & Visual Bars */
 .lv-badge { font-weight: 600; }
@@ -870,6 +897,35 @@ html, body {
 .fix-item { padding: 10px 12px; border-radius: 8px; background: var(--bg); margin-top: 8px; font-size: 13.5px; }
 .fix-orig { color: var(--danger); text-decoration: line-through; }
 .fix-new { color: var(--accent); font-weight: 600; }
+.upgrade-pair-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 9px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  margin-top: 8px;
+}
+.upgrade-pair-main { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.58; }
+.upgrade-pair-ctx {
+  margin-top: 5px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--surface-alt);
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+.btn-saved {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+  opacity: 0.85;
+  cursor: default;
+}
 .rewrite-box { margin-top: 10px; padding: 14px 16px; border-radius: 9px; background: var(--bg); font-family: var(--serif); font-size: 15.5px; line-height: 1.8; }
 .submission-history { margin-top: 18px; }
 .history-item { font-size: 13px; padding: 10px 14px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); margin-top: 8px; }
