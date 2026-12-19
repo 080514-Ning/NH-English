@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261219t1" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261219t4" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -97,10 +97,10 @@
               <span>🎯 快捷选择今日目标</span>
               <span class="um-meta">3 选 1 →</span>
             </button>
-            <a class="um-row" href="https://github.com/080514-Ning/NH-English/releases/latest/download/NH_English_Windows_OneClick.zip" target="_blank" rel="noopener" style="text-decoration:none;">
+            <button type="button" class="um-row" id="openLocalExeModalBtn">
               <span>💻 下载本地免安装整合包 (EXE)</span>
-              <span class="um-meta">26.6MB 直连 ↓</span>
-            </a>
+              <span class="um-meta">说明与下载 →</span>
+            </button>
           </div>
           <div class="um-section um-foot-stats">
             <span id="umStatsSummary">已闭环 0 篇 · 待复习 0 卡</span>
@@ -1087,8 +1087,55 @@
     </div>
   </div>
 
+  <!-- MODAL 9: Local Windows EXE Trust & Download Guide -->
+  <div class="modal-backdrop hidden" id="localExeModal">
+    <div class="modal-card modal-md">
+      <div class="modal-head">
+        <h3>💻 下载 Windows 本地免安装版 (EXE)</h3>
+        <button type="button" class="icon-btn close-modal" data-close="localExeModal" aria-label="关闭下载说明">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="exe-trust-item">
+          <h4>1. 为什么提供本地版？</h4>
+          <p>
+            云端海外机房无法连通国内高校内网接口。本地版可在你电脑上<strong>纯本地离线运行</strong>，并自动绕过代理直连高校校园网免费 API（如天津大学 <code>ai.tju.edu.cn</code>），不限次数、不耗公共免费额度，所有学习记录与密钥仅存在本机 <code>data/studio.db</code>。
+          </p>
+        </div>
+
+        <div class="exe-trust-item exe-trust-warn">
+          <h4>2. 安全提示（Windows Defender 说明）</h4>
+          <p>
+            本项目由独立学生开发者开源制作，未购买商业代码签名证书。解压后首次双击 <code>NH_English_双击打开(自动创建桌面快捷方式).exe</code> 时，Windows 可能会弹出「Windows 已保护你的电脑」蓝屏提示——点击<strong>「更多信息」→「仍要运行」</strong>即可（首次运行会自动在桌面创建暗紫图标快捷方式）。
+          </p>
+        </div>
+
+        <div class="exe-trust-item">
+          <h4>3. 开源源码与版本核验</h4>
+          <p>
+            项目全部前后端代码均在 GitHub 公开透明，技术访客可先核验源码或自行用 Python 本地启动：
+          </p>
+          <div class="exe-repo-links">
+            <a class="exe-repo-link" href="https://github.com/080514-Ning/NH-English" target="_blank" rel="noopener">↗ GitHub 开源仓库（080514-Ning/NH-English）</a>
+            <a class="exe-repo-link" href="https://github.com/080514-Ning/NH-English/releases/tag/v1.0.0" target="_blank" rel="noopener">↗ 查看 Release 发布记录与 SHA-256</a>
+          </div>
+        </div>
+
+        <div class="modal-footer space-between">
+          <button type="button" class="btn btn-subtle close-modal" data-close="localExeModal">暂不下载</button>
+          <a
+            class="btn btn-primary"
+            id="confirmDownloadExeBtn"
+            href="https://github.com/080514-Ning/NH-English/releases/latest/download/NH_English_Windows_OneClick.zip"
+            target="_blank"
+            rel="noopener"
+          >确认下载 EXE (26.6MB)</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261219t1"></script>
+  <script src="/static/app.js?v=20261219t4"></script>
 </body>
 </html>

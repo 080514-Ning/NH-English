@@ -3391,6 +3391,19 @@ function bindEvents() {
     updateKeyStatusText();
     $("#importModal").classList.remove("hidden");
   });
+  if ($("#openLocalExeModalBtn")) {
+    $("#openLocalExeModalBtn").addEventListener("click", () => {
+      closeUnifiedMenu();
+      closeHelpMenu();
+      $("#localExeModal").classList.remove("hidden");
+    });
+  }
+  if ($("#confirmDownloadExeBtn")) {
+    $("#confirmDownloadExeBtn").addEventListener("click", () => {
+      $("#localExeModal").classList.add("hidden");
+      showToast("正在下载本地免安装整合包（26.6MB），解压后双击 EXE 即可自动生成桌面快捷方式", 4000);
+    });
+  }
   $("#openNewCardBtn").addEventListener("click", () => {
     $("#newCardFront").value = "";
     $("#newCardBack").value = "";
