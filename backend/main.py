@@ -864,9 +864,12 @@ async def api_exam_agent_drill(
             user_space=space,
             source_type=stype,
             source_url=generated.get("source_url", ""),
+            drill_type=generated.get("drill_type", "mcq"),
+            word_bank=generated.get("word_bank"),
+            para_letters=generated.get("para_letters"),
         )
         saved["section_code"] = sec_code
-        saved["difficulty_rank"] = payload.target_level
+        saved["difficulty_rank"] = generated.get("difficulty_rank") or payload.target_level
         return {"drill": enrich_drill_meta(saved)}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

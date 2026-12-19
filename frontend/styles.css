@@ -578,6 +578,152 @@ html, body {
   font-weight: 600;
 }
 
+/* CET-6 Section A Banked Cloze (短文选词) & Section B Paragraph Matching (段落匹配) */
+.word-bank-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+.word-bank-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+.word-bank-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+@media (max-width: 600px) {
+  .word-bank-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.word-bank-chip {
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-family: var(--mono);
+  color: var(--ink);
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+.word-bank-chip.used {
+  opacity: 0.45;
+  text-decoration: line-through;
+  background: var(--bg);
+}
+.cloze-inline-blank {
+  display: inline-block;
+  padding: 1px 7px;
+  margin: 0 2px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 700;
+  border: 1px dashed var(--accent);
+}
+.cloze-inline-blank.filled {
+  border-style: solid;
+}
+.cloze-inline-blank.correct {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.cloze-inline-blank.wrong {
+  background: rgba(185, 28, 28, 0.1);
+  color: var(--danger);
+  border: 1px solid var(--danger);
+}
+.drill-cloze-select {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-family: var(--sans);
+}
+.drill-cloze-select.correct {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.drill-cloze-select.wrong {
+  border-color: var(--danger);
+  color: var(--danger);
+  font-weight: 600;
+}
+.para-match-block {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+  line-height: 1.75;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.para-match-block.highlight-jump {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.para-match-letter {
+  display: inline-block;
+  padding: 1px 8px;
+  margin-right: 6px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 12.5px;
+  font-family: var(--mono);
+}
+.para-match-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.para-match-btn {
+  min-width: 34px;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.para-match-btn:hover {
+  border-color: var(--accent);
+}
+.para-match-btn.selected {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.para-match-btn.correct {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.para-match-btn.wrong {
+  background: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
+}
+
 /* Difficulty Level Badges & Visual Bars */
 .lv-badge { font-weight: 600; }
 .lv-1 { background: rgba(59, 122, 87, 0.13); color: var(--lv1); }

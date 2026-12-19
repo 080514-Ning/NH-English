@@ -2337,6 +2337,8 @@ const DRILL_SECTION_OPTIONS = {
     { value: "listening|Section A · 长对话", label: "🎧 听力 · Section A 长对话（双人）", skill: "listening", section: "Section A · 长对话", level: 2 },
     { value: "listening|Section B · 听力篇章", label: "🎧 听力 · Section B 听力篇章", skill: "listening", section: "Section B · 听力篇章", level: 2 },
     { value: "listening|Section C · 学术讲座", label: "🎧 听力 · Section C 学术讲座/讲话", skill: "listening", section: "Section C · 学术讲座", level: 3 },
+    { value: "reading|Section A · 短文选词（15选10）", label: "📖 阅读 · Section A 短文选词（15选10）", skill: "reading", section: "Section A · 短文选词（15选10）", level: 3 },
+    { value: "reading|Section B · 段落匹配（长篇阅读）", label: "📖 阅读 · Section B 段落匹配（长篇阅读）", skill: "reading", section: "Section B · 段落匹配（长篇阅读）", level: 3 },
     { value: "reading|Section C · 仔细阅读 Passage 1", label: "📖 阅读 · Section C 仔细阅读 Passage 1", skill: "reading", section: "Section C · 仔细阅读 Passage 1", level: 3 },
     { value: "reading|Section C · 仔细阅读 Passage 2", label: "📖 阅读 · Section C 仔细阅读 Passage 2", skill: "reading", section: "Section C · 仔细阅读 Passage 2", level: 4 },
   ],
@@ -2354,15 +2356,15 @@ const DRILL_SECTION_OPTIONS = {
 const DRILL_CHIP_POOLS = {
   cet6: [
     { label: "2025年12月 仔细阅读 Passage 2", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 2", level: 4, topic: "2025年12月六级仔细阅读 Passage 2", matchKey: "2025年12月|passage 2" },
-    { label: "2025年6月 Section B 听力篇章", exam: "cet6", skill: "listening", section: "Section B · 听力篇章", level: 2, topic: "2025年6月六级听力 Section B 篇章", matchKey: "2025年6月|section b" },
-    { label: "2025年6月 Section C 学术讲座", exam: "cet6", skill: "listening", section: "Section C · 学术讲座", level: 3, topic: "2025年6月六级听力 Section C 讲座", matchKey: "2025年6月|section c" },
-    { label: "2024年12月 Section A 长对话", exam: "cet6", skill: "listening", section: "Section A · 长对话", level: 2, topic: "2024年12月六级听力 Section A 长对话", matchKey: "2024年12月|section a" },
+    { label: "2025年6月 短文选词（15选10）", exam: "cet6", skill: "reading", section: "Section A · 短文选词（15选10）", level: 3, topic: "2025年6月六级第1套短文选词", matchKey: "2025年6月|短文选词" },
+    { label: "2025年6月 段落匹配（长篇阅读）", exam: "cet6", skill: "reading", section: "Section B · 段落匹配（长篇阅读）", level: 3, topic: "2025年6月六级第1套段落匹配", matchKey: "2025年6月|段落匹配" },
+    { label: "2024年12月 短文选词（15选10）", exam: "cet6", skill: "reading", section: "Section A · 短文选词（15选10）", level: 3, topic: "2024年12月六级第1套短文选词", matchKey: "2024年12月|短文选词" },
+    { label: "2024年12月 段落匹配（长篇阅读）", exam: "cet6", skill: "reading", section: "Section B · 段落匹配（长篇阅读）", level: 3, topic: "2024年12月六级第1套段落匹配", matchKey: "2024年12月|段落匹配" },
     { label: "2024年12月 仔细阅读 Passage 2", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 2", level: 4, topic: "2024年12月六级仔细阅读 Passage 2", matchKey: "2024年12月|passage 2" },
-    { label: "2024年6月 Section C 学术讲座", exam: "cet6", skill: "listening", section: "Section C · 学术讲座", level: 3, topic: "2024年6月六级听力 Section C 讲座", matchKey: "2024年6月|section c" },
+    { label: "2024年6月 短文选词（15选10）", exam: "cet6", skill: "reading", section: "Section A · 短文选词（15选10）", level: 3, topic: "2024年6月六级第1套短文选词", matchKey: "2024年6月|短文选词" },
     { label: "2023年12月 仔细阅读 Passage 1", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 1", level: 3, topic: "2023年12月六级仔细阅读 Passage 1", matchKey: "2023年12月|passage 1" },
-    { label: "2023年6月 Section A 长对话", exam: "cet6", skill: "listening", section: "Section A · 长对话", level: 2, topic: "2023年6月六级听力 Section A 长对话", matchKey: "2023年6月|section a" },
-    { label: "2023年6月 仔细阅读 Passage 2", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 2", level: 4, topic: "2023年6月六级仔细阅读 Passage 2", matchKey: "2023年6月|passage 2" },
-    { label: "2022年12月 Section C 学术讲座", exam: "cet6", skill: "listening", section: "Section C · 学术讲座", level: 3, topic: "2022年12月六级听力 Section C 讲座", matchKey: "2022年12月|section c" },
+    { label: "2023年6月 段落匹配（长篇阅读）", exam: "cet6", skill: "reading", section: "Section B · 段落匹配（长篇阅读）", level: 3, topic: "2023年6月六级第1套段落匹配", matchKey: "2023年6月|段落匹配" },
+    { label: "2025年6月 Section C 学术讲座", exam: "cet6", skill: "listening", section: "Section C · 学术讲座", level: 3, topic: "2025年6月六级听力 Section C 讲座", matchKey: "2025年6月|section c" },
   ],
   ielts: [
     { label: "剑桥19 Test 2 Part 3 师生讨论", exam: "ielts", skill: "listening", section: "Part 3 · 学术师生讨论", level: 3, topic: "Cambridge IELTS 19 Test 2 Part 3 Research Methods Discussion", matchKey: "test 2|part 3" },
@@ -2521,10 +2523,10 @@ async function loadExamDrills() {
 
 const DRILL_MOCK_CHIP_POOLS = {
   cet6: [
+    { label: "数字疲劳与认知恢复 · 短文选词", exam: "cet6", skill: "reading", section: "Section A · 短文选词（15选10）", level: 3, topic: "Digital Fatigue and Cognitive Recovery", matchKey: "digital fatigue" },
+    { label: "全球城市韧性与微电网 · 段落匹配", exam: "cet6", skill: "reading", section: "Section B · 段落匹配（长篇阅读）", level: 3, topic: "Urban Resilience and Community Microgrids", matchKey: "microgrids" },
     { label: "AI 医疗诊断与伦理 · 学术讲座", exam: "cet6", skill: "listening", section: "Section C · 学术讲座", level: 3, topic: "AI Medical Diagnosis and Clinical Ethics", matchKey: "medical diagnosis" },
-    { label: "高校跨学科科研合作 · 长对话", exam: "cet6", skill: "listening", section: "Section A · 长对话", level: 2, topic: "Interdisciplinary University Research Collaboration", matchKey: "interdisciplinary" },
-    { label: "城市微气候与绿建 · 仔细阅读", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 1", level: 3, topic: "Urban Microclimate and Green Architecture", matchKey: "microclimate" },
-    { label: "算法推荐与注意力经济 · 深度阅读", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 2", level: 4, topic: "Algorithmic Feeds and the Attention Economy", matchKey: "attention economy" },
+    { label: "算法推荐与注意力经济 · 仔细阅读", exam: "cet6", skill: "reading", section: "Section C · 仔细阅读 Passage 2", level: 4, topic: "Algorithmic Feeds and the Attention Economy", matchKey: "attention economy" },
   ],
   ielts: [
     { label: "Part 3 · 海洋微塑料采样讨论", exam: "ielts", skill: "listening", section: "Part 3 · 学术师生讨论", level: 3, topic: "Marine Microplastic Sampling Seminar Discussion", matchKey: "microplastic" },
@@ -2698,7 +2700,13 @@ function renderDrillCatalog() {
                 </div>
                 <div class="drill-card-title">${esc(d.title)}</div>
                 <div class="drill-card-foot">
-                  <span>${(d.questions || []).length} 道选择题 · 约 ${d.suggested_minutes || 6} 分钟 · ${d.word_count || 0} 词</span>
+                  <span>${
+                    d.drill_type === "banked_cloze"
+                      ? `${(d.questions || []).length} 空（15选10 短文选词）`
+                      : d.drill_type === "para_matching"
+                        ? `${(d.questions || []).length} 题（长篇段落匹配）`
+                        : `${(d.questions || []).length} 道选择题`
+                  } · 约 ${d.suggested_minutes || 6} 分钟 · ${d.word_count || 0} 词</span>
                 </div>
               </button>`;
           })
@@ -2763,12 +2771,12 @@ function renderActiveDrill() {
   }
 
   const isListening = item.skill === "listening";
+  const dtype = item.drill_type || "mcq";
   $("#drillAudioBox").classList.toggle("hidden", !isListening);
   $("#drillToggleScriptBtn").textContent = state.drill.showScript ? "🙈 隐藏听力原文" : "👁 查看听力原文";
 
   const pBox = $("#drillPassageBox");
   pBox.classList.toggle("hidden", isListening && !state.drill.showScript);
-  pBox.textContent = item.passage_text || "";
 
   const qs = item.questions || [];
   let correctCnt = 0;
@@ -2783,40 +2791,174 @@ function renderActiveDrill() {
     $("#drillScorePill").classList.add("hidden");
   }
 
-  $("#drillQuestionsList").innerHTML = qs
-    .map((q, qi) => {
-      const picked = state.drill.answers[qi];
-      const optsHtml = (q.options || [])
-        .map((opt, oi) => {
-          let cls = "";
-          if (state.drill.submitted) {
-            if (oi === q.answer) cls = "correct";
-            else if (picked === oi && oi !== q.answer) cls = "wrong";
-          } else if (picked === oi) {
-            cls = "selected";
-          }
-          return `<button type="button" class="drill-opt-btn ${cls}" data-qi="${qi}" data-oi="${oi}">${esc(opt)}</button>`;
-        })
-        .join("");
-      const expHtml = state.drill.submitted
-        ? `<div class="drill-explain-box"><strong>${picked === q.answer ? "✓ 回答正确" : "✗ 正确答案：" + esc((q.options || [])[q.answer] || "")}</strong><br/>${esc(q.explanation || "")}</div>`
-        : "";
-      return `
-        <div class="drill-q-card">
-          <div class="drill-q-stem">${esc(q.q)}</div>
-          <div class="drill-opt-stack">${optsHtml}</div>
-          ${expHtml}
-        </div>`;
-    })
-    .join("");
-
-  $$(".drill-opt-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      if (state.drill.submitted) return;
-      state.drill.answers[Number(btn.dataset.qi)] = Number(btn.dataset.oi);
-      renderActiveDrill();
+  // Left Pane Passage Rendering (3 authentic formats)
+  if (dtype === "banked_cloze") {
+    const wordBank = item.word_bank || (qs[0]?.options || []);
+    const usedSet = new Set(Object.values(state.drill.answers).filter((v) => v !== undefined && v !== null));
+    const bankHtml = `
+      <div class="word-bank-box">
+        <div class="word-bank-title">🗂 候选词库（15 选 10 · 每个词最多选一次，已选自动置灰）</div>
+        <div class="word-bank-grid">
+          ${wordBank
+            .map((w, wi) => `<div class="word-bank-chip ${usedSet.has(wi) ? "used" : ""}">${esc(w)}</div>`)
+            .join("")}
+        </div>
+      </div>`;
+    let passageHtml = esc(item.passage_text || "").replace(/\n\n+/g, "<br/><br/>").replace(/\n/g, "<br/>");
+    passageHtml = passageHtml.replace(/___\((\d+)\)___/g, (_, numStr) => {
+      const qIdx = qs.findIndex((q) => (q.q || "").includes(numStr));
+      const picked = qIdx >= 0 ? state.drill.answers[qIdx] : undefined;
+      const pickedText = picked !== undefined && wordBank[picked] ? wordBank[picked] : "";
+      let cls = "cloze-inline-blank";
+      if (picked !== undefined) cls += " filled";
+      if (state.drill.submitted && qIdx >= 0) {
+        cls += picked === qs[qIdx].answer ? " correct" : " wrong";
+      }
+      return `<span class="${cls}">[${esc(numStr)}] ${pickedText ? esc(pickedText) : "___"}</span>`;
     });
-  });
+    pBox.innerHTML = bankHtml + `<div>${passageHtml}</div>`;
+  } else if (dtype === "para_matching") {
+    const blocks = (item.passage_text || "")
+      .split(/\n\n+/)
+      .map((b) => b.trim())
+      .filter(Boolean);
+    pBox.innerHTML = blocks
+      .map((blk) => {
+        const m = blk.match(/^\[([A-P])\]\s*([\s\S]*)$/);
+        if (m) {
+          return `<div class="para-match-block" id="drill-para-${m[1]}"><span class="para-match-letter">[${m[1]}]</span>${esc(m[2])}</div>`;
+        }
+        return `<div class="para-match-block">${esc(blk)}</div>`;
+      })
+      .join("");
+  } else {
+    pBox.textContent = item.passage_text || "";
+  }
+
+  // Right Pane Questions Rendering (3 authentic formats)
+  if (dtype === "banked_cloze") {
+    const wordBank = item.word_bank || (qs[0]?.options || []);
+    $("#drillQuestionsList").innerHTML = qs
+      .map((q, qi) => {
+        const picked = state.drill.answers[qi];
+        const opts = q.options && q.options.length ? q.options : wordBank;
+        let selCls = "drill-cloze-select";
+        if (state.drill.submitted) {
+          selCls += picked === q.answer ? " correct" : " wrong";
+        }
+        const expHtml = state.drill.submitted
+          ? `<div class="drill-explain-box"><strong>${picked === q.answer ? "✓ 回答正确" : "✗ 正确答案：" + esc(opts[q.answer] || "")}</strong><br/>${esc(q.explanation || "")}</div>`
+          : "";
+        return `
+          <div class="drill-q-card">
+            <div class="drill-q-stem">${esc(q.q)}</div>
+            <select class="${selCls}" data-cloze-qi="${qi}" ${state.drill.submitted ? "disabled" : ""}>
+              <option value="">-- 请选择该空对应单词（A–O） --</option>
+              ${opts
+                .map((opt, oi) => `<option value="${oi}" ${picked === oi ? "selected" : ""}>${esc(opt)}</option>`)
+                .join("")}
+            </select>
+            ${expHtml}
+          </div>`;
+      })
+      .join("");
+
+    $$("[data-cloze-qi]").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        if (state.drill.submitted) return;
+        const qi = Number(sel.dataset.clozeQi);
+        if (sel.value === "") delete state.drill.answers[qi];
+        else state.drill.answers[qi] = Number(sel.value);
+        renderActiveDrill();
+      });
+    });
+  } else if (dtype === "para_matching") {
+    const letters = item.para_letters || (qs[0]?.options || []).map((o) => String(o).trim()[0]);
+    $("#drillQuestionsList").innerHTML = qs
+      .map((q, qi) => {
+        const picked = state.drill.answers[qi];
+        const ansLetter = letters[q.answer] || String((q.options || [])[q.answer] || "");
+        const btnsHtml = letters
+          .map((ltr, oi) => {
+            let cls = "para-match-btn";
+            if (state.drill.submitted) {
+              if (oi === q.answer) cls += " correct";
+              else if (picked === oi && oi !== q.answer) cls += " wrong";
+            } else if (picked === oi) {
+              cls += " selected";
+            }
+            return `<button type="button" class="${cls}" data-pm-qi="${qi}" data-pm-oi="${oi}">${esc(ltr)}</button>`;
+          })
+          .join("");
+        const expHtml = state.drill.submitted
+          ? `<div class="drill-explain-box">
+               <strong>${picked === q.answer ? `✓ 匹配正确：[${esc(ansLetter)}] 段` : `✗ 正确段落：[${esc(ansLetter)}] 段`}</strong>
+               <button type="button" class="btn btn-xs btn-subtle jump-para-btn" data-jump-para="${esc(ansLetter)}" style="margin-left:8px;">定位 [${esc(ansLetter)}] 段</button>
+               <br/>${esc(q.explanation || "")}
+             </div>`
+          : "";
+        return `
+          <div class="drill-q-card">
+            <div class="drill-q-stem">${esc(q.q)}</div>
+            <div class="para-match-grid">${btnsHtml}</div>
+            ${expHtml}
+          </div>`;
+      })
+      .join("");
+
+    $$("[data-pm-qi]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (state.drill.submitted) return;
+        state.drill.answers[Number(btn.dataset.pmQi)] = Number(btn.dataset.pmOi);
+        renderActiveDrill();
+      });
+    });
+    $$(".jump-para-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = $(`#drill-para-${btn.dataset.jumpPara}`);
+        if (target) {
+          $$(".para-match-block.highlight-jump").forEach((x) => x.classList.remove("highlight-jump"));
+          target.classList.add("highlight-jump");
+          target.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
+    });
+  } else {
+    $("#drillQuestionsList").innerHTML = qs
+      .map((q, qi) => {
+        const picked = state.drill.answers[qi];
+        const optsHtml = (q.options || [])
+          .map((opt, oi) => {
+            let cls = "";
+            if (state.drill.submitted) {
+              if (oi === q.answer) cls = "correct";
+              else if (picked === oi && oi !== q.answer) cls = "wrong";
+            } else if (picked === oi) {
+              cls = "selected";
+            }
+            return `<button type="button" class="drill-opt-btn ${cls}" data-qi="${qi}" data-oi="${oi}">${esc(opt)}</button>`;
+          })
+          .join("");
+        const expHtml = state.drill.submitted
+          ? `<div class="drill-explain-box"><strong>${picked === q.answer ? "✓ 回答正确" : "✗ 正确答案：" + esc((q.options || [])[q.answer] || "")}</strong><br/>${esc(q.explanation || "")}</div>`
+          : "";
+        return `
+          <div class="drill-q-card">
+            <div class="drill-q-stem">${esc(q.q)}</div>
+            <div class="drill-opt-stack">${optsHtml}</div>
+            ${expHtml}
+          </div>`;
+      })
+      .join("");
+
+    $$(".drill-opt-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (state.drill.submitted) return;
+        state.drill.answers[Number(btn.dataset.qi)] = Number(btn.dataset.oi);
+        renderActiveDrill();
+      });
+    });
+  }
 }
 
 async function triggerExamAgentPrompt(forcedTopic = null, triggerBtn = null) {

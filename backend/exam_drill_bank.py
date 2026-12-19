@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .cet6_reading_ab_builtin import CET6_BUILTIN_AB_SETS
+
 DIFFICULTY_LABELS = {
     1: "Lv.1 · 基础入门",
     2: "Lv.2 · 考场标准",
@@ -33,10 +35,12 @@ def enrich_drill_meta(item: dict[str, Any]) -> dict[str, Any]:
                 else:
                     d["section_code"] = "Section C · 讲座/讲话"
             else:
-                if "passage 2" in low or "第二篇" in badge:
+                if "选词" in badge or "完形" in badge or "section a" in low or d.get("drill_type") == "banked_cloze":
+                    d["section_code"] = "Section A · 短文选词（15选10）"
+                elif "section b" in low or "匹配" in badge or "长篇" in badge or d.get("drill_type") == "para_matching":
+                    d["section_code"] = "Section B · 段落匹配（长篇阅读）"
+                elif "passage 2" in low or "第二篇" in badge:
                     d["section_code"] = "Section C · 仔细阅读 Passage 2"
-                elif "section b" in low or "匹配" in badge:
-                    d["section_code"] = "Section B · 长篇信息匹配"
                 else:
                     d["section_code"] = "Section C · 仔细阅读 Passage 1"
         else:
@@ -72,6 +76,13 @@ def enrich_drill_meta(item: dict[str, Any]) -> dict[str, Any]:
     else:
         d["difficulty_rank"] = max(1, min(4, int(d["difficulty_rank"])))
 
+    d["drill_type"] = d.get("drill_type") or (
+        "banked_cloze"
+        if "选词" in (d.get("section_code") or "")
+        else "para_matching"
+        if "匹配" in (d.get("section_code") or "")
+        else "mcq"
+    )
     d["difficulty_label"] = d.get("difficulty_label") or DIFFICULTY_LABELS[d["difficulty_rank"]]
     if not d.get("suggested_minutes"):
         d["suggested_minutes"] = max(4, round((words / 45) + q_cnt * 0.8)) if d.get("skill") == "reading" else max(4, round((words / 75) + q_cnt * 0.7))
@@ -1243,3 +1254,6 @@ BUILTIN_DRILL_SETS: list[dict[str, Any]] = [
         ],
     },
 ]
+
+# Splice authentic CET-6 Section A (短文选词) & Section B (段落匹配) right into the 2025年12月 · 六级 group
+BUILTIN_DRILL_SETS = BUILTIN_DRILL_SETS[:4] + CET6_BUILTIN_AB_SETS + BUILTIN_DRILL_SETS[4:]

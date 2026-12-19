@@ -240,6 +240,10 @@ def init_db() -> None:
         cur.execute("ALTER TABLE exam_custom_drills ADD COLUMN source_type TEXT NOT NULL DEFAULT 'ai_mock'")
     if "source_url" not in ecd_cols:
         cur.execute("ALTER TABLE exam_custom_drills ADD COLUMN source_url TEXT DEFAULT ''")
+    if "drill_type" not in ecd_cols:
+        cur.execute("ALTER TABLE exam_custom_drills ADD COLUMN drill_type TEXT NOT NULL DEFAULT 'mcq'")
+    if "extra_json" not in ecd_cols:
+        cur.execute("ALTER TABLE exam_custom_drills ADD COLUMN extra_json TEXT DEFAULT '{}'")
 
     for key, value in DEFAULT_SETTINGS.items():
         cur.execute(
@@ -1082,16 +1086,25 @@ def save_custom_drill(
     user_space: str = "default",
     source_type: str = "ai_mock",
     source_url: str = "",
+    drill_type: str = "mcq",
+    word_bank: list[str] | None = None,
+    para_letters: list[str] | None = None,
 ) -> dict[str, Any]:
     space = sanitize_space(user_space)
     stype = source_type if source_type in ("web_real", "ai_mock") else "ai_mock"
+    dtype = drill_type if drill_type in ("mcq", "banked_cloze", "para_matching") else "mcq"
+    extra: dict[str, Any] = {}
+    if word_bank:
+        extra["word_bank"] = list(word_bank)
+    if para_letters:
+        extra["para_letters"] = list(para_letters)
     now = datetime.now().isoformat(timespec="seconds")
     conn = get_conn()
     conn.execute(
         """
         INSERT INTO exam_custom_drills
-            (id, user_space, exam, skill, year_group, badge, title, voice, source_note, passage_text, questions_json, source_type, source_url, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (id, user_space, exam, skill, year_group, badge, title, voice, source_note, passage_text, questions_json, source_type, source_url, drill_type, extra_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             drill_id,
@@ -1107,12 +1120,14 @@ def save_custom_drill(
             json.dumps(questions, ensure_ascii=False),
             stype,
             source_url,
+            dtype,
+            json.dumps(extra, ensure_ascii=False),
             now,
         ),
     )
     conn.commit()
     conn.close()
-    return {
+    res: dict[str, Any] = {
         "id": drill_id,
         "exam": exam,
         "skill": skill,
@@ -1125,9 +1140,15 @@ def save_custom_drill(
         "questions": questions,
         "source_type": stype,
         "source_url": source_url,
+        "drill_type": dtype,
         "is_agent": stype == "ai_mock",
         "created_at": now,
     }
+    if word_bank:
+        res["word_bank"] = list(word_bank)
+    if para_letters:
+        res["para_letters"] = list(para_letters)
+    return res
 
 
 def list_custom_drills(
@@ -1148,24 +1169,36 @@ def list_custom_drills(
     conn.close()
     out: list[dict[str, Any]] = []
     for r in rows:
-        stype = r["source_type"] if "source_type" in r.keys() and r["source_type"] else "ai_mock"
-        surl = r["source_url"] if "source_url" in r.keys() and r["source_url"] else ""
-        out.append(
-            {
-                "id": r["id"],
-                "exam": r["exam"],
-                "skill": r["skill"],
-                "year_group": r["year_group"],
-                "badge": r["badge"],
-                "title": r["title"],
-                "voice": r["voice"],
-                "source_note": r["source_note"],
-                "passage_text": r["passage_text"],
-                "questions": json.loads(r["questions_json"]),
-                "source_type": stype,
-                "source_url": surl,
-                "is_agent": stype == "ai_mock",
-                "created_at": r["created_at"],
-            }
-        )
+        keys = set(r.keys())
+        stype = r["source_type"] if "source_type" in keys and r["source_type"] else "ai_mock"
+        surl = r["source_url"] if "source_url" in keys and r["source_url"] else ""
+        dtype = r["drill_type"] if "drill_type" in keys and r["drill_type"] else "mcq"
+        extra: dict[str, Any] = {}
+        if "extra_json" in keys and r["extra_json"]:
+            try:
+                extra = json.loads(r["extra_json"]) or {}
+            except Exception:
+                extra = {}
+        item: dict[str, Any] = {
+            "id": r["id"],
+            "exam": r["exam"],
+            "skill": r["skill"],
+            "year_group": r["year_group"],
+            "badge": r["badge"],
+            "title": r["title"],
+            "voice": r["voice"],
+            "source_note": r["source_note"],
+            "passage_text": r["passage_text"],
+            "questions": json.loads(r["questions_json"]),
+            "source_type": stype,
+            "source_url": surl,
+            "drill_type": dtype,
+            "is_agent": stype == "ai_mock",
+            "created_at": r["created_at"],
+        }
+        if extra.get("word_bank"):
+            item["word_bank"] = extra["word_bank"]
+        if extra.get("para_letters"):
+            item["para_letters"] = extra["para_letters"]
+        out.append(item)
     return out
