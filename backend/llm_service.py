@@ -13,6 +13,7 @@ import httpx
 from openai import APIConnectionError, APITimeoutError, AsyncOpenAI
 
 from .cet6_archive_service import fetch_cet6_real_prompt, fetch_cet6_real_reading_drill
+from .ielts_archive_service import fetch_ielts_real_prompt, fetch_ielts_real_reading_evidence
 from .config import (
     PUBLIC_FREE_API_KEY,
     PUBLIC_FREE_BASE_URL,
@@ -1140,7 +1141,7 @@ async def generate_exam_prompt_via_agent(
     is_web_real = source_mode == "web_real"
 
     if is_web_real:
-        # Tier 1: Deterministic verbatim CET-6 past-paper archive (zero hallucination, works without Google proxy)
+        # Tier 1: Deterministic verbatim past-paper archives (CET-6 & IELTS, works in China & overseas)
         if mode in ("cet6_writing", "cet6_translation"):
             archived = await fetch_cet6_real_prompt(
                 mode=mode,
@@ -1149,6 +1150,14 @@ async def generate_exam_prompt_via_agent(
             )
             if archived:
                 return archived
+        elif mode == "ielts_writing":
+            archived_ielts = await fetch_ielts_real_prompt(
+                length_style=length_style,
+                topic_hint=user_req,
+                existing_titles=existing_titles,
+            )
+            if archived_ielts:
+                return archived_ielts
 
         if mode == "cet6_translation":
             search_q = f"{user_req} 六级翻译真题" if user_req else "2024年12月 六级翻译真题"
@@ -1914,7 +1923,8 @@ async def generate_drill_set_via_agent(
 
     is_web_real = source_mode == "web_real"
     if is_web_real:
-        # Tier 1: Deterministic verbatim CET-6 Reading archive (Section A 短文选词 / Section B 段落匹配 / Section C 仔细阅读)
+        # Tier 1: Deterministic verbatim past-paper archives
+        # 1A: CET-6 Reading (Section A 短文选词 / Section B 段落匹配 / Section C 仔细阅读)
         if exam == "cet6" and skill == "reading":
             archived = await fetch_cet6_real_reading_drill(
                 section_type=sec_label,
@@ -1923,6 +1933,73 @@ async def generate_drill_set_via_agent(
             )
             if archived:
                 return archived
+
+        # 1B: IELTS Academic Reading (open REST archive -> LLM packages verbatim passage & official Q/A)
+        if exam == "ielts" and skill == "reading":
+            ielts_ev = await fetch_ielts_real_reading_evidence(
+                section_type=sec_label,
+                topic_hint=hint,
+                existing_titles=existing_titles,
+            )
+            if ielts_ev:
+                client, model, base_url = _get_client_and_model(llm_override, user_space=user_space)
+                pack_prompt = f"""你是严谨的雅思阅读真题整理编辑。下方是一篇从公开雅思真题库实时抓取的真实雅思学术阅读原题（含文章、考题与标准答案）：
+【来源标题】：{ielts_ev['title']}
+【来源链接】：{ielts_ev['url']}
+【真实考题原文】：
+{ielts_ev['content']}
+
+请忠实基于以上真实原文整理成一套可直接在线判分的阅读练习题：
+1. passage_text 保留该篇真题文章的核心完整英文段落（建议保留前 4~6 个完整核心段落，约 320~480 词，不要改写或编造）。
+2. questions 严格从原文对应的真实考题中挑选 4~5 道（支持 TRUE / FALSE / NOT GIVEN 或 A/B/C/D 四选一），保留真实答案与中文定位解析。
+3. JSON 字符串内部严禁出现未转义英文双引号 "，如需引用请用单引号或「」。
+
+严格返回合法 JSON：
+{{
+  "year_group": "🌐 联网真题 · IELTS Academic",
+  "section_code": "{sec_label}",
+  "badge": "🌐 联网真题 · {sec_label}",
+  "title": "英文主标题（简明中文副标题）",
+  "source_note": "联网提取自公开雅思阅读真题库（{ielts_ev['title'][:40]}）",
+  "passage_text": "忠实保留的真实雅思阅读英文段落",
+  "questions": [
+    {{
+      "q": "1. 真实题干（若是 TFNG 题请注明 TRUE / FALSE / NOT GIVEN）",
+      "options": ["A) TRUE", "B) FALSE", "C) NOT GIVEN"],
+      "answer": 0,
+      "explanation": "精准中文定位解析（35~70字）"
+    }}
+  ]
+}}"""
+                try:
+                    packed = await _chat_json(client, model, messages=[{"role": "user", "content": pack_prompt}], temperature=0.15)
+                    if len(str(packed.get("passage_text") or "").strip()) >= 120 and (packed.get("questions") or []):
+                        packed["source_type"] = "web_real"
+                        packed["source_url"] = ielts_ev["url"]
+                        packed["drill_type"] = "mcq"
+                        if not str(packed.get("badge") or "").startswith("🌐"):
+                            packed["badge"] = f"🌐 联网真题 · {sec_label}"
+                        # Sanitize & return directly
+                        qs_clean = []
+                        for qi, it in enumerate(packed.get("questions") or [], 1):
+                            opts = [str(o) for o in (it.get("options") or [])]
+                            if len(opts) < 2:
+                                continue
+                            ans = int(it.get("answer", 0))
+                            if ans < 0 or ans >= len(opts):
+                                ans = 0
+                            qs_clean.append({
+                                "q": str(it.get("q") or f"{qi}. Question {qi}"),
+                                "options": opts,
+                                "answer": ans,
+                                "explanation": str(it.get("explanation") or ""),
+                            })
+                        if qs_clean:
+                            packed["questions"] = qs_clean
+                            packed["voice"] = "en-GB-RyanNeural"
+                            return packed
+                except Exception:
+                    pass
 
         # Tier 2: Official Google Search Grounding via Gemini API (IELTS Listening/Reading & CET-6 Listening)
         gemini_creds = _try_get_gemini_grounding_creds(llm_override, user_space=user_space)
