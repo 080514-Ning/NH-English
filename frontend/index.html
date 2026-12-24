@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261219v16" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261224v17" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -238,9 +238,10 @@
         </div>
 
         <div id="listenSentenceList" class="sentence-stack"></div>
+        <div id="listenHighlightTray" class="session-highlight-tray hidden" data-hl-tray="daily_listen"></div>
 
         <div class="step-footer">
-          <span class="footer-tip">提示：盲听模式下，点一下看原文、再点一下即可收起恢复盲听。</span>
+          <span class="footer-tip">提示：盲听模式下，点一下看原文、再点一下即可收起恢复盲听；展开原文后同样支持划词查词与入卡。</span>
           <button class="btn btn-primary" id="finishListenBtn">完成精听，进入 02 精读拆句 →</button>
         </div>
       </section>
@@ -256,6 +257,7 @@
         </div>
 
         <article class="reading-sheet card-surface" id="readingSheet"></article>
+        <div id="readHighlightTray" class="session-highlight-tray hidden" data-hl-tray="daily_read"></div>
 
         <div class="section-divider">
           <h3>本篇精选词汇与学术表达</h3>
@@ -352,6 +354,7 @@
                 <option value="IELTS Writing">雅思写作</option>
                 <option value="CET-6 Trans">六级翻译</option>
                 <option value="CET-6 Writing">六级写作</option>
+                <option value="IELTS Speaking">雅思口语</option>
               </select>
             </div>
 
@@ -520,7 +523,9 @@
                   </div>
                   <div class="hint-note" style="margin-top:6px;">建议先不看原文直接听音在右侧作答，交卷后自动展开原文对照出题句。</div>
                 </div>
+                <div id="drillHighlightBar" class="hl-hint-bar hidden"></div>
                 <div id="drillPassageBox" class="drill-passage-box"></div>
+                <div id="drillHighlightTray" class="session-highlight-tray hidden" data-hl-tray="drill"></div>
               </div>
 
               <!-- Right Pane: Interactive MCQ + Instant Grading -->
@@ -667,6 +672,7 @@
 
             <!-- Examiner & Candidate Dialogue Feed -->
             <div id="speakingChatFeed" class="speaking-chat-feed"></div>
+            <div id="speakingHighlightTray" class="session-highlight-tray hidden" data-hl-tray="speaking"></div>
 
             <!-- Candidate Speech Recognition & Answer Console -->
             <div class="card-surface speaking-console" id="speakingRecorderBox">
@@ -1151,6 +1157,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261219v16"></script>
+  <script src="/static/app.js?v=20261224v17"></script>
 </body>
 </html>

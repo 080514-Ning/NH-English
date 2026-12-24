@@ -38,7 +38,20 @@ const state = {
   voice: "en-GB-SoniaNeural",
   showAllZh: false,
   expandedSentenceIdx: 0,
-  selectedHighlight: { text: "", context: "", draft: null, reqId: 0 },
+  selectedHighlight: {
+    text: "",
+    context: "",
+    defaultTag: "Highlight",
+    contextKey: "",
+    trayKey: "",
+    discipline: "General Academic",
+    passageId: "",
+    draft: null,
+    reqId: 0,
+  },
+  highlightRecords: {},
+  lastPointerPos: { x: 0, y: 0 },
+  pendingHighlightEditMeta: null,
   cards: [],
   allCardsCache: [],
   cardDueOnly: true,
@@ -197,6 +210,7 @@ function renderLevelBars(rank = 2) {
 async function init() {
   try {
     updateSpaceUi();
+    loadHighlightRecords();
     state.bootstrap = await api("/api/bootstrap");
     const s = state.bootstrap.settings;
     state.voice = localStorage.getItem("nh_tts_voice") || s.tts_voice || "en-GB-SoniaNeural";
@@ -1169,6 +1183,7 @@ function renderListenPanel() {
   $$(".shadow-rescore-btn").forEach((btn) =>
     btn.addEventListener("click", () => runShadowAiScoring(Number(btn.dataset.idx)))
   );
+  renderHighlightTray("daily_listen", `passage:${p.id}:listen`);
 }
 
 function renderShadowDiagHtml(idx) {
@@ -1442,7 +1457,178 @@ async function toggleShadowRecord(idx) {
   }
 }
 
-/* ==================== STEP 2: Read, Deconstruct & Highlight-to-Card ==================== */
+/* ==================== STEP 2: Read, Deconstruct & Global Highlight-to-Card ==================== */
+
+const HIGHLIGHT_CONTAINER_SELECTOR = [
+  "#readingSheet",
+  "#listenSentenceList",
+  "#vocabGrid",
+  "#heroTitle",
+  "#heroSubtitle",
+  "#writingPromptText",
+  "#writingHintText",
+  "#sampleRewriteBox",
+  "#gradingResult",
+  "#submissionHistory",
+  "#drillActiveTitle",
+  "#drillPassageBox",
+  "#drillQuestionsList",
+  "#examPromptTip",
+  "#examGradingResult",
+  "#examHistoryList",
+  "#speakingCueCardBox",
+  "#speakingVocabDrawer",
+  "#speakingChatFeed",
+  "#speakingReportBox",
+].join(", ");
+
+const HIGHLIGHT_BLOCK_SELECTOR = [
+  ".en-sentence",
+  ".cloze-passage-body",
+  ".para-match-block",
+  ".drill-para",
+  ".drill-passage-body",
+  ".model-para",
+  ".rewrite-box",
+  ".sample-model-body",
+  ".drill-q-stem",
+  ".drill-opt-text",
+  ".drill-explain-box",
+  ".fix-item",
+  ".upgrade-pair-row",
+  ".sp-bubble-text",
+  ".cue-card-prompt",
+  ".cue-card-bullets li",
+  ".vocab-example",
+  ".subscore-card",
+  ".history-item",
+].join(", ");
+
+function getHighlightStorageKey() {
+  return `nh_hl_records_${state.userSpace || "default"}`;
+}
+
+function loadHighlightRecords() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(getHighlightStorageKey()) || "{}");
+    state.highlightRecords = raw && typeof raw === "object" ? raw : {};
+  } catch (_) {
+    state.highlightRecords = {};
+  }
+}
+
+function saveHighlightRecords() {
+  try {
+    const entries = Object.entries(state.highlightRecords || {});
+    if (entries.length > 40) {
+      entries.sort((a, b) => {
+        const ta = (a[1]?.[0]?.savedAt) || 0;
+        const tb = (b[1]?.[0]?.savedAt) || 0;
+        return tb - ta;
+      });
+      state.highlightRecords = Object.fromEntries(entries.slice(0, 40));
+    }
+    localStorage.setItem(getHighlightStorageKey(), JSON.stringify(state.highlightRecords));
+  } catch (_) {}
+}
+
+function getExamWriteContextKey() {
+  const selVal = $("#examPromptSelect")?.value || "custom";
+  if (selVal !== "__custom__") {
+    return `exam:${state.examMode}:${selVal}`;
+  }
+  const snippet = ($("#examPromptInput")?.value || "").trim().slice(0, 32);
+  return `exam:${state.examMode}:custom:${snippet || "blank"}`;
+}
+
+function getSpeakingContextKey() {
+  const title = (state.speaking.topicTitle || state.speaking.mode || "session").trim().slice(0, 48);
+  return `speaking:${title}`;
+}
+
+function splitWordBankEntry(entry) {
+  const raw = String(entry || "").trim();
+  const m = raw.match(/^([A-Za-z]\s*[).．、])\s*(.+)$/);
+  if (m) return { letter: m[1].trim(), word: m[2].trim() };
+  return { letter: "", word: raw };
+}
+
+function renderSelectableParagraphs(text, paraClass = "model-para") {
+  const raw = String(text || "").trim();
+  if (!raw) return "";
+  const blocks = raw.split(/\n\n+/).map((b) => b.trim()).filter(Boolean);
+  if (!blocks.length) return `<p class="${paraClass}">${esc(raw)}</p>`;
+  return blocks
+    .map((b) => `<p class="${paraClass}">${esc(b).replace(/\n/g, "<br/>")}</p>`)
+    .join("");
+}
+
+function recordHighlightInSession(contextKey, trayKey, item) {
+  if (!contextKey || !item || !item.front) return;
+  const frontClean = String(item.front).trim();
+  if (!frontClean) return;
+  if (!state.highlightRecords || typeof state.highlightRecords !== "object") {
+    state.highlightRecords = {};
+  }
+  const list = Array.isArray(state.highlightRecords[contextKey])
+    ? state.highlightRecords[contextKey].slice()
+    : [];
+  const lower = frontClean.toLowerCase();
+  const filtered = list.filter((x) => (x.front || "").toLowerCase() !== lower);
+  filtered.unshift({
+    front: frontClean,
+    phonetic: item.phonetic || "",
+    back: item.back || "",
+    context_sentence: item.context_sentence || "",
+    tag: item.tag || "Highlight",
+    savedAt: Date.now(),
+  });
+  state.highlightRecords[contextKey] = filtered.slice(0, 30);
+  saveHighlightRecords();
+  if (trayKey) renderHighlightTray(trayKey, contextKey);
+}
+
+function renderHighlightTray(trayKey, contextKey) {
+  const trays = $$(`[data-hl-tray="${trayKey}"]`);
+  if (!trays.length) return;
+  const items = (state.highlightRecords && contextKey && state.highlightRecords[contextKey]) || [];
+  trays.forEach((tray) => {
+    if (!items.length) {
+      tray.classList.add("hidden");
+      tray.innerHTML = "";
+      return;
+    }
+    tray.classList.remove("hidden");
+    const chipsHtml = items
+      .map((it, idx) => {
+        const firstLine = String(it.back || "").split(/\n|｜/)[0].trim();
+        const shortZh = firstLine.length > 18 ? firstLine.slice(0, 18) + "…" : firstLine;
+        const tip = `${it.front}${it.phonetic ? " " + it.phonetic : ""}\n${it.back || ""}`.trim();
+        return `
+          <button type="button" class="hl-chip" data-hl-idx="${idx}" title="${esc(tip)}">
+            <span class="hl-chip-word">${esc(it.front)}</span>
+            ${shortZh ? `<span class="hl-chip-zh">${esc(shortZh)}</span>` : ""}
+          </button>`;
+      })
+      .join("");
+    tray.innerHTML = `
+      <div class="hl-tray-head">
+        <span>📌 本篇已划词记录（${items.length}）<span class="hl-tray-sub">点击词条可听发音与释义</span></span>
+        <button type="button" class="hl-tray-go">去卡片复习 →</button>
+      </div>
+      <div class="hl-tray-chips">${chipsHtml}</div>`;
+    tray.querySelector(".hl-tray-go")?.addEventListener("click", () => setMainView("cards"));
+    tray.querySelectorAll(".hl-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const it = items[Number(btn.dataset.hlIdx)];
+        if (!it) return;
+        speakText(it.front);
+        const firstLine = String(it.back || "").split("\n")[0].trim();
+        showToast(`${it.front}${it.phonetic ? " " + it.phonetic : ""}${firstLine ? " · " + firstLine : ""}`, 3600);
+      });
+    });
+  });
+}
 
 function hideSelectionPopover() {
   $("#selectionPopover").classList.add("hidden");
@@ -1468,77 +1654,223 @@ function findLocalVocabMatch(selectedText) {
   return null;
 }
 
-async function handleReadingSelection() {
-  if (state.cardsStudioOpen) return;
-  const sel = window.getSelection();
-  if (!sel || sel.isCollapsed) return;
-  const text = sel.toString().trim().replace(/\s+/g, " ");
-  // Require at least 2 English letters so highlighting Chinese UI labels won't pop up
-  if (text.length < 2 || text.length > 260 || !/[A-Za-z]{2}/.test(text)) {
-    hideSelectionPopover();
-    return;
-  }
-  const anchorNode = sel.anchorNode;
-  if (!anchorNode) return;
-  const el = anchorNode.nodeType === 1 ? anchorNode : anchorNode.parentElement;
-  if (!el || el.closest("#selectionPopover") || el.closest(".modal-card")) return;
+function cleanSelectedExpression(raw) {
+  let s = String(raw || "").replace(/\s+/g, " ").trim();
+  // Strip accidental blank numbers or option prefixes like "[26]", "A)", "✓", "→"
+  s = s.replace(/^(?:\[\d+\]\s*|[A-Za-z][).．、]\s*|[✓✗•·→]+\s*)+/, "");
+  s = s.replace(/(?:\s*\[?\d+\]?|\s*[✓✗→]+)+$/, "");
+  s = s.replace(/^["'“”‘’()[\]{}.,;:!?—–-]+|["'“”‘’()[\]{}.,;:!?—–-]+$/g, "").trim();
+  return s;
+}
 
-  // Support global highlight-to-card across Reading, Listening, Exam Drill, Writing Feedback & Speaking!
-  const allowedContainer = el.closest(
-    "#readingSheet, #listenList, #drillPassageBox, #drillQuestionsList, #examGradingResult, #gradingResult, #speakingChatFeed, #speakingReportBox"
-  );
-  if (!allowedContainer) return;
-
-  let contextSentence = "";
-  let defaultTag = "Highlight";
-  const sentEl = el.closest(".en-sentence, .drill-q-stem, .sp-bubble-text, .rewrite-box, .fix-item");
-  if (sentEl) {
-    contextSentence = sentEl.textContent.trim().slice(0, 260);
-  } else if (allowedContainer.id === "drillPassageBox") {
-    const full = allowedContainer.textContent || "";
-    const idx = full.indexOf(text);
-    if (idx !== -1) {
-      const start = Math.max(0, full.lastIndexOf(".", idx) + 1);
-      const endPos = full.indexOf(".", idx + text.length);
-      contextSentence = full.slice(start, endPos === -1 ? Math.min(full.length, idx + 180) : endPos + 1).trim();
+function extractSentenceAroundOffset(fullText, offset, matchLen) {
+  const text = String(fullText || "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  const safeOffset = Math.max(0, Math.min(text.length, offset));
+  let start = 0;
+  for (let i = safeOffset - 1; i >= 0; i--) {
+    const ch = text[i];
+    if (ch === "\n") {
+      start = i + 1;
+      break;
+    }
+    if ((ch === "." || ch === "!" || ch === "?") && (i + 1 >= text.length || /\s/.test(text[i + 1]))) {
+      // Avoid splitting decimal numbers like 3.5 or 7.5
+      if (ch === "." && i > 0 && /\d/.test(text[i - 1]) && i + 1 < text.length && /\d/.test(text[i + 1])) {
+        continue;
+      }
+      start = i + 1;
+      break;
     }
   }
+  let end = text.length;
+  for (let i = safeOffset + Math.max(1, matchLen); i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\n") {
+      end = i;
+      break;
+    }
+    if ((ch === "." || ch === "!" || ch === "?") && (i + 1 >= text.length || /\s/.test(text[i + 1]))) {
+      if (ch === "." && i > 0 && /\d/.test(text[i - 1]) && i + 1 < text.length && /\d/.test(text[i + 1])) {
+        continue;
+      }
+      end = i + 1;
+      break;
+    }
+  }
+  let sentence = text.slice(start, end).trim();
+  sentence = sentence.replace(/^\[[A-P]\]\s*/, "").replace(/\[\d+\]\s*/g, "").trim();
+  if (sentence.length > 280) {
+    const rel = Math.max(0, safeOffset - start);
+    const winStart = Math.max(0, rel - 110);
+    sentence = sentence.slice(winStart, winStart + 260).trim();
+  }
+  return sentence;
+}
+
+function extractContextSentenceFromRange(range, allowedContainer, cleanedText) {
+  const startNode = range.startContainer;
+  const startEl = startNode.nodeType === 1 ? startNode : startNode.parentElement;
+
+  // Special case: highlighting a candidate word inside banked cloze word bank
+  if (startEl && startEl.closest(".word-bank-chip")) {
+    const passageBody = allowedContainer.querySelector(".cloze-passage-body");
+    if (passageBody) {
+      const pText = (passageBody.textContent || "").replace(/\s+/g, " ");
+      const idx = pText.toLowerCase().indexOf(cleanedText.toLowerCase());
+      if (idx !== -1) {
+        return extractSentenceAroundOffset(pText, idx, cleanedText.length);
+      }
+    }
+    return "";
+  }
+
+  const blockEl = (startEl && startEl.closest(HIGHLIGHT_BLOCK_SELECTOR)) || allowedContainer;
+  if (!blockEl) return "";
+
+  try {
+    const preRange = document.createRange();
+    preRange.selectNodeContents(blockEl);
+    preRange.setEnd(range.startContainer, range.startOffset);
+    const rawBefore = preRange.toString().replace(/\s+/g, " ");
+    const fullText = (blockEl.textContent || "").replace(/\s+/g, " ");
+    return extractSentenceAroundOffset(fullText, rawBefore.length, cleanedText.length);
+  } catch (_) {
+    const full = (blockEl.textContent || "").replace(/\s+/g, " ").trim();
+    const idx = full.toLowerCase().indexOf(cleanedText.toLowerCase());
+    if (idx !== -1) return extractSentenceAroundOffset(full, idx, cleanedText.length);
+    return full.slice(0, 260);
+  }
+}
+
+function getHighlightContextMeta(allowedContainer) {
+  const id = allowedContainer ? allowedContainer.id : "";
   if (state.examStudioOpen) {
     if (state.examMode === "exam_drill") {
-      defaultTag = state.drill.examFilter === "ielts" ? "IELTS" : "CET-6";
-    } else if (state.examMode === "ielts_writing") {
-      defaultTag = "IELTS Writing";
-    } else if (state.examMode === "cet6_translation") {
-      defaultTag = "CET-6 Trans";
-    } else if (state.examMode === "cet6_writing") {
-      defaultTag = "CET-6 Writing";
-    } else if (state.examMode === "ielts_speaking") {
-      defaultTag = "IELTS";
+      const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
+      const examLabel = (item?.exam || state.drill.examFilter) === "ielts" ? "IELTS" : "CET-6";
+      const secLabel = item?.section_code || (item?.skill === "listening" ? "Listening" : "Reading");
+      return {
+        contextKey: item ? `drill:${item.id}` : "drill:active",
+        trayKey: "drill",
+        defaultTag: examLabel,
+        discipline: `${examLabel} ${secLabel}`,
+        passageId: "",
+      };
     }
-  } else if (state.currentPassage) {
-    const catMap = { ielts: "IELTS", cet6: "CET-6", academic: "Academic" };
-    defaultTag = catMap[state.currentPassage.category] || "Highlight";
+    if (state.examMode === "ielts_speaking") {
+      return {
+        contextKey: getSpeakingContextKey(),
+        trayKey: id === "speakingReportBox" ? "speaking_report" : "speaking",
+        defaultTag: "IELTS Speaking",
+        discipline: "IELTS Speaking",
+        passageId: "",
+      };
+    }
+    const modeMap = {
+      ielts_writing: { tag: "IELTS Writing", disc: "IELTS Academic Writing" },
+      cet6_translation: { tag: "CET-6 Trans", disc: "CET-6 Paragraph Translation" },
+      cet6_writing: { tag: "CET-6 Writing", disc: "CET-6 Essay Writing" },
+    };
+    const m = modeMap[state.examMode] || { tag: "Highlight", disc: "Academic Writing" };
+    return {
+      contextKey: getExamWriteContextKey(),
+      trayKey: "exam_write",
+      defaultTag: m.tag,
+      discipline: m.disc,
+      passageId: "",
+    };
   }
 
-  const range = sel.getRangeAt(0);
-  const rect = range.getBoundingClientRect();
-  if (!rect || (rect.width === 0 && rect.height === 0)) return;
+  const p = state.currentPassage;
+  const pid = p ? p.id : "current";
+  const catMap = { ielts: "IELTS", cet6: "CET-6", academic: "Academic" };
+  const baseTag = p ? (catMap[p.category] || "Highlight") : "Highlight";
+  const disc = p ? (p.discipline_label || p.discipline || "General Academic") : "General Academic";
 
+  if (id === "listenSentenceList") {
+    return { contextKey: `passage:${pid}:listen`, trayKey: "daily_listen", defaultTag: baseTag, discipline: disc, passageId: p ? p.id : "" };
+  }
+  if (id === "sampleRewriteBox" || id === "writingPromptText" || id === "writingHintText") {
+    return { contextKey: `passage:${pid}:sample`, trayKey: "daily_sample", defaultTag: "微输出改写", discipline: disc, passageId: p ? p.id : "" };
+  }
+  if (id === "gradingResult" || id === "submissionHistory") {
+    return { contextKey: `passage:${pid}:write`, trayKey: "daily_write", defaultTag: "微输出改写", discipline: disc, passageId: p ? p.id : "" };
+  }
+  return { contextKey: `passage:${pid}:read`, trayKey: "daily_read", defaultTag: baseTag, discipline: disc, passageId: p ? p.id : "" };
+}
+
+function resolveHighlightContainer(sel, range) {
+  const toEl = (node) => (node ? (node.nodeType === 1 ? node : node.parentElement) : null);
+  const anchorEl = toEl(sel.anchorNode);
+  const focusEl = toEl(sel.focusNode);
+  const commonEl = toEl(range.commonAncestorContainer);
+  const candidates = [anchorEl, focusEl, commonEl].filter(Boolean);
+  if (!candidates.length) return null;
+  for (const c of candidates) {
+    if (c.closest("#selectionPopover") || c.closest(".modal-card")) return null;
+    if (c.closest("input, textarea, select")) return null;
+    if (c.closest(".blind-mask, .blind-masked")) return null;
+  }
+  for (const c of candidates) {
+    const matched = c.closest(HIGHLIGHT_CONTAINER_SELECTOR);
+    if (matched) {
+      // Do not trigger highlight lookup while user is still answering a drill (unlocks after submission)
+      if (
+        state.examStudioOpen &&
+        state.examMode === "exam_drill" &&
+        !state.drill.submitted &&
+        ["drillPassageBox", "drillQuestionsList", "drillActiveTitle"].includes(matched.id)
+      ) {
+        return null;
+      }
+      // Pause prompt-tip highlight while user is actively drafting a writing/translation answer before grading
+      if (
+        state.examStudioOpen &&
+        matched.id === "examPromptTip" &&
+        $("#examGradingResult")?.classList.contains("hidden")
+      ) {
+        return null;
+      }
+      // Pause Step 03 writing prompt highlight before submission (model sample & grading result remain open)
+      if (
+        !state.examStudioOpen &&
+        ["writingPromptText", "writingHintText"].includes(matched.id) &&
+        $("#gradingResult")?.classList.contains("hidden")
+      ) {
+        return null;
+      }
+      return matched;
+    }
+  }
+  return null;
+}
+
+async function openSelectionPopoverAt({ text, contextSentence, meta, rect, allowLocalVocab }) {
   const reqId = (state.selectedHighlight.reqId || 0) + 1;
   state.selectedHighlight = {
     text,
     context: contextSentence,
-    defaultTag,
+    defaultTag: meta.defaultTag,
+    contextKey: meta.contextKey,
+    trayKey: meta.trayKey,
+    discipline: meta.discipline,
+    passageId: meta.passageId,
     draft: null,
     reqId,
   };
 
   const pop = $("#selectionPopover");
-  const centerX = Math.max(185, Math.min(window.innerWidth - 185, rect.left + rect.width / 2));
-  const showBelow = rect.top < 210;
+  const halfW = Math.min(185, Math.floor(window.innerWidth * 0.46));
+  const centerX = Math.max(halfW + 8, Math.min(window.innerWidth - halfW - 8, rect.left + rect.width / 2));
+  const showBelow = rect.top < 220;
   pop.classList.toggle("below", showBelow);
   pop.style.left = `${centerX}px`;
-  pop.style.top = `${showBelow ? rect.bottom : rect.top}px`;
+  const rawTop = showBelow ? rect.bottom : rect.top;
+  const clampedTop = showBelow
+    ? Math.min(window.innerHeight - 190, Math.max(20, rawTop))
+    : Math.max(190, Math.min(window.innerHeight - 24, rawTop));
+  pop.style.top = `${clampedTop}px`;
 
   $("#popTermText").textContent = text;
   $("#popPhoneticText").textContent = "";
@@ -1548,10 +1880,13 @@ async function handleReadingSelection() {
   saveBtn.disabled = false;
   pop.classList.remove("hidden");
 
-  // 1. Instant 0ms match against current passage's built-in vocab (when in daily reading)
-  const localMatch = !state.examStudioOpen ? findLocalVocabMatch(text) : null;
+  // 1. Instant 0ms match against current passage's built-in vocab (when in daily reading/listening)
+  const localMatch = allowLocalVocab ? findLocalVocabMatch(text) : null;
   if (localMatch) {
-    state.selectedHighlight.draft = localMatch;
+    state.selectedHighlight.draft = {
+      ...localMatch,
+      tag: localMatch.tag || meta.defaultTag || "Highlight",
+    };
     $("#popPhoneticText").textContent = localMatch.phonetic || "";
     bodyEl.classList.remove("loading");
     bodyEl.textContent = localMatch.back;
@@ -1559,7 +1894,7 @@ async function handleReadingSelection() {
   }
 
   // 2. Single word -> authoritative dictionary first; phrases/sentences -> contextual AI explanation
-  const isSingleWordSel = /^[A-Za-z]+(?:[-'][A-Za-z]+)*$/.test(text.replace(/^[.,;:!?"'()[\]{}]+|[.,;:!?"'()[\]{}]+$/g, ""));
+  const isSingleWordSel = /^[A-Za-z]+(?:[-'][A-Za-z]+)*$/.test(text);
   bodyEl.classList.add("loading");
   bodyEl.textContent = isSingleWordSel
     ? "正在检索权威词典（牛津风格双解）…"
@@ -1568,22 +1903,26 @@ async function handleReadingSelection() {
       : "正在通过免费词典查询基础释义…";
   saveBtn.disabled = true;
   try {
-    const p = state.currentPassage;
     const res = await api("/api/cards/explain", {
       method: "POST",
       body: JSON.stringify({
         expression: text,
         context_sentence: state.selectedHighlight.context,
-        discipline: p ? p.discipline_label || p.discipline : "General Academic",
+        discipline: meta.discipline || "General Academic",
       }),
     });
     if (state.selectedHighlight.reqId !== reqId) return;
     const d = res.draft || {};
+    const genericTags = new Set(["", "Vocabulary", "Highlight"]);
+    const resolvedTag =
+      d.tag && !genericTags.has(d.tag)
+        ? d.tag
+        : state.selectedHighlight.defaultTag || d.tag || "Highlight";
     state.selectedHighlight.draft = {
       front: d.front || text,
       phonetic: d.phonetic || "",
       back: d.back || "",
-      tag: d.tag || state.selectedHighlight.defaultTag || "Highlight",
+      tag: resolvedTag,
       context_sentence: d.context_sentence || state.selectedHighlight.context,
       dict_source: d.dict_source || "",
     };
@@ -1597,9 +1936,76 @@ async function handleReadingSelection() {
   } catch (err) {
     if (state.selectedHighlight.reqId !== reqId) return;
     bodyEl.classList.remove("loading");
-    bodyEl.textContent = `暂未查到释义：${err.message}`;
+    bodyEl.textContent = `暂未查到释义（${err.message}），可点击「编辑后入卡」手动记录`;
     saveBtn.disabled = true;
   }
+}
+
+async function handleReadingSelection(evt = null) {
+  if (state.cardsStudioOpen) return;
+
+  // Support mouse-selecting English words/phrases in the exam writing prompt textarea ONLY after grading is submitted
+  const promptTa = $("#examPromptInput");
+  if (
+    state.examStudioOpen &&
+    !$("#examGradingResult")?.classList.contains("hidden") &&
+    promptTa &&
+    document.activeElement === promptTa &&
+    evt &&
+    evt.type === "mouseup" &&
+    !evt.ctrlKey &&
+    !evt.metaKey
+  ) {
+    const sStart = promptTa.selectionStart ?? 0;
+    const sEnd = promptTa.selectionEnd ?? 0;
+    if (sEnd > sStart && sEnd - sStart <= 80) {
+      const text = cleanSelectedExpression(promptTa.value.slice(sStart, sEnd));
+      if (text.length >= 2 && /[A-Za-z]{2}/.test(text)) {
+        const contextSentence = extractSentenceAroundOffset(promptTa.value, sStart, sEnd - sStart);
+        const meta = getHighlightContextMeta(promptTa);
+        const px = evt.clientX || state.lastPointerPos.x || window.innerWidth / 2;
+        const py = evt.clientY || state.lastPointerPos.y || 240;
+        await openSelectionPopoverAt({
+          text,
+          contextSentence,
+          meta,
+          rect: { left: px, top: py - 10, bottom: py + 12, width: 1, height: 22 },
+          allowLocalVocab: false,
+        });
+        return;
+      }
+    }
+  }
+
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+  const range = sel.getRangeAt(0);
+  const allowedContainer = resolveHighlightContainer(sel, range);
+  if (!allowedContainer) return;
+
+  const text = cleanSelectedExpression(sel.toString());
+  // Require at least 2 English letters so highlighting Chinese UI labels won't pop up
+  if (text.length < 2 || text.length > 260 || !/[A-Za-z]{2}/.test(text)) {
+    hideSelectionPopover();
+    return;
+  }
+
+  const rect = range.getBoundingClientRect();
+  if (!rect || (rect.width === 0 && rect.height === 0)) return;
+
+  const contextSentence = extractContextSentenceFromRange(range, allowedContainer, text);
+  const meta = getHighlightContextMeta(allowedContainer);
+  const allowLocalVocab =
+    !state.examStudioOpen &&
+    ["readingSheet", "listenSentenceList", "vocabGrid", "heroTitle", "heroSubtitle"].includes(allowedContainer.id);
+
+  await openSelectionPopoverAt({
+    text,
+    contextSentence,
+    meta,
+    rect,
+    allowLocalVocab,
+  });
 }
 
 function renderReadPanel() {
@@ -1726,6 +2132,7 @@ function renderReadPanel() {
       });
     });
   });
+  renderHighlightTray("daily_read", `passage:${p.id}:read`);
 }
 
 async function quickAddCard(payload) {
@@ -1751,8 +2158,15 @@ function renderWritePanel() {
   state.savedUpgradeKeys = new Set();
   $("#writingPromptText").textContent = p.writing_prompt || "";
   $("#writingHintText").textContent = p.writing_hint ? `建议尝试融入：${p.writing_hint}` : "";
-  $("#sampleRewriteBox").textContent = p.sample_rewrite || "（可提交你的输出让 AI 生成三档改写示范）";
+  const sampleText = p.sample_rewrite || "（可提交你的输出让 AI 生成三档改写示范）";
+  $("#sampleRewriteBox").innerHTML = `
+    <div class="hl-inline-head" style="margin-bottom:6px;">
+      <span class="hl-inline-badge">✦ 范文支持直接划词查词与入卡</span>
+    </div>
+    <div class="sample-model-body">${renderSelectableParagraphs(sampleText, "model-para")}</div>
+    <div class="session-highlight-tray hidden" data-hl-tray="daily_sample"></div>`;
   $("#sampleRewriteBox").classList.add("hidden");
+  renderHighlightTray("daily_sample", `passage:${p.id}:sample`);
   $("#writingInput").value = "";
   $("#wordCounter").textContent = "0 词";
   $("#gradingResult").classList.add("hidden");
@@ -1851,7 +2265,10 @@ function renderGradingResult(feedback) {
       ${fixesHtml ? `<div style="margin-top:16px;"><strong>中式表达（Chinglish）与搭配修正</strong>${fixesHtml}</div>` : ""}
       <div style="margin-top:18px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <strong>三档示范改写</strong>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong>三档示范改写</strong>
+            <span class="hl-inline-badge">✦ 支持划词查词入卡</span>
+          </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <div class="segmented" id="rewriteTabSwitch">
               <button class="seg-btn ${state.activeRewriteTab === "natural" ? "active" : ""}" data-rt="natural">自然流畅</button>
@@ -1861,7 +2278,8 @@ function renderGradingResult(feedback) {
             <button class="btn btn-xs btn-subtle" id="playRewriteBtn">🔊 朗读改写</button>
           </div>
         </div>
-        <div class="rewrite-box">${esc(activeRewrite)}</div>
+        <div class="rewrite-box selectable-model-box">${renderSelectableParagraphs(activeRewrite, "model-para")}</div>
+        <div class="session-highlight-tray hidden" data-hl-tray="daily_write"></div>
       </div>
       ${upgradePairsHtml ? `<div style="margin-top:18px;"><strong>升级表达对照（一键入卡 → 标签「微输出改写」）</strong>${upgradePairsHtml}</div>` : ""}
       ${recCardsHtml ? `<div style="margin-top:16px;"><strong>更多推荐沉淀表达</strong>${recCardsHtml}</div>` : ""}
@@ -1918,6 +2336,9 @@ function renderGradingResult(feedback) {
       }
     })
   );
+  if (state.currentPassage) {
+    renderHighlightTray("daily_write", `passage:${state.currentPassage.id}:write`);
+  }
 }
 
 function renderSubmissionHistory(subs) {
@@ -2776,7 +3197,22 @@ function renderActiveDrill() {
   $("#drillToggleScriptBtn").textContent = state.drill.showScript ? "🙈 隐藏听力原文" : "👁 查看听力原文";
 
   const pBox = $("#drillPassageBox");
-  pBox.classList.toggle("hidden", isListening && !state.drill.showScript);
+  const showPassage = !(isListening && !state.drill.showScript);
+  pBox.classList.toggle("hidden", !showPassage);
+
+  const hlBar = $("#drillHighlightBar");
+  if (hlBar) {
+    hlBar.classList.toggle("hidden", !showPassage);
+    hlBar.classList.toggle("post-submit", Boolean(state.drill.submitted));
+    if (state.drill.submitted) {
+      hlBar.innerHTML =
+        dtype === "banked_cloze"
+          ? `<span>✓ <strong>已交卷 · 划词已开放</strong>：正确答案已回填至原文，拖选任意单词（含回填答案词）或短语即可查词并记录入卡</span>`
+          : `<span>✓ <strong>已交卷 · 划词已开放</strong>：在下方原文、右侧选项与解析中拖选任意生词或搭配即可查词并记录入卡</span>`;
+    } else {
+      hlBar.innerHTML = `<span>⏳ 作答中暂不弹出划词（方便自由划读做题），<strong>交卷后自动开放</strong>原文与解析划词记录</span>`;
+    }
+  }
 
   const qs = item.questions || [];
   let correctCnt = 0;
@@ -2797,26 +3233,39 @@ function renderActiveDrill() {
     const usedSet = new Set(Object.values(state.drill.answers).filter((v) => v !== undefined && v !== null));
     const bankHtml = `
       <div class="word-bank-box">
-        <div class="word-bank-title">🗂 候选词库（15 选 10 · 每个词最多选一次，已选自动置灰）</div>
+        <div class="word-bank-title">🗂 候选词库（15 选 10 · 每个词最多选一次，已选自动置灰${state.drill.submitted ? " · 词条已开放划词查词" : ""}）</div>
         <div class="word-bank-grid">
           ${wordBank
-            .map((w, wi) => `<div class="word-bank-chip ${usedSet.has(wi) ? "used" : ""}">${esc(w)}</div>`)
+            .map((w, wi) => {
+              const { letter, word } = splitWordBankEntry(w);
+              return `<div class="word-bank-chip ${usedSet.has(wi) ? "used" : ""}">${letter ? `<span class="wb-letter">${esc(letter)}</span> ` : ""}<span class="wb-word">${esc(word)}</span></div>`;
+            })
             .join("")}
         </div>
       </div>`;
     let passageHtml = esc(item.passage_text || "").replace(/\n\n+/g, "<br/><br/>").replace(/\n/g, "<br/>");
-    passageHtml = passageHtml.replace(/___\((\d+)\)___/g, (_, numStr) => {
+    passageHtml = passageHtml.replace(/_{2,}\((\d+)\)_{2,}/g, (_, numStr) => {
       const qIdx = qs.findIndex((q) => (q.q || "").includes(numStr));
       const picked = qIdx >= 0 ? state.drill.answers[qIdx] : undefined;
-      const pickedText = picked !== undefined && wordBank[picked] ? wordBank[picked] : "";
+      const pickedRaw = picked !== undefined && wordBank[picked] ? wordBank[picked] : "";
+      const pickedWord = pickedRaw ? splitWordBankEntry(pickedRaw).word : "";
+      const ansIdx = qIdx >= 0 ? qs[qIdx].answer : -1;
+      const ansRaw = ansIdx >= 0 && wordBank[ansIdx] ? wordBank[ansIdx] : "";
+      const ansWord = ansRaw ? splitWordBankEntry(ansRaw).word : "";
+
       let cls = "cloze-inline-blank";
-      if (picked !== undefined) cls += " filled";
+      if (picked !== undefined || state.drill.submitted) cls += " filled";
       if (state.drill.submitted && qIdx >= 0) {
-        cls += picked === qs[qIdx].answer ? " correct" : " wrong";
+        const isRight = picked === ansIdx;
+        cls += isRight ? " correct" : " wrong";
+        if (isRight) {
+          return `<span class="${cls}"><span class="blank-num">[${esc(numStr)}]</span> <span class="blank-ans">${esc(ansWord || pickedWord)}</span></span>`;
+        }
+        return `<span class="${cls}"><span class="blank-num">[${esc(numStr)}] ${pickedWord ? `<del>${esc(pickedWord)}</del> → ` : ""}</span><span class="blank-ans">${esc(ansWord || "___")}</span></span>`;
       }
-      return `<span class="${cls}">[${esc(numStr)}] ${pickedText ? esc(pickedText) : "___"}</span>`;
+      return `<span class="${cls}"><span class="blank-num">[${esc(numStr)}]</span> ${pickedWord ? `<span class="blank-ans">${esc(pickedWord)}</span>` : "___"}</span>`;
     });
-    pBox.innerHTML = bankHtml + `<div>${passageHtml}</div>`;
+    pBox.innerHTML = bankHtml + `<div class="cloze-passage-body">${passageHtml}</div>`;
   } else if (dtype === "para_matching") {
     const blocks = (item.passage_text || "")
       .split(/\n\n+/)
@@ -2832,7 +3281,7 @@ function renderActiveDrill() {
       })
       .join("");
   } else {
-    pBox.textContent = item.passage_text || "";
+    pBox.innerHTML = `<div class="drill-passage-body">${renderSelectableParagraphs(item.passage_text || "", "drill-para")}</div>`;
   }
 
   // Right Pane Questions Rendering (3 authentic formats)
@@ -2936,6 +3385,9 @@ function renderActiveDrill() {
             } else if (picked === oi) {
               cls = "selected";
             }
+            if (state.drill.submitted) {
+              return `<div class="drill-opt-btn drill-opt-submitted ${cls}"><span class="drill-opt-text">${esc(opt)}</span></div>`;
+            }
             return `<button type="button" class="drill-opt-btn ${cls}" data-qi="${qi}" data-oi="${oi}">${esc(opt)}</button>`;
           })
           .join("");
@@ -2951,13 +3403,22 @@ function renderActiveDrill() {
       })
       .join("");
 
-    $$(".drill-opt-btn").forEach((btn) => {
+    $$("button.drill-opt-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         if (state.drill.submitted) return;
         state.drill.answers[Number(btn.dataset.qi)] = Number(btn.dataset.oi);
         renderActiveDrill();
       });
     });
+  }
+  if (state.drill.submitted) {
+    renderHighlightTray("drill", `drill:${item.id}`);
+  } else {
+    const drillTray = $("#drillHighlightTray");
+    if (drillTray) {
+      drillTray.classList.add("hidden");
+      drillTray.innerHTML = "";
+    }
   }
 }
 
@@ -3195,7 +3656,10 @@ function renderExamGradingResult(feedback) {
 
       <div style="margin-top:18px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <strong>高分范文 / 译文对照</strong>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong>高分范文 / 译文对照</strong>
+            <span class="hl-inline-badge">✦ 范文与纠偏均支持划词查词入卡</span>
+          </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <div class="segmented" id="examModelTabSwitch">
               <button class="seg-btn ${state.examActiveModelTab === "polished" ? "active" : ""}" data-mt="polished">${tab1Label}</button>
@@ -3204,7 +3668,8 @@ function renderExamGradingResult(feedback) {
             <button class="btn btn-xs btn-subtle" id="playExamModelBtn">🔊 朗读</button>
           </div>
         </div>
-        <div class="rewrite-box">${esc(activeModelText)}</div>
+        <div class="rewrite-box selectable-model-box">${renderSelectableParagraphs(activeModelText, "model-para")}</div>
+        <div class="session-highlight-tray hidden" data-hl-tray="exam_write"></div>
       </div>
 
       ${recCardsHtml ? `<div style="margin-top:16px;"><strong>推荐收入 SM-2 记忆卡的高分表达</strong>${recCardsHtml}</div>` : ""}
@@ -3230,6 +3695,7 @@ function renderExamGradingResult(feedback) {
       });
     })
   );
+  renderHighlightTray("exam_write", getExamWriteContextKey());
 }
 
 async function loadExamHistory() {
@@ -3389,6 +3855,7 @@ function renderSpeakingFeed() {
   );
   $$("[data-spreveal]").forEach((el) =>
     el.addEventListener("click", () => {
+      if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
       if (!$("#speakingBlindMode").checked) return;
       const it = state.speaking.history[Number(el.dataset.spreveal)];
       if (it) {
@@ -3397,6 +3864,7 @@ function renderSpeakingFeed() {
       }
     })
   );
+  renderHighlightTray("speaking", getSpeakingContextKey());
 }
 
 function updateSpeakingWordCount() {
@@ -3692,7 +4160,8 @@ function renderSpeakingReport(report, titleOverride = "") {
         </div>
       </div>
       ${subscoresHtml ? `<div class="subscore-grid">${subscoresHtml}</div>` : ""}
-      ${upgradesHtml ? `<div style="margin-top:16px;"><strong>逐轮地道口语升级对照（Band 7.5+ 自然口语示范）</strong>${upgradesHtml}</div>` : ""}
+      ${upgradesHtml ? `<div style="margin-top:16px;"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong>逐轮地道口语升级对照（Band 7.5+ 自然口语示范）</strong><span class="hl-inline-badge">✦ 支持划词查词入卡</span></div>${upgradesHtml}</div>` : ""}
+      <div class="session-highlight-tray hidden" data-hl-tray="speaking_report"></div>
       ${recCardsHtml ? `<div style="margin-top:16px;"><strong>推荐收入 SM-2 记忆卡的口语高分表达</strong>${recCardsHtml}</div>` : ""}
     </div>`;
 
@@ -3713,6 +4182,7 @@ function renderSpeakingReport(report, titleOverride = "") {
       });
     })
   );
+  renderHighlightTray("speaking_report", getSpeakingContextKey());
 }
 
 /* ==================== Event Bindings ==================== */
@@ -3935,17 +4405,21 @@ function bindEvents() {
     showToast(`挖空核对完成：${right} / ${total} 准确`);
   });
 
-  // Step 2 Instant Meaning & Highlight-to-Card listeners
+  // Global Instant Meaning & Highlight-to-Card listeners
   document.addEventListener("mouseup", (e) => {
+    state.lastPointerPos = { x: e.clientX, y: e.clientY };
     if (e.target.closest("#selectionPopover")) return;
-    setTimeout(handleReadingSelection, 15);
+    setTimeout(() => handleReadingSelection(e), 18);
   });
   document.addEventListener("touchend", (e) => {
     if (e.target.closest("#selectionPopover")) return;
-    setTimeout(handleReadingSelection, 140);
+    setTimeout(() => handleReadingSelection(e), 140);
   });
   document.addEventListener("mousedown", (e) => {
     if (!e.target.closest("#selectionPopover")) hideSelectionPopover();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hideSelectionPopover();
   });
 
   $("#popCloseBtn").addEventListener("click", (e) => {
@@ -3966,6 +4440,12 @@ function bindEvents() {
     $("#newCardBack").value = d?.back || "";
     $("#newCardCtx").value = d?.context_sentence || state.selectedHighlight.context;
     $("#newCardTag").value = d?.tag || state.selectedHighlight.defaultTag || "Highlight";
+    state.pendingHighlightEditMeta = {
+      contextKey: state.selectedHighlight.contextKey || "",
+      trayKey: state.selectedHighlight.trayKey || "",
+      passageId: state.selectedHighlight.passageId || "",
+      phonetic: d?.phonetic || "",
+    };
     hideSelectionPopover();
     $("#newCardModal").classList.remove("hidden");
     setTimeout(() => $("#newCardBack").focus(), 60);
@@ -3978,15 +4458,21 @@ function bindEvents() {
       $("#popEditCardBtn").click();
       return;
     }
-    const p = state.currentPassage;
-    await quickAddCard({
+    const cardPayload = {
       front: d.front || state.selectedHighlight.text,
       back: d.back,
       phonetic: d.phonetic || "",
       context_sentence: d.context_sentence || state.selectedHighlight.context,
       tag: d.tag || state.selectedHighlight.defaultTag || "Highlight",
-      passage_id: p ? p.id : "",
-    });
+      passage_id: state.selectedHighlight.passageId || "",
+    };
+    const ok = await quickAddCard(cardPayload);
+    if (!ok) return;
+    recordHighlightInSession(
+      state.selectedHighlight.contextKey,
+      state.selectedHighlight.trayKey,
+      cardPayload
+    );
     $("#popSaveCardBtn").textContent = "✓ 已存入复习卡";
     $("#popSaveCardBtn").disabled = true;
     setTimeout(() => {
@@ -4287,6 +4773,7 @@ function bindEvents() {
     });
   }
   $("#openNewCardBtn").addEventListener("click", () => {
+    state.pendingHighlightEditMeta = null;
     $("#newCardFront").value = "";
     $("#newCardBack").value = "";
     $("#newCardCtx").value = "";
@@ -4608,6 +5095,7 @@ function bindEvents() {
     renderActiveDrill();
   });
   $("#drillResetBtn").addEventListener("click", () => {
+    hideSelectionPopover();
     state.drill.answers = {};
     state.drill.submitted = false;
     const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
@@ -4629,7 +5117,7 @@ function bindEvents() {
     renderActiveDrill();
     dismissContextTip("exam");
     completeStarterTask("exam");
-    showToast("✅ 已完成自动判分，下方已展开逐题原文解析！");
+    showToast("✅ 已完成自动判分！解析已展开，原文与选项现已开放划词记录。");
   });
   $("#examAnswerInput").addEventListener("input", (e) => {
     const words = e.target.value.trim() ? e.target.value.trim().split(/\s+/).length : 0;
@@ -4698,6 +5186,7 @@ function bindEvents() {
     updateSpaceUi();
     $("#spaceModal").classList.add("hidden");
     state.bootstrap = await api("/api/bootstrap");
+    loadHighlightRecords();
     updateTopStats(state.bootstrap.stats);
     $("#rhythmNoteInput").value = state.bootstrap.stats.today_note || "";
     updateKeyStatusText();
@@ -4889,13 +5378,20 @@ function bindEvents() {
     const front = $("#newCardFront").value.trim();
     const back = $("#newCardBack").value.trim();
     if (!front || !back) { showToast("请填写正面英文与背面释义"); return; }
-    await quickAddCard({
+    const hlMeta = state.pendingHighlightEditMeta;
+    const payload = {
       front,
       back,
+      phonetic: hlMeta?.phonetic || "",
       context_sentence: $("#newCardCtx").value.trim(),
       tag: $("#newCardTag").value.trim() || "Academic",
-      passage_id: state.currentPassage ? state.currentPassage.id : "",
-    });
+      passage_id: hlMeta ? hlMeta.passageId : (state.currentPassage && !state.examStudioOpen ? state.currentPassage.id : ""),
+    };
+    const ok = await quickAddCard(payload);
+    if (ok && hlMeta && hlMeta.contextKey) {
+      recordHighlightInSession(hlMeta.contextKey, hlMeta.trayKey, payload);
+    }
+    state.pendingHighlightEditMeta = null;
     $("#newCardModal").classList.add("hidden");
     if (state.cardsStudioOpen) await loadCards();
   });
