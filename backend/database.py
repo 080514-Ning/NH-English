@@ -58,6 +58,8 @@ def init_db() -> None:
     if "user_space" not in p_cols:
         cur.execute("ALTER TABLE passages ADD COLUMN user_space TEXT NOT NULL DEFAULT 'global'")
         cur.execute("UPDATE passages SET user_space = 'default' WHERE is_custom = 1")
+    if "questions_json" not in p_cols:
+        cur.execute("ALTER TABLE passages ADD COLUMN questions_json TEXT DEFAULT '[]'")
 
     cur.execute(
         """
@@ -245,6 +247,28 @@ def init_db() -> None:
     if "extra_json" not in ecd_cols:
         cur.execute("ALTER TABLE exam_custom_drills ADD COLUMN extra_json TEXT DEFAULT '{}'")
 
+    sp_cols = {r["name"] for r in cur.execute("PRAGMA table_info(study_progress_v2)").fetchall()}
+    if "mastered" not in sp_cols:
+        cur.execute("ALTER TABLE study_progress_v2 ADD COLUMN mastered INTEGER DEFAULT 0")
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS completion_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_space TEXT NOT NULL DEFAULT 'default',
+            module TEXT NOT NULL,
+            item_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            subtitle TEXT DEFAULT '',
+            score_badge TEXT DEFAULT '',
+            mastery TEXT NOT NULL DEFAULT 'done',
+            note TEXT DEFAULT '',
+            snapshot_json TEXT DEFAULT '{}',
+            completed_at TEXT NOT NULL
+        )
+        """
+    )
+
     for key, value in DEFAULT_SETTINGS.items():
         cur.execute(
             "INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)",
@@ -273,8 +297,14 @@ def seed_passages_if_empty(passages: list[dict[str, Any]]) -> None:
         cur.execute("SELECT id FROM passages WHERE id = ?", (p["id"],))
         if cur.fetchone() is not None:
             cur.execute(
-                "UPDATE passages SET sample_rewrite = ?, subtitle = ?, user_space = 'global' WHERE id = ? AND is_custom = 0",
-                (p.get("sample_rewrite", ""), p.get("subtitle", ""), p["id"]),
+                "UPDATE passages SET sample_rewrite = ?, subtitle = ?, difficulty = ?, source_note = ?, user_space = 'global' WHERE id = ? AND is_custom = 0",
+                (
+                    p.get("sample_rewrite", ""),
+                    p.get("subtitle", ""),
+                    p.get("difficulty", "IELTS 6.5-7.5"),
+                    p.get("source_note", ""),
+                    p["id"],
+                ),
             )
             continue
         word_count = sum(len(s["text"].split()) for s in p["sentences"])
@@ -316,6 +346,9 @@ def _row_to_passage(row: sqlite3.Row, include_detail: bool = True) -> dict[str, 
         vocab=vocab,
         category=row["category"],
         difficulty_str=row["difficulty"],
+        passage_id=row["id"],
+        source_note=row["source_note"] or "",
+        subtitle=row["subtitle"] or "",
     )
     item: dict[str, Any] = {
         "id": row["id"],
@@ -337,6 +370,11 @@ def _row_to_passage(row: sqlite3.Row, include_detail: bool = True) -> dict[str, 
         item["writing_prompt"] = row["writing_prompt"]
         item["writing_hint"] = row["writing_hint"]
         item["sample_rewrite"] = row["sample_rewrite"]
+        try:
+            q_raw = row["questions_json"] if "questions_json" in row.keys() else "[]"
+            item["questions"] = json.loads(q_raw or "[]")
+        except Exception:
+            item["questions"] = []
     return item
 
 
@@ -345,12 +383,13 @@ def list_passages(
     category: str | None = None,
     discipline: str | None = None,
     level: str | None = None,
+    material: str | None = None,
 ) -> list[dict[str, Any]]:
     space = sanitize_space(user_space)
     conn = get_conn()
     cur = conn.cursor()
     query = (
-        "SELECT p.*, sp.step_listen, sp.step_read, sp.step_write, sp.step_review "
+        "SELECT p.*, sp.step_listen, sp.step_read, sp.step_write, sp.step_review, sp.mastered "
         "FROM passages p "
         "LEFT JOIN study_progress_v2 sp ON p.id = sp.passage_id AND sp.user_space = ? "
         "WHERE (p.is_custom = 0 OR p.user_space = ?)"
@@ -364,6 +403,7 @@ def list_passages(
         params.append(discipline)
     query += (
         " ORDER BY p.is_custom DESC, "
+        "CASE WHEN p.id LIKE 'listen_%' THEN 0 ELSE 1 END ASC, "
         "CASE p.category WHEN 'ielts' THEN 1 WHEN 'cet6' THEN 2 WHEN 'academic' THEN 3 ELSE 4 END ASC, "
         "p.id ASC"
     )
@@ -379,11 +419,18 @@ def list_passages(
                     continue
             except ValueError:
                 pass
+        if material and material != "all":
+            mtype = item["difficulty_profile"].get("material_type", "reading")
+            if material == "listening" and mtype != "listening":
+                continue
+            if material == "reading" and mtype == "listening":
+                continue
         item["progress"] = {
             "listen": bool(row["step_listen"]),
             "read": bool(row["step_read"]),
             "write": bool(row["step_write"]),
             "review": bool(row["step_review"]),
+            "mastered": bool(row["mastered"]),
         }
         results.append(item)
     return results
@@ -416,6 +463,7 @@ def get_passage(passage_id: str, user_space: str = "default") -> dict[str, Any] 
         "read": bool(prog["step_read"]) if prog else False,
         "write": bool(prog["step_write"]) if prog else False,
         "review": bool(prog["step_review"]) if prog else False,
+        "mastered": bool(prog["mastered"]) if prog and "mastered" in prog.keys() else False,
     }
     item["submissions"] = [
         {
@@ -437,11 +485,12 @@ def insert_custom_passage(passage: dict[str, Any], user_space: str = "default") 
     word_count = sum(len(s["text"].split()) for s in passage["sentences"])
     cur.execute(
         """
-        INSERT INTO passages (
+        INSERT OR REPLACE INTO passages (
             id, title, subtitle, category, discipline, discipline_label,
             difficulty, word_count, paragraphs_json, vocab_json,
-            writing_prompt, writing_hint, sample_rewrite, source_note, is_custom, user_space, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+            writing_prompt, writing_hint, sample_rewrite, source_note,
+            questions_json, is_custom, user_space, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
         """,
         (
             passage["id"],
@@ -458,6 +507,7 @@ def insert_custom_passage(passage: dict[str, Any], user_space: str = "default") 
             passage.get("writing_hint", ""),
             passage.get("sample_rewrite", ""),
             passage.get("source_note", ""),
+            json.dumps(passage.get("questions", []), ensure_ascii=False),
             space,
             now,
         ),
@@ -534,7 +584,256 @@ def update_progress(passage_id: str, step: str, done: bool = True, user_space: s
         "read": bool(row["step_read"]),
         "write": bool(row["step_write"]),
         "review": bool(row["step_review"]),
+        "mastered": bool(row["mastered"]) if "mastered" in row.keys() else False,
     }
+
+
+def reset_passage_progress(passage_id: str, user_space: str = "default") -> dict[str, bool]:
+    """Reset a passage's 4-step checkboxes and mastered flag so user can redo it fresh."""
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    now = datetime.now().isoformat(timespec="seconds")
+    cur.execute(
+        "INSERT OR IGNORE INTO study_progress_v2 (user_space, passage_id, updated_at) VALUES (?, ?, ?)",
+        (space, passage_id, now),
+    )
+    cur.execute(
+        """
+        UPDATE study_progress_v2
+        SET step_listen = 0, step_read = 0, step_write = 0, step_review = 0, mastered = 0, updated_at = ?
+        WHERE user_space = ? AND passage_id = ?
+        """,
+        (now, space, passage_id),
+    )
+    conn.commit()
+    conn.close()
+    return {"listen": False, "read": False, "write": False, "review": False, "mastered": False}
+
+
+def save_completion_record(
+    module: str,
+    item_id: str,
+    title: str,
+    subtitle: str = "",
+    score_badge: str = "",
+    mastery: str = "done",
+    note: str = "",
+    snapshot: dict[str, Any] | None = None,
+    user_space: str = "default",
+) -> tuple[dict[str, Any], dict[str, bool] | None]:
+    """Save an explicit user completion/mastery record and sync passage progress dots when applicable."""
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    now = datetime.now().isoformat(timespec="seconds")
+    snap_json = json.dumps(snapshot or {}, ensure_ascii=False)
+    cur.execute(
+        """
+        INSERT INTO completion_records (
+            user_space, module, item_id, title, subtitle,
+            score_badge, mastery, note, snapshot_json, completed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (space, module, item_id, title, subtitle, score_badge, mastery, note, snap_json, now),
+    )
+    rec_id = cur.lastrowid
+
+    progress_out: dict[str, bool] | None = None
+    step_col_map = {
+        "daily_listen": "step_listen",
+        "daily_read": "step_read",
+        "daily_write": "step_write",
+        "daily_review": "step_review",
+    }
+    if module in step_col_map or module == "daily_mastered":
+        cur.execute(
+            "INSERT OR IGNORE INTO study_progress_v2 (user_space, passage_id, updated_at) VALUES (?, ?, ?)",
+            (space, item_id, now),
+        )
+        if module == "daily_mastered":
+            cur.execute(
+                """
+                UPDATE study_progress_v2
+                SET mastered = 1, updated_at = ?
+                WHERE user_space = ? AND passage_id = ?
+                """,
+                (now, space, item_id),
+            )
+        else:
+            col = step_col_map[module]
+            cur.execute(
+                f"UPDATE study_progress_v2 SET {col} = 1, updated_at = ? WHERE user_space = ? AND passage_id = ?",
+                (now, space, item_id),
+            )
+        prow = cur.execute(
+            "SELECT * FROM study_progress_v2 WHERE user_space = ? AND passage_id = ?",
+            (space, item_id),
+        ).fetchone()
+        if prow:
+            progress_out = {
+                "listen": bool(prow["step_listen"]),
+                "read": bool(prow["step_read"]),
+                "write": bool(prow["step_write"]),
+                "review": bool(prow["step_review"]),
+                "mastered": bool(prow["mastered"]) if "mastered" in prow.keys() else False,
+            }
+
+    row = cur.execute("SELECT * FROM completion_records WHERE id = ?", (rec_id,)).fetchone()
+    conn.commit()
+    conn.close()
+    record = {
+        "id": row["id"],
+        "module": row["module"],
+        "item_id": row["item_id"],
+        "title": row["title"],
+        "subtitle": row["subtitle"] or "",
+        "score_badge": row["score_badge"] or "",
+        "mastery": row["mastery"] or "done",
+        "note": row["note"] or "",
+        "snapshot": json.loads(row["snapshot_json"] or "{}"),
+        "completed_at": row["completed_at"],
+    }
+    return record, progress_out
+
+
+def _sync_missing_exam_records_to_completions(cur: sqlite3.Cursor, space: str) -> None:
+    """Ensure any historical exam_practice_records also appear in completion_records (📜 足迹)."""
+    rows = cur.execute(
+        "SELECT * FROM exam_practice_records WHERE user_space = ? ORDER BY id ASC", (space,)
+    ).fetchall()
+    if not rows:
+        return
+    existing_ids = {
+        r["item_id"]
+        for r in cur.execute(
+            "SELECT item_id FROM completion_records WHERE user_space = ? AND item_id LIKE 'examrec_%'",
+            (space,),
+        ).fetchall()
+    }
+    mode_labels = {
+        "ielts_writing": "雅思写作",
+        "cet6_writing": "六级写作",
+        "cet6_translation": "六级翻译",
+        "ielts_speaking": "雅思口语",
+    }
+    inserted = False
+    for r in rows:
+        item_key = f"examrec_{r['id']}"
+        if item_key in existing_ids:
+            continue
+        try:
+            fb = json.loads(r["feedback_json"] or "{}")
+        except Exception:
+            fb = {}
+        mod = "exam_speaking" if r["mode"] == "ielts_speaking" else "exam_writing"
+        snap = {
+            "exam_record_id": r["id"],
+            "exam_mode": r["mode"],
+            "prompt_text": r["prompt_text"] or "",
+            "source_zh": r["source_zh"] or "",
+            "user_text": r["user_text"] or "",
+            "topic_title": r["prompt_title"] or "",
+        }
+        cur.execute(
+            """
+            INSERT INTO completion_records (
+                user_space, module, item_id, title, subtitle,
+                score_badge, mastery, note, snapshot_json, completed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'done', ?, ?, ?)
+            """,
+            (
+                space,
+                mod,
+                item_key,
+                r["prompt_title"] or mode_labels.get(r["mode"], "考场练习"),
+                mode_labels.get(r["mode"], r["mode"]),
+                str(fb.get("score_badge") or "已完成"),
+                str(fb.get("overall_comment") or "")[:90],
+                json.dumps(snap, ensure_ascii=False),
+                r["created_at"],
+            ),
+        )
+        inserted = True
+    if inserted:
+        cur.connection.commit()
+
+
+def list_completion_records(
+    module: str = "all",
+    limit: int = 80,
+    user_space: str = "default",
+) -> dict[str, Any]:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    _sync_missing_exam_records_to_completions(cur, space)
+    where = "WHERE user_space = ?"
+    params: list[Any] = [space]
+    if module == "daily":
+        where += " AND module LIKE 'daily_%'"
+    elif module == "exam_drill":
+        where += " AND module = 'exam_drill'"
+    elif module == "exam_output":
+        where += " AND module IN ('exam_writing', 'exam_speaking')"
+    elif module and module != "all":
+        where += " AND module = ?"
+        params.append(module)
+
+    rows = cur.execute(
+        f"SELECT * FROM completion_records {where} ORDER BY id DESC LIMIT ?",
+        params + [max(1, min(200, int(limit)))],
+    ).fetchall()
+    total_records = cur.execute(
+        "SELECT COUNT(*) FROM completion_records WHERE user_space = ?", (space,)
+    ).fetchone()[0]
+    mastered_passages = cur.execute(
+        "SELECT COUNT(*) FROM study_progress_v2 WHERE user_space = ? AND mastered = 1", (space,)
+    ).fetchone()[0]
+    today_prefix = datetime.now().strftime("%Y-%m-%d")
+    today_count = cur.execute(
+        "SELECT COUNT(*) FROM completion_records WHERE user_space = ? AND completed_at LIKE ?",
+        (space, f"{today_prefix}%"),
+    ).fetchone()[0]
+    conn.close()
+
+    records = [
+        {
+            "id": r["id"],
+            "module": r["module"],
+            "item_id": r["item_id"],
+            "title": r["title"],
+            "subtitle": r["subtitle"] or "",
+            "score_badge": r["score_badge"] or "",
+            "mastery": r["mastery"] or "done",
+            "note": r["note"] or "",
+            "snapshot": json.loads(r["snapshot_json"] or "{}"),
+            "completed_at": r["completed_at"],
+        }
+        for r in rows
+    ]
+    return {
+        "records": records,
+        "summary": {
+            "total_records": total_records,
+            "mastered_passages": mastered_passages,
+            "today_count": today_count,
+        },
+    }
+
+
+def delete_completion_record(record_id: int, user_space: str = "default") -> bool:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        "DELETE FROM completion_records WHERE id = ? AND user_space = ?",
+        (record_id, space),
+    )
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
 
 
 def save_writing_submission(
@@ -864,11 +1163,20 @@ def get_stats(user_space: str = "default") -> dict[str, Any]:
     today_row = cur.execute(
         "SELECT * FROM daily_rhythm_v2 WHERE user_space = ? AND date_str = ?", (space, today)
     ).fetchone()
+    _sync_missing_exam_records_to_completions(cur, space)
+    completion_count = cur.execute(
+        "SELECT COUNT(*) FROM completion_records WHERE user_space = ?", (space,)
+    ).fetchone()[0]
+    mastered_passages = cur.execute(
+        "SELECT COUNT(*) FROM study_progress_v2 WHERE user_space = ? AND mastered = 1", (space,)
+    ).fetchone()[0]
     conn.close()
     return {
         "user_space": space,
         "total_passages": total_passages,
         "completed_passages": completed_passages,
+        "mastered_passages": mastered_passages,
+        "completion_count": completion_count,
         "total_cards": total_cards,
         "due_cards": due_cards,
         "total_writings": total_writings,
@@ -939,6 +1247,40 @@ def save_exam_practice_record(
         (space, mode, prompt_title, prompt_text, source_zh, user_text, json.dumps(feedback, ensure_ascii=False), now),
     )
     rec_id = cur.lastrowid
+    mode_labels = {
+        "ielts_writing": "雅思写作",
+        "cet6_writing": "六级写作",
+        "cet6_translation": "六级翻译",
+        "ielts_speaking": "雅思口语",
+    }
+    comp_mod = "exam_speaking" if mode == "ielts_speaking" else "exam_writing"
+    comp_snap = {
+        "exam_record_id": rec_id,
+        "exam_mode": mode,
+        "prompt_text": prompt_text or "",
+        "source_zh": source_zh or "",
+        "user_text": user_text or "",
+        "topic_title": prompt_title or "",
+    }
+    cur.execute(
+        """
+        INSERT INTO completion_records (
+            user_space, module, item_id, title, subtitle,
+            score_badge, mastery, note, snapshot_json, completed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 'done', ?, ?, ?)
+        """,
+        (
+            space,
+            comp_mod,
+            f"examrec_{rec_id}",
+            prompt_title or mode_labels.get(mode, "考场练习"),
+            mode_labels.get(mode, mode),
+            str(feedback.get("score_badge") or "已完成"),
+            str(feedback.get("overall_comment") or "")[:90],
+            json.dumps(comp_snap, ensure_ascii=False),
+            now,
+        ),
+    )
     conn.commit()
     conn.close()
     return {
@@ -956,7 +1298,7 @@ def save_exam_practice_record(
 def list_exam_practice_records(
     user_space: str = "default",
     mode: str | None = None,
-    limit: int = 20,
+    limit: int = 60,
 ) -> list[dict[str, Any]]:
     space = sanitize_space(user_space)
     conn = get_conn()

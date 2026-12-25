@@ -9,6 +9,7 @@ DIFFICULTY_LABELS = {
     2: "Lv.2 · 考场标准",
     3: "Lv.3 · 进阶较难",
     4: "Lv.4 · 高分攻坚",
+    5: "Lv.5 · 顶峰冲刺",
 }
 
 
@@ -74,7 +75,20 @@ def enrich_drill_meta(item: dict[str, Any]) -> dict[str, Any]:
             rank = 3
         d["difficulty_rank"] = rank
     else:
-        d["difficulty_rank"] = max(1, min(4, int(d["difficulty_rank"])))
+        d["difficulty_rank"] = max(1, min(5, int(d["difficulty_rank"])))
+
+    # Exam-authentic recommended listening speed:
+    # CET-6 official standard is ~130-145 WPM (0.92x on our calibrated ~142 WPM baseline),
+    # whereas IELTS academic listening is ~145-160 WPM (1.0x).
+    if d.get("skill") == "listening":
+        d["recommended_rate"] = 0.92 if d.get("exam") == "cet6" else 1.0
+        # Upgrade legacy stiff broadcast voices on built-in drills to warmer natural voices
+        if d.get("voice") == "en-US-AriaNeural":
+            d["voice"] = "en-US-AvaNeural"
+        elif d.get("voice") == "en-US-GuyNeural":
+            d["voice"] = "en-US-AndrewNeural"
+        elif d.get("voice") == "en-GB-SoniaNeural" and "part 1" in (d.get("section_code") or "").lower():
+            d["voice"] = "en-GB-LibbyNeural"
 
     d["drill_type"] = d.get("drill_type") or (
         "banked_cloze"

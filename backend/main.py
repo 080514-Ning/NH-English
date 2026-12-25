@@ -26,6 +26,7 @@ from .difficulty_utils import LEVEL_META
 from .exam_drill_bank import BUILTIN_DRILL_SETS, enrich_drill_meta
 from .exam_writing_prompts import EXAM_STUDIO_PROMPTS
 from .llm_service import (
+    build_passage_from_drill,
     continue_speaking_mock,
     deconstruct_sentence,
     discover_and_build_topic_passage,
@@ -43,7 +44,13 @@ from .llm_service import (
     transcribe_audio,
 )
 from .seed_data import BUILTIN_PASSAGES
-from .tts_service import synthesize_speech
+from .tts_service import (
+    measure_mp3_duration_sec,
+    resolve_cached_audio_path,
+    synthesize_drill_listening,
+    synthesize_passage_bundle,
+    synthesize_speech,
+)
 
 
 def _mask_key(key: str) -> str:
@@ -224,6 +231,58 @@ class CloudCardSyncPayload(BaseModel):
     cloud_base_url: str = "https://nh-english.onrender.com"
 
 
+class TtsLongPayload(BaseModel):
+    text: str = Field(..., min_length=1, max_length=8000)
+    voice: str = Field(default="en-GB-LibbyNeural")
+    rate: float = Field(default=1.0, ge=0.65, le=1.4)
+
+
+class TtsPassagePayload(BaseModel):
+    sentences: list[str] = Field(..., min_length=1, max_length=60)
+    voice: str = Field(default="en-GB-LibbyNeural")
+    rate: float = Field(default=1.0, ge=0.65, le=1.4)
+    pause_ms: int = Field(default=340, ge=120, le=900)
+    questions: list[str] = Field(default_factory=list)
+    exam: str = Field(default="cet6")
+
+
+class TtsDrillPayload(BaseModel):
+    passage_text: str = Field(..., min_length=1, max_length=8000)
+    questions: list[str] = Field(default_factory=list)
+    voice: str = Field(default="en-US-AvaNeural")
+    rate: float = Field(default=0.92, ge=0.65, le=1.4)
+    include_questions: bool = True
+    exam: str = Field(default="cet6")
+
+
+class DrillImportToLibraryPayload(BaseModel):
+    drill_id: str = Field(..., min_length=1, max_length=120)
+    exam: str = Field(default="cet6")
+    skill: str = Field(default="listening")
+    drill_type: str = Field(default="mcq")
+    section_code: str = ""
+    difficulty_rank: int = 2
+    title: str = Field(..., min_length=1, max_length=300)
+    passage_text: str = Field(..., min_length=10, max_length=12000)
+    source_note: str = ""
+    word_bank: list[str] = Field(default_factory=list)
+    questions: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CompletionSavePayload(BaseModel):
+    module: str = Field(
+        ...,
+        pattern="^(daily_listen|daily_read|daily_write|daily_review|daily_mastered|exam_drill|exam_writing|exam_speaking)$",
+    )
+    item_id: str = Field(..., min_length=1, max_length=160)
+    title: str = Field(..., min_length=1, max_length=300)
+    subtitle: str = ""
+    score_badge: str = ""
+    mastery: str = Field(default="done", pattern="^(done|mastered)$")
+    note: str = ""
+    snapshot: dict[str, Any] = Field(default_factory=dict)
+
+
 @app.get("/api/bootstrap")
 def api_bootstrap(
     x_user_space: str | None = Header(default="default"),
@@ -255,12 +314,17 @@ def api_list_passages(
     category: str = Query(default="all"),
     discipline: str = Query(default="all"),
     level: str = Query(default="all"),
+    material: str = Query(default="all"),
     x_user_space: str | None = Header(default="default"),
 ) -> dict[str, Any]:
     space = db.sanitize_space(x_user_space)
     return {
         "passages": db.list_passages(
-            user_space=space, category=category, discipline=discipline, level=level
+            user_space=space,
+            category=category,
+            discipline=discipline,
+            level=level,
+            material=material,
         )
     }
 
@@ -390,6 +454,62 @@ def api_update_progress(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/passages/{passage_id}/reset")
+def api_reset_passage_progress(
+    passage_id: str,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    progress = db.reset_passage_progress(passage_id, user_space=space)
+    return {"progress": progress, "stats": db.get_stats(user_space=space)}
+
+
+@app.get("/api/completions")
+def api_list_completions(
+    module: str = Query(default="all"),
+    limit: int = Query(default=80, ge=1, le=200),
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    return db.list_completion_records(module=module, limit=limit, user_space=space)
+
+
+@app.post("/api/completions")
+def api_save_completion(
+    payload: CompletionSavePayload,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    record, progress = db.save_completion_record(
+        module=payload.module,
+        item_id=payload.item_id,
+        title=payload.title,
+        subtitle=payload.subtitle,
+        score_badge=payload.score_badge,
+        mastery=payload.mastery,
+        note=payload.note,
+        snapshot=payload.snapshot,
+        user_space=space,
+    )
+    return {
+        "record": record,
+        "progress": progress,
+        "stats": db.get_stats(user_space=space),
+    }
+
+
+@app.delete("/api/completions/{record_id}")
+def api_delete_completion(
+    record_id: int,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    ok = db.delete_completion_record(record_id, user_space=space)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Completion record not found")
+    return {"deleted": True, "stats": db.get_stats(user_space=space)}
+
+
 @app.post("/api/passages/{passage_id}/deconstruct")
 async def api_deconstruct_sentence(
     passage_id: str,
@@ -482,8 +602,8 @@ async def api_grade_writing(
 
 @app.get("/api/tts")
 async def api_tts(
-    text: str = Query(..., min_length=1, max_length=2500),
-    voice: str = Query(default="en-GB-SoniaNeural"),
+    text: str = Query(..., min_length=1, max_length=5000),
+    voice: str = Query(default="en-GB-LibbyNeural"),
     rate: float = Query(default=1.0, ge=0.65, le=1.4),
 ):
     try:
@@ -495,6 +615,70 @@ async def api_tts(
         )
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"TTS 语音合成暂时不可用：{exc}") from exc
+
+
+@app.post("/api/tts")
+async def api_tts_post(payload: TtsLongPayload) -> dict[str, Any]:
+    """Synthesize long exam listening dialogues/passages (no URL length limit) and return cached MP3 URL + duration."""
+    try:
+        audio_path = await synthesize_speech(
+            text=payload.text, voice=payload.voice, rate=payload.rate
+        )
+        cache_key = audio_path.stem
+        duration_sec = measure_mp3_duration_sec(audio_path.read_bytes())
+        return {
+            "cache_key": cache_key,
+            "audio_url": f"/api/tts/cache/{cache_key}.mp3",
+            "duration_sec": duration_sec,
+            "voice": payload.voice,
+            "rate": payload.rate,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"TTS 语音合成暂时不可用：{exc}") from exc
+
+
+@app.post("/api/tts/passage")
+async def api_tts_passage(payload: TtsPassagePayload) -> dict[str, Any]:
+    """Generate & cache one unified full-passage MP3 with exact sentence (and optional question) timestamps."""
+    try:
+        return await synthesize_passage_bundle(
+            sentences=payload.sentences,
+            voice=payload.voice,
+            rate=payload.rate,
+            pause_ms=payload.pause_ms,
+            questions=payload.questions,
+            exam=payload.exam,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"整篇音频合成暂时不可用：{exc}") from exc
+
+
+@app.post("/api/tts/drill")
+async def api_tts_drill(payload: TtsDrillPayload) -> dict[str, Any]:
+    """Generate & cache full exam listening audio with optional appended spoken questions & exam pauses."""
+    try:
+        return await synthesize_drill_listening(
+            passage_text=payload.passage_text,
+            questions=payload.questions,
+            voice=payload.voice,
+            rate=payload.rate,
+            include_questions=payload.include_questions,
+            exam=payload.exam,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"考场听力音频合成暂时不可用：{exc}") from exc
+
+
+@app.get("/api/tts/cache/{cache_key}.mp3")
+def api_tts_cache_file(cache_key: str):
+    path = resolve_cached_audio_path(cache_key)
+    if not path:
+        raise HTTPException(status_code=404, detail="Cached audio not found")
+    return FileResponse(
+        str(path),
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
 
 
 @app.post("/api/asr")
@@ -814,6 +998,44 @@ def api_exam_studio_drills(
     return {"drills": [enrich_drill_meta(d) for d in (custom + builtin)]}
 
 
+@app.post("/api/exam-studio/drills/import-to-library")
+async def api_import_drill_to_library(
+    payload: DrillImportToLibraryPayload,
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """One-click convert an Exam Studio listening/reading drill into a full Step 01-04 Intensive Library passage."""
+    space = db.sanitize_space(x_user_space)
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    safe_did = re.sub(r"[^A-Za-z0-9_-]", "", payload.drill_id)[:32] or uuid.uuid4().hex[:8]
+    space_sig = re.sub(r"[^A-Za-z0-9]", "", space)[:8] or "def"
+    prefix = "listen_drill" if payload.skill == "listening" else "read_drill"
+    target_id = f"{prefix}_{safe_did}_{space_sig}"
+
+    existing = db.get_passage(target_id, user_space=space)
+    if existing:
+        return {"passage": existing, "already_exists": True, "stats": db.get_stats(user_space=space)}
+
+    try:
+        built = await build_passage_from_drill(
+            drill=payload.model_dump(),
+            llm_override=override,
+            user_space=space,
+        )
+        built["id"] = target_id
+        saved = db.insert_custom_passage(built, user_space=space)
+        return {
+            "passage": saved,
+            "already_exists": False,
+            "ai_enriched": built.get("ai_enriched", False),
+            "stats": db.get_stats(user_space=space),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/exam-studio/agent-drill")
 async def api_exam_agent_drill(
     payload: ExamAgentDrillPayload,
@@ -911,7 +1133,7 @@ async def api_exam_studio_grade(
             feedback=feedback,
             user_space=space,
         )
-        return {"record": record}
+        return {"record": record, "stats": db.get_stats(user_space=space)}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1000,7 +1222,7 @@ async def api_speaking_evaluate(
             feedback=report,
             user_space=space,
         )
-        return {"record": record}
+        return {"record": record, "stats": db.get_stats(user_space=space)}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -105,10 +105,15 @@ PROVIDER_PRESETS = {
 }
 
 TTS_VOICES = [
-    {"id": "en-GB-SoniaNeural", "label": "英音 · 女声 (Sonia)", "accent": "UK"},
-    {"id": "en-GB-RyanNeural", "label": "英音 · 男声 (Ryan)", "accent": "UK"},
-    {"id": "en-US-AriaNeural", "label": "美音 · 女声 (Aria)", "accent": "US"},
-    {"id": "en-US-GuyNeural", "label": "美音 · 男声 (Guy)", "accent": "US"},
+    {"id": "en-GB-LibbyNeural", "label": "英音 · 拟人女声 (Libby · 温和自然)", "accent": "UK"},
+    {"id": "en-GB-SoniaNeural", "label": "英音 · 播音女声 (Sonia · 雅思经典)", "accent": "UK"},
+    {"id": "en-GB-RyanNeural", "label": "英音 · 播音男声 (Ryan · 雅思男声)", "accent": "UK"},
+    {"id": "en-US-AvaNeural", "label": "美音 · 拟人女声 (Ava · 温暖表达)", "accent": "US"},
+    {"id": "en-US-AndrewNeural", "label": "美音 · 拟人男声 (Andrew · 沉稳播客)", "accent": "US"},
+    {"id": "en-US-EmmaNeural", "label": "美音 · 对话女声 (Emma · 清晰自然)", "accent": "US"},
+    {"id": "en-US-BrianNeural", "label": "美音 · 对话男声 (Brian · 亲和自然)", "accent": "US"},
+    {"id": "en-US-AriaNeural", "label": "美音 · 播音女声 (Aria · 六级经典)", "accent": "US"},
+    {"id": "en-US-GuyNeural", "label": "美音 · 播音男声 (Guy · 新闻男声)", "accent": "US"},
     {"id": "en-AU-NatashaNeural", "label": "澳音 · 女声 (Natasha)", "accent": "AU"},
 ]
 
@@ -128,7 +133,7 @@ DEFAULT_SETTINGS = {
     "llm_base_url": os.getenv("LLM_BASE_URL", "https://api.deepseek.com"),
     "llm_api_key": os.getenv("LLM_API_KEY", ""),
     "llm_model": os.getenv("LLM_MODEL", "deepseek-chat"),
-    "tts_voice": os.getenv("DEFAULT_TTS_VOICE", "en-GB-SoniaNeural"),
+    "tts_voice": os.getenv("DEFAULT_TTS_VOICE", "en-GB-LibbyNeural"),
     "user_discipline": "general",
     "custom_discipline_name": "",
     "theme": "paper",

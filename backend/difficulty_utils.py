@@ -5,11 +5,95 @@ from typing import Any
 
 
 LEVEL_META = {
-    1: {"rank": 1, "cefr": "B2", "label": "Lv.1 · 六级打底", "desc": "句式清晰、高频实词为主，适合顺手热身"},
-    2: {"rank": 2, "cefr": "B2+", "label": "Lv.2 · 六级高分 / 雅思 6.5", "desc": "含典型从句与书面搭配，稳固阅读与写作底座"},
-    3: {"rank": 3, "cefr": "C1", "label": "Lv.3 · 雅思 7.0 核心", "desc": "复合长难句与抽象词汇密集，主力冲刺档"},
-    4: {"rank": 4, "cefr": "C1+", "label": "Lv.4 · 雅思 7.5+ / 学术期刊", "desc": "高密度学术名词与严谨论证结构，对标顶刊阅读"},
+    1: {
+        "rank": 1,
+        "cefr": "B1+",
+        "label": "Lv.1 · 听力入门",
+        "desc": "日常对话与清晰口语短句，专攻辨音热身与连读节奏",
+    },
+    2: {
+        "rank": 2,
+        "cefr": "B2",
+        "label": "Lv.2 · 六级听力 / 雅思基础",
+        "desc": "六级长对话/科普听力、雅思 Part 2 独白或句式平缓短文",
+    },
+    3: {
+        "rank": 3,
+        "cefr": "B2+",
+        "label": "Lv.3 · 六级阅读 / 学术讲座",
+        "desc": "听力学术讲座或六级书面阅读转精听，开始密集出现从句",
+    },
+    4: {
+        "rank": 4,
+        "cefr": "C1",
+        "label": "Lv.4 · 雅思 7.0 阅读精听",
+        "desc": "雅思书面阅读转精听，长难句与抽象词汇密集，盲听挑战较高",
+    },
+    5: {
+        "rank": 5,
+        "cefr": "C1+",
+        "label": "Lv.5 · 雅思 7.5+ / 学术顶刊",
+        "desc": "顶刊级学术信息密度与专业表达，精听与精读双重天花板",
+    },
 }
+
+MATERIAL_META = {
+    "listening": {
+        "type": "listening",
+        "label": "🎧 听力",
+        "short": "听力",
+        "note": "口语化对话/讲座原声稿，天然贴合六级与雅思听力节奏",
+    },
+    "reading": {
+        "type": "reading",
+        "label": "📖 阅读转精听",
+        "short": "阅读文章",
+        "note": "原为书面阅读文章，直接盲听难度显著高于听力语料，建议先 0.9x 或结合 02 精读拆句",
+    },
+    "academic": {
+        "type": "academic",
+        "label": "🎓 学术文献",
+        "short": "学术文章",
+        "note": "高密度学术书面语料，放精听属高阶挑战，推荐先精读主干再盲听复盘",
+    },
+}
+
+
+def infer_material_type(
+    passage_id: str = "",
+    category: str = "ielts",
+    difficulty_str: str = "",
+    source_note: str = "",
+    subtitle: str = "",
+    sentences: list[dict[str, Any]] | None = None,
+) -> str:
+    pid = (passage_id or "").lower()
+    d_low = (difficulty_str or "").lower()
+    hay = f"{source_note or ''} {subtitle or ''} {difficulty_str or ''}".lower()
+
+    if (
+        pid.startswith("listen_")
+        or "listening" in d_low
+        or "真听力" in hay
+        or "听力语料" in hay
+        or "听力原文" in hay
+        or "🎧 听力" in hay
+    ):
+        return "listening"
+
+    # Also detect multi-speaker dialogue transcripts imported by users
+    if sentences:
+        speaker_lines = sum(
+            1
+            for s in sentences
+            if re.match(r"^\s*[A-Za-z][A-Za-z0-9 ._-]{0,14}\s*[:：]\s*", s.get("text", ""))
+        )
+        if speaker_lines >= 2:
+            return "listening"
+
+    if category == "academic" or "academic" in d_low or "顶刊" in hay or "nature" in d_low:
+        return "academic"
+    return "reading"
 
 
 def compute_difficulty_profile(
@@ -17,11 +101,16 @@ def compute_difficulty_profile(
     vocab: list[dict[str, Any]],
     category: str = "ielts",
     difficulty_str: str = "",
+    passage_id: str = "",
+    source_note: str = "",
+    subtitle: str = "",
 ) -> dict[str, Any]:
     all_words: list[str] = []
     sent_lengths: list[int] = []
     for s in sentences:
-        words = re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)?", s.get("text", ""))
+        # Strip leading speaker labels like "W:" / "Tutor:" when measuring sentence length
+        clean_s = re.sub(r"^\s*[A-Za-z][A-Za-z0-9 ._-]{0,14}\s*[:：]\s*", "", s.get("text", ""))
+        words = re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)?", clean_s)
         if words:
             all_words.extend(words)
             sent_lengths.append(len(words))
@@ -32,24 +121,59 @@ def compute_difficulty_profile(
     long_words = [w for w in all_words if len(w.replace("-", "")) >= 8]
     adv_ratio = round(100.0 * len(long_words) / max(1, word_count))
 
-    # Determine calibrated 1..4 rank combining editorial label + real lexical/syntactic metrics
+    mat_type = infer_material_type(
+        passage_id=passage_id,
+        category=category,
+        difficulty_str=difficulty_str,
+        source_note=source_note,
+        subtitle=subtitle,
+        sentences=sentences,
+    )
+    mat_meta = MATERIAL_META[mat_type]
+
+    # Calibrated 1..5 difficulty gradient accounting for listening-register vs written-reading-register!
+    # Written reading passages naturally have higher listening difficulty than spoken scripts.
     d_lower = (difficulty_str or "").lower()
-    if "7.5" in d_lower or "c1+" in d_lower or "nature" in d_lower or (category == "academic" and adv_ratio >= 27):
-        rank = 4
-    elif "7.0" in d_lower or "c1" in d_lower or category == "academic":
-        rank = 3
-    elif "6.5" in d_lower or "cet-6+" in d_lower or "b2+" in d_lower:
-        rank = 2
-    elif "cet-6" in d_lower or "b2" in d_lower:
-        rank = 1
-    else:
-        # Fallback purely from text statistics (for custom imported passages)
-        score = avg_sent_len * 0.65 + adv_ratio * 0.9
-        if score >= 44:
-            rank = 4
+    score = avg_sent_len * 0.65 + adv_ratio * 0.85
+
+    if mat_type == "listening":
+        if "lv.1" in d_lower or "part 1" in d_lower:
+            rank = 1
+        elif "lv.2" in d_lower or "part 2" in d_lower:
+            rank = 2
+        elif "lv.3" in d_lower or "part 3" in d_lower or "part 4" in d_lower or "讲座" in (subtitle or ""):
+            rank = 3
         elif score >= 36:
             rank = 3
-        elif score >= 29:
+        elif score >= 25:
+            rank = 2
+        else:
+            rank = 1
+    elif mat_type == "academic" or "7.5" in d_lower or "c1+" in d_lower or "nature" in d_lower:
+        rank = 5
+    elif category == "ielts":
+        if "7.5" in d_lower or score >= 49:
+            rank = 5
+        elif "7.0" in d_lower or adv_ratio >= 34 or avg_sent_len >= 21.5:
+            rank = 4
+        else:
+            rank = 3
+    elif category == "cet6":
+        if "cet-6+" in d_lower or adv_ratio >= 36 or avg_sent_len >= 24.0:
+            rank = 4
+        elif adv_ratio >= 28 or avg_sent_len >= 20.5:
+            rank = 3
+        else:
+            rank = 2
+    else:
+        # Custom imported passages purely by text statistics
+        if score >= 47:
+            rank = 5
+        elif score >= 39:
+            rank = 4
+        elif score >= 32:
+            rank = 3
+        elif score >= 24:
             rank = 2
         else:
             rank = 1
@@ -57,7 +181,6 @@ def compute_difficulty_profile(
     meta = LEVEL_META[rank]
     vocab_preview = [v.get("term", "") for v in vocab[:3] if v.get("term")]
     if not vocab_preview:
-        # Pick top 3 distinct long content words as preview for offline custom imports
         seen: set[str] = set()
         for w in sorted(long_words, key=len, reverse=True):
             lw = w.lower()
@@ -72,6 +195,10 @@ def compute_difficulty_profile(
         "cefr": meta["cefr"],
         "label": meta["label"],
         "desc": meta["desc"],
+        "material_type": mat_meta["type"],
+        "material_label": mat_meta["label"],
+        "material_short": mat_meta["short"],
+        "material_note": mat_meta["note"],
         "word_count": word_count,
         "avg_sentence_len": avg_sent_len,
         "adv_word_ratio": adv_ratio,

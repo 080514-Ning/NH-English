@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261224v17" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261225v22" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -43,6 +43,7 @@
     </nav>
 
     <div class="topbar-actions right-min-actions">
+      <button class="stat-pill stat-pill-btn hide-md" id="openHistoryBtn" title="查看已完成记录、读透文章与一键重做">📜 足迹 0</button>
       <button class="stat-pill stat-pill-btn hide-md" id="statDue" title="点击进入今日卡片复习">待复习 0 卡</button>
       <span class="hidden" id="statDone">已闭环 0 篇</span>
       <div class="help-menu-wrap">
@@ -85,6 +86,21 @@
             </div>
           </div>
           <div class="um-section">
+            <div class="um-head-row">
+              <span class="um-label">文章阅读字号</span>
+              <span class="um-cur-palette" data-font-size-val>17px</span>
+            </div>
+            <div class="font-slider-wrap">
+              <span class="font-slider-edge">A-</span>
+              <input type="range" class="font-size-slider" data-font-slider min="14" max="24" step="1" value="17" aria-label="调整文章字体大小" />
+              <span class="font-slider-edge font-slider-edge-lg">A+</span>
+            </div>
+          </div>
+          <div class="um-section">
+            <button type="button" class="um-row" id="openHistoryFromMenuBtn">
+              <span>📜 学习完成记录与重做</span>
+              <span class="um-meta" id="umCompletionMeta">0 条 →</span>
+            </button>
             <button type="button" class="um-row" id="openSpaceBtn">
               <span>👤 个人书房口令</span>
               <span class="um-meta" id="spaceBtnLabel">本地书房</span>
@@ -129,13 +145,18 @@
           <button class="tab-pill" data-cat="academic">学术</button>
           <button class="tab-pill" data-cat="custom">自建</button>
         </div>
+        <div class="material-filter-row" id="materialFilter">
+          <button type="button" class="mat-pill" data-mat="listening" title="仅看听力语料（再次点击恢复全部）">🎧 听力</button>
+          <button type="button" class="mat-pill" data-mat="reading" title="仅看阅读转精听文章（再次点击恢复全部）">📖 阅读转精听</button>
+        </div>
         <div class="filter-pair">
-          <select id="levelFilter" class="select-compact" title="按词汇与句法难度筛选">
-            <option value="all">全部难度 (Lv.1~4)</option>
-            <option value="1">Lv.1 · B2 六级打底</option>
-            <option value="2">Lv.2 · B2+ 雅思 6.5</option>
-            <option value="3">Lv.3 · C1 雅思 7.0</option>
-            <option value="4">Lv.4 · C1+ 学术/7.5+</option>
+          <select id="levelFilter" class="select-compact" title="按听读难度筛选（5档梯度）">
+            <option value="all">全部难度 (Lv.1~5)</option>
+            <option value="1">Lv.1 · 听力入门 (B1+)</option>
+            <option value="2">Lv.2 · 六级听力 / 雅思基础 (B2)</option>
+            <option value="3">Lv.3 · 六级阅读 / 学术讲座 (B2+)</option>
+            <option value="4">Lv.4 · 雅思 7.0 阅读精听 (C1)</option>
+            <option value="5">Lv.5 · 雅思 7.5+ / 学术顶刊 (C1+)</option>
           </select>
           <select id="disciplineFilter" class="select-compact" title="按学科领域筛选"></select>
         </div>
@@ -206,8 +227,9 @@
         <div class="audio-toolbar card-surface">
           <div class="audio-row">
             <button class="btn btn-primary" id="playFullBtn">▶ 朗读全文</button>
+            <button class="btn btn-warm" id="cacheFullAudioBtn" title="一次性合成并永久缓存整篇音频，单句精听直接秒跳无需再请求">⚡ 缓存整篇音频</button>
             <button class="btn btn-subtle" id="stopAudioBtn">■ 停止</button>
-            <select id="voiceSelect" class="select-compact" title="选择英音/美音"></select>
+            <select id="voiceSelect" class="select-compact" title="选择拟人英音/美音"></select>
             <div class="speed-group" id="speedGroup">
               <button class="chip" data-rate="0.75">0.75x</button>
               <button class="chip" data-rate="0.9">0.9x</button>
@@ -215,6 +237,14 @@
               <button class="chip" data-rate="1.15">1.15x</button>
               <button class="chip" data-rate="1.25">1.25x</button>
             </div>
+          </div>
+
+          <div id="passageAudioBar" class="passage-audio-bar hidden">
+            <div class="passage-audio-meta">
+              <span class="badge badge-accent" id="passageAudioBadge">✓ 整篇音频已缓存</span>
+              <span class="label-muted" id="passageAudioHint">点击任意句子「▶ 精听本句」将直接在下方整段音频中秒跳定位</span>
+            </div>
+            <audio id="passageAudio" controls preload="auto" class="native-audio-bar"></audio>
           </div>
 
           <div class="listen-mode-row">
@@ -226,23 +256,33 @@
             </div>
             <button class="btn btn-xs btn-subtle hidden" id="resetBlindBtn">↺ 全部恢复盲听</button>
             <button class="btn btn-xs btn-subtle hidden" id="checkClozeBtn">核对挖空</button>
+            <div id="listenFontSliderWrap" class="font-slider-inline hidden" title="拖动调整精听原文与释义字号">
+              <span class="font-slider-edge">A-</span>
+              <input type="range" class="font-size-slider" data-font-slider min="14" max="24" step="1" value="17" aria-label="调整精听字号" />
+              <span class="font-slider-edge font-slider-edge-lg">A+</span>
+              <span class="font-slider-val" data-font-size-val>17px</span>
+            </div>
           </div>
           <div class="shadow-ai-toggle-row">
             <label class="checkbox-row" style="margin:0;">
               <input type="checkbox" id="shadowAiScoreToggle" checked />
-              <span>🎙 跟读录音后启用 <strong>AI 发音与语速评分</strong>（同步语音识别对齐 → 逐词热力图 + 音标/重音/连读纠偏）</span>
+              <span>🎙 跟读录音后启用 <strong>AI 发音与流畅度简评</strong>（逐词高亮 + 重点纠音与连读流畅性）</span>
             </label>
           </div>
           <audio id="globalAudio" class="hidden"></audio>
-          <div class="audio-status" id="audioStatus">免费神经网络真人级发音（首次生成约 2 秒，随后永久缓存）</div>
+          <div class="audio-status" id="audioStatus">拟人神经网络发音 · 首次点击「朗读全文 / 缓存整篇音频」自动整篇缓存，后续单句秒播</div>
         </div>
 
         <div id="listenSentenceList" class="sentence-stack"></div>
+        <div id="listenQuestionsBox" class="listen-questions-box hidden"></div>
         <div id="listenHighlightTray" class="session-highlight-tray hidden" data-hl-tray="daily_listen"></div>
 
         <div class="step-footer">
           <span class="footer-tip">提示：盲听模式下，点一下看原文、再点一下即可收起恢复盲听；展开原文后同样支持划词查词与入卡。</span>
-          <button class="btn btn-primary" id="finishListenBtn">完成精听，进入 02 精读拆句 →</button>
+          <div class="step-footer-actions">
+            <button type="button" class="btn btn-subtle completion-save-btn" id="saveListenDoneBtn">✓ 已完成并保存</button>
+            <button class="btn btn-primary" id="finishListenBtn">完成精听，进入 02 精读拆句 →</button>
+          </div>
         </div>
       </section>
 
@@ -253,7 +293,15 @@
         </div>
         <div class="read-hint-bar">
           <span>单击句子展开主干与语法剖析；<strong>划选正文任意单词或短语</strong>即可呼出悬浮栏一键入卡。</span>
-          <button class="btn btn-xs btn-subtle" id="toggleAllZhBtn">显示 / 隐藏全部译文</button>
+          <div class="read-tools-right">
+            <div class="font-slider-inline" title="拖动调整阅读文章字体大小">
+              <span class="font-slider-edge">A-</span>
+              <input type="range" class="font-size-slider" data-font-slider min="14" max="24" step="1" value="17" aria-label="调整阅读字体大小" />
+              <span class="font-slider-edge font-slider-edge-lg">A+</span>
+              <span class="font-slider-val" data-font-size-val>17px</span>
+            </div>
+            <button class="btn btn-xs btn-subtle" id="toggleAllZhBtn">显示 / 隐藏全部译文</button>
+          </div>
         </div>
 
         <article class="reading-sheet card-surface" id="readingSheet"></article>
@@ -267,7 +315,10 @@
 
         <div class="step-footer">
           <button class="btn btn-subtle" id="backToListenBtn">← 返回精听</button>
-          <button class="btn btn-primary" id="finishReadBtn">完成精读，进入 03 精炼输出 →</button>
+          <div class="step-footer-actions">
+            <button type="button" class="btn btn-subtle completion-save-btn" id="saveReadDoneBtn">✓ 已完成并保存</button>
+            <button class="btn btn-primary" id="finishReadBtn">完成精读，进入 03 精炼输出 →</button>
+          </div>
         </div>
       </section>
 
@@ -310,7 +361,11 @@
 
         <div class="step-footer">
           <button class="btn btn-subtle" id="backToReadBtn">← 返回精读</button>
-          <button class="btn btn-primary" id="finishWriteBtn">进入 04 卡片复习与沉淀 →</button>
+          <div class="step-footer-actions">
+            <button type="button" class="btn btn-subtle completion-save-btn" id="saveWriteDoneBtn">✓ 本步已完成并保存</button>
+            <button type="button" class="btn btn-warm" id="markPassageMasteredBtn">🏆 标记本篇已读透</button>
+            <button class="btn btn-primary" id="finishWriteBtn">进入 04 卡片复习 →</button>
+          </div>
         </div>
       </section>
 
@@ -489,6 +544,7 @@
                 </div>
               </div>
             </div>
+            <div id="drillRecentHistoryBox" class="part-archive-card card-surface hidden" style="margin-top:14px;"></div>
           </div>
 
           <!-- Step B: Clean Left-Passage / Right-Questions Exam Stage (Shown ONLY after user picks a set) -->
@@ -504,6 +560,7 @@
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <div id="drillScorePill" class="hidden"></div>
+                <button type="button" class="btn btn-xs btn-warm" id="drillAddToLibraryBtn" title="将本篇原文（含整句译文与听力题目）一键收入日常精听精读库">＋ 一键添加到精听库</button>
                 <button type="button" class="btn btn-xs btn-subtle" id="drillNextSetBtn" title="顺刷当前考试下一篇">下一篇 →</button>
               </div>
             </div>
@@ -517,13 +574,42 @@
                 <div class="hint-note" id="drillActiveNote" style="margin-bottom:10px;"></div>
                 <div id="drillAudioBox" class="drill-audio-box hidden">
                   <div class="audio-row">
-                    <button class="btn btn-primary" id="drillPlayAudioBtn">▶ 播放本套听力原声</button>
+                    <button class="btn btn-primary" id="drillPlayAudioBtn">▶ 生成并播放本套听力原声</button>
                     <button class="btn btn-subtle" id="drillStopAudioBtn">■ 停止</button>
                     <button class="btn btn-xs btn-subtle" id="drillToggleScriptBtn">👁 查看听力原文</button>
                   </div>
-                  <div class="hint-note" style="margin-top:6px;">建议先不看原文直接听音在右侧作答，交卷后自动展开原文对照出题句。</div>
+                  <div class="drill-speed-row">
+                    <span class="label-muted">听力语速：</span>
+                    <div class="speed-group" id="drillSpeedGroup">
+                      <button type="button" class="chip" data-drate="0.85">0.85x 慢速</button>
+                      <button type="button" class="chip" data-drate="0.92">0.92x 六级标准</button>
+                      <button type="button" class="chip active" data-drate="1.0">1.0x 雅思标准</button>
+                      <button type="button" class="chip" data-drate="1.1">1.1x 加速</button>
+                    </div>
+                    <span class="drill-speed-hint" id="drillSpeedHint"></span>
+                  </div>
+                  <div class="drill-exam-toggles" id="drillExamAudioOptions">
+                    <label class="checkbox-row" style="margin:0;">
+                      <input type="checkbox" id="drillReadQuestionsToggle" checked />
+                      <span>音频末尾朗读题目（模拟六级真题节奏）</span>
+                    </label>
+                    <label class="checkbox-row" style="margin:0;">
+                      <input type="checkbox" id="drillBlindStemToggle" checked />
+                      <span>考场模式：仅留选项，题干点击显示</span>
+                    </label>
+                  </div>
+                  <audio id="drillAudioPlayer" controls preload="auto" class="native-audio-bar hidden" style="margin-top:8px;"></audio>
+                  <div class="hint-note" id="drillAudioStatus" style="margin-top:6px;">双人对话自动分角色拟人配音 · 首次整篇并行合成并永久缓存，建议先盲听作答。</div>
                 </div>
-                <div id="drillHighlightBar" class="hl-hint-bar hidden"></div>
+                <div id="drillPaneTools" class="drill-pane-tools hidden">
+                  <div id="drillHighlightBar" class="hl-hint-bar hidden" style="margin-bottom:0;flex:1;"></div>
+                  <div class="font-slider-inline" title="拖动调整阅读原文与题目解析字体大小">
+                    <span class="font-slider-edge">A-</span>
+                    <input type="range" class="font-size-slider" data-font-slider min="14" max="24" step="1" value="17" aria-label="调整考场文章字体大小" />
+                    <span class="font-slider-edge font-slider-edge-lg">A+</span>
+                    <span class="font-slider-val" data-font-size-val>17px</span>
+                  </div>
+                </div>
                 <div id="drillPassageBox" class="drill-passage-box"></div>
                 <div id="drillHighlightTray" class="session-highlight-tray hidden" data-hl-tray="drill"></div>
               </div>
@@ -533,7 +619,10 @@
                 <div id="drillQuestionsList" class="drill-questions-list"></div>
                 <div class="editor-actions" style="margin-top:16px;">
                   <button class="btn btn-subtle" id="drillResetBtn">↺ 清空重做</button>
-                  <button class="btn btn-primary" id="drillSubmitBtn">✅ 交卷自动判分与解析</button>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                    <button type="button" class="btn btn-warm completion-save-btn hidden" id="saveDrillDoneBtn">✓ 已完成并保存</button>
+                    <button class="btn btn-primary" id="drillSubmitBtn">✅ 交卷自动判分与解析</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -580,6 +669,10 @@
 
             <!-- Right Column: Answer Editor + Examiner Grading Result -->
             <div class="card-surface editor-card split-pane">
+              <div id="examReviseBanner" class="revise-banner hidden">
+                <span id="examReviseBannerText">✏ 正在基于历史稿修改，改完可直接提交再次 AI 精批</span>
+                <button type="button" class="btn btn-xs btn-subtle" id="exitReviseBannerBtn">✕ 退出修改</button>
+              </div>
               <div class="editor-head">
                 <span id="examAnswerLabel">你的英文作文 / 译文</span>
                 <span class="word-counter" id="examWordCounter">0 词</span>
@@ -1155,8 +1248,35 @@
     </div>
   </div>
 
+  <!-- MODAL 10: Completion History & Redo Footprint -->
+  <div class="modal-backdrop hidden" id="completionHistoryModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <div>
+          <h3 style="margin:0;">📜 学习完成记录与重做足迹</h3>
+          <p class="hint-note" style="margin:3px 0 0;">随时回顾已读透的文章与完成过的刷题/写译记录，并可一键重温或清空重做</p>
+        </div>
+        <button type="button" class="icon-btn close-modal" data-close="completionHistoryModal" aria-label="关闭完成记录">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="completion-summary-strip" id="completionSummaryStrip">
+          <div class="comp-stat-box"><strong id="compStatTotal">0</strong><span>累计完成保存</span></div>
+          <div class="comp-stat-box"><strong id="compStatMastered">0</strong><span>已读透文章</span></div>
+          <div class="comp-stat-box"><strong id="compStatToday">0</strong><span>今日完成项</span></div>
+        </div>
+        <div class="segmented full-width" id="completionFilterTabs" style="margin: 12px 0;">
+          <button type="button" class="seg-btn active" data-cmod="all">全部记录</button>
+          <button type="button" class="seg-btn" data-cmod="daily">日常精听读</button>
+          <button type="button" class="seg-btn" data-cmod="exam_drill">听读刷题</button>
+          <button type="button" class="seg-btn" data-cmod="exam_output">写译与口语</button>
+        </div>
+        <div id="completionHistoryList" class="completion-history-list"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261224v17"></script>
+  <script src="/static/app.js?v=20261225v22"></script>
 </body>
 </html>

@@ -1741,6 +1741,205 @@ async def parse_custom_text(
     }
 
 
+def _split_drill_text_to_sentences(
+    passage_text: str,
+    drill_type: str = "mcq",
+    questions: list[dict[str, Any]] | None = None,
+    word_bank: list[str] | None = None,
+    max_sentences: int = 20,
+) -> list[str]:
+    text = str(passage_text or "").strip()
+    if not text:
+        return []
+
+    # Fill banked-cloze blanks with their official correct words so intensive reading/listening reads fluently
+    if drill_type == "banked_cloze" and questions:
+        bank = word_bank or (questions[0].get("options") or [])
+        def _rep(m: re.Match[str]) -> str:
+            num_str = m.group(1)
+            for q in questions:
+                if num_str in str(q.get("q") or ""):
+                    ans_i = q.get("answer")
+                    if isinstance(ans_i, int) and 0 <= ans_i < len(bank):
+                        raw_w = str(bank[ans_i]).strip()
+                        return re.sub(r"^[A-Za-z]\s*[).．、]\s*", "", raw_w).strip()
+            return "___"
+        text = re.sub(r"_{2,}\((\d+)\)_{2,}", _rep, text)
+
+    # Strip [A]..[P] paragraph-matching headers cleanly
+    if drill_type == "para_matching":
+        text = re.sub(r"(?m)^\s*\[[A-P]\]\s*", "", text)
+
+    # Preserve dialogue speaker lines (W:/M:, Receptionist:/Student:, Chloe:/Liam:/Tutor:)
+    raw_lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    spk_re = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 ._-]{0,16})\s*[:：]\s*(.+)$")
+    spk_lines = [ln for ln in raw_lines if spk_re.match(ln)]
+    if len(spk_lines) >= 2:
+        turns: list[str] = []
+        for ln in raw_lines:
+            if spk_re.match(ln):
+                turns.append(re.sub(r"\s+", " ", ln))
+            elif turns:
+                turns[-1] = f"{turns[-1]} {re.sub(r'\\s+', ' ', ln)}"
+        return turns[:max_sentences]
+
+    sents = split_english_sentences(text)
+    return sents[:max_sentences]
+
+
+async def build_passage_from_drill(
+    drill: dict[str, Any],
+    llm_override: dict[str, str] | None = None,
+    user_space: str = "default",
+) -> dict[str, Any]:
+    """
+    Convert any Exam Studio listening/reading drill into a full Intensive Listening & Reading passage
+    complete with sentence-by-sentence Chinese translations (zh), grammar/linking notes, vocab cards,
+    and preserved exam questions (with q_zh translations for listening exam simulation).
+    """
+    exam = (drill.get("exam") or "cet6").lower()
+    skill = (drill.get("skill") or "listening").lower()
+    dtype = drill.get("drill_type") or "mcq"
+    raw_questions = list(drill.get("questions") or [])
+    word_bank = list(drill.get("word_bank") or [])
+    sentences_raw = _split_drill_text_to_sentences(
+        drill.get("passage_text") or "",
+        drill_type=dtype,
+        questions=raw_questions,
+        word_bank=word_bank,
+        max_sentences=20,
+    )
+    if not sentences_raw:
+        raise ValueError("该套题原文为空，无法导入精听库。")
+
+    sec_code = drill.get("section_code") or ("听力" if skill == "listening" else "阅读")
+    exam_cn = "六级" if exam == "cet6" else "雅思"
+    rank = max(1, min(5, int(drill.get("difficulty_rank") or (2 if skill == "listening" else 3))))
+    if skill == "listening":
+        difficulty_str = f"Listening · Lv.{min(3, rank)}"
+        mat_prefix = f"🎧 听力 · {exam_cn} {sec_code}"
+    else:
+        difficulty_str = "IELTS 7.0" if exam == "ielts" else "CET-6+"
+        mat_prefix = f"📖 {exam_cn}刷题导入 · {sec_code}"
+
+    # Keep questions cleanly structured (for listening drills we keep MCQ options + answer + explanation + q_zh)
+    norm_questions: list[dict[str, Any]] = []
+    if skill == "listening" and raw_questions:
+        for q in raw_questions[:10]:
+            norm_questions.append(
+                {
+                    "q": str(q.get("q") or "").strip(),
+                    "q_zh": str(q.get("q_zh") or "").strip(),
+                    "options": [str(o) for o in (q.get("options") or [])],
+                    "answer": int(q.get("answer", 0)) if isinstance(q.get("answer"), int) else 0,
+                    "explanation": str(q.get("explanation") or "").strip(),
+                }
+            )
+
+    # Attempt AI enrichment for accurate sentence-by-sentence Chinese translations + vocab + question translations
+    ai_enriched: dict[str, Any] | None = None
+    try:
+        client, model, _ = _get_client_and_model(llm_override, fast_timeout=False, user_space=user_space)
+        joined_sents = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(sentences_raw))
+        q_block = ""
+        if norm_questions:
+            q_lines = "\n".join(f"Q{i + 1}. {q['q']}" for i, q in enumerate(norm_questions))
+            q_block = f"\n配套听力题干（请顺带给出每道题干的简洁中文释义 q_zh_list）：\n{q_lines}\n"
+
+        prompt = f"""你是六级/雅思精听精读导师。用户将一道{exam_cn}{sec_code}真题/模拟题一键加入精听库。
+请严格保持每条英文原文逐字不变（共 {len(sentences_raw)} 句，顺序与数量必须完全一致），为每句补充自然准确的整句中文释义、主干、句法、连读提示与2个挖空实词，并提炼 4~6 个高频核心词卡和 1 道微输出任务。
+原文句子：
+{joined_sents}
+{q_block}
+严格返回合法 JSON（不要 Markdown 代码块外多余文字）：
+{{
+  "subtitle": "简短中文主题摘要（10~18字）",
+  "sentences": [
+    {{
+      "text": "逐字保持原句",
+      "zh": "自然准确的整句中文释义",
+      "core": "主干提取",
+      "grammar": "句法/考点简析",
+      "linking": "意群断句与连读弱读提示",
+      "cloze_words": ["原句中的2个实词"]
+    }}
+  ],
+  "q_zh_list": ["第1题题干中文释义", "第2题题干中文释义"],
+  "vocab": [
+    {{
+      "term": "词汇或搭配",
+      "phonetic": "/音标/",
+      "pos": "词性",
+      "meaning": "中文释义",
+      "level": "{exam_cn.upper() if exam == 'ielts' else 'CET-6'}",
+      "example": "简洁例句",
+      "academic_note": "考点或地道用法提示"
+    }}
+  ],
+  "writing_prompt": "基于本篇主题的 2~3 句英文微输出/复述任务",
+  "writing_hint": "建议复用的 3~4 个原文表达",
+  "sample_rewrite": "2~3 句地道参考示范"
+}}"""
+        resp = await client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.25,
+        )
+        parsed = _extract_json(resp.choices[0].message.content or "{}")
+        if isinstance(parsed, dict) and isinstance(parsed.get("sentences"), list) and parsed["sentences"]:
+            ai_enriched = parsed
+    except Exception:
+        ai_enriched = None
+
+    final_sentences: list[dict[str, Any]] = []
+    ai_sents = (ai_enriched.get("sentences") if ai_enriched else None) or []
+    for i, orig_text in enumerate(sentences_raw):
+        ai_s = ai_sents[i] if i < len(ai_sents) and isinstance(ai_sents[i], dict) else {}
+        words = [re.sub(r"[^A-Za-z'-]", "", w) for w in re.sub(r"^[A-Za-z0-9 ._-]{1,16}:\s*", "", orig_text).split()]
+        fallback_cloze = [w for w in words if len(w) >= 5][:2]
+        final_sentences.append(
+            {
+                "text": orig_text,
+                "zh": str(ai_s.get("zh") or "").strip()
+                or "（离线导入：已保留完整原文，配置 AI 后可点「AI 深度拆解」补全整句译文）",
+                "core": str(ai_s.get("core") or "").strip() or "点击「AI 深度拆解」查看主干",
+                "grammar": str(ai_s.get("grammar") or "").strip() or "点击「AI 深度拆解」查看结构剖析",
+                "linking": str(ai_s.get("linking") or "").strip()
+                or "按意群与标点自然停顿，留意冠词/介词弱读与辅元连读。",
+                "cloze_words": [str(w) for w in (ai_s.get("cloze_words") or fallback_cloze)[:3] if str(w).strip()],
+            }
+        )
+
+    q_zh_list = (ai_enriched.get("q_zh_list") if ai_enriched else None) or []
+    for qi, q_obj in enumerate(norm_questions):
+        if qi < len(q_zh_list) and str(q_zh_list[qi]).strip():
+            q_obj["q_zh"] = str(q_zh_list[qi]).strip()
+
+    clean_title = str(drill.get("title") or f"{exam_cn} {sec_code}").strip()
+    ai_sub = str((ai_enriched or {}).get("subtitle") or "").strip()
+    subtitle = f"{mat_prefix} · {ai_sub}" if ai_sub else mat_prefix
+    src_note = str(drill.get("source_note") or "").strip()
+    source_note = f"{mat_prefix} | {src_note}" if src_note else f"{mat_prefix}（由真题刷题考场一键导入）"
+
+    return {
+        "title": clean_title,
+        "subtitle": subtitle,
+        "category": "ielts" if exam == "ielts" else "cet6",
+        "discipline": "general",
+        "discipline_label": f"{exam_cn}考场精练",
+        "difficulty": difficulty_str,
+        "sentences": final_sentences,
+        "vocab": list((ai_enriched or {}).get("vocab") or [])[:8],
+        "writing_prompt": str((ai_enriched or {}).get("writing_prompt") or "").strip()
+        or f"用 2~3 句英文概括本篇{exam_cn}材料的核心观点或对话结论。",
+        "writing_hint": str((ai_enriched or {}).get("writing_hint") or "").strip(),
+        "sample_rewrite": str((ai_enriched or {}).get("sample_rewrite") or "").strip(),
+        "source_note": source_note,
+        "questions": norm_questions,
+        "ai_enriched": bool(ai_enriched),
+    }
+
+
 def _norm_word(w: str) -> str:
     return re.sub(r"[^a-z0-9']", "", w.lower())
 
@@ -1816,60 +2015,53 @@ async def score_shadowing_pronunciation(
         client, model, base_url = _get_client_and_model(
             llm_override, fast_timeout=True, user_space=user_space
         )
-    except RuntimeError as exc:
+    except RuntimeError:
         # Graceful local-only alignment result if no AI key & no public pool yet
         return {
             "metrics": base_metrics,
             "ai_used": False,
             "feedback": {
                 "score_100": alignment["accuracy_pct"],
-                "ielts_pr_band": f"词级还原 {alignment['accuracy_pct']}%",
-                "summary": f"已完成本地词级跟读对齐（还原度 {alignment['accuracy_pct']}%，语速约 {wpm} WPM）。{exc}",
                 "word_issues": [
                     {
                         "word": m["target"],
                         "ipa": "",
-                        "heard_as": m["heard"],
-                        "fix": "可点击原句「🔊」反复慢速听辨该词的重音与词尾辅音，再重录对比。",
+                        "fix": "重听原句，注意重音与词尾辅音清晰收尾",
                     }
-                    for m in alignment["mismatches"][:4]
+                    for m in alignment["mismatches"][:3]
                 ],
-                "rhythm_tip": linking_hint or "建议配合 0.9x 原声跟读 2 遍，重点模仿实词重读与虚词弱读节奏。",
-                "honest_note": "本地逐词对齐基于浏览器语音识别转写结果，配合录音回听可直观自查发音细节。",
+                "fluency_tip": (
+                    f"当前语速约 {wpm} WPM（参考自然朗读 130–155 WPM），按意群连贯停顿即可。"
+                    if wpm
+                    else "建议跟原声按意群连贯读完，减少词间卡顿。"
+                ),
             },
         }
 
     mismatch_text = (
-        "\n".join(f"- 原词: {m['target']} -> 识别成了: {m['heard']}" for m in alignment["mismatches"])
-        or "无明显词级偏差（全句完整识别准确！）"
+        "\n".join(f"- 原词: {m['target']} -> 识别成了: {m['heard']}" for m in alignment["mismatches"][:6])
+        or "无明显词级偏差"
     )
 
-    prompt = f"""你是一位严苛、专业的英语语音学与雅思口语跟读导师（熟悉中国大学生常见英文发音问题：元音饱满度不够、词尾爆破/复数吞音、多音节重音错位、逐字蹦词无弱读）。
-学习者刚刚跟读了以下英文句子，系统已通过语音识别拿到转写与逐词对齐结果：
+    prompt = f"""你是英语语音教练。请对学习者的单句跟读给出【精简、直击要点】的发音与朗读流畅度点评，不要写冗长客套话。
 
-【标准原句】：{target_sentence}
-【学习者读出的识别文本】：{spoken_transcript}
-【客观统计】：词级还原度 {alignment['accuracy_pct']}%｜语速 {wpm} WPM（参考母语自然朗读约 130~160 WPM）｜耗时 {duration_sec:.1f} 秒｜语音引擎置信度 {conf_pct}%
-【已有连读提示】：{linking_hint or '无'}
-【疑似读偏/吞音/漏读词清单】：
+原句：{target_sentence}
+识别文本：{spoken_transcript}
+统计：词级准确度 {alignment['accuracy_pct']}%｜语速 {wpm} WPM（参考 130~155 WPM）｜耗时 {duration_sec:.1f}s
+偏差词：
 {mismatch_text}
 
-请基于以上真实对齐数据给出极度具体、可操作的发音纠偏建议（绝不假装自己听到了原始音频波形，必须诚实立足识别偏差与本句语音学难点）。
-严格返回合法 JSON（注意：字符串值内部严禁出现英文双引号 "，音标请用 /.../，引用请用「」或单引号）：
+严格返回合法 JSON（字符串值内部严禁英文双引号 "，音标用 /.../）：
 {{
-  "score_100": 82,
-  "ielts_pr_band": "约 PR 6.5（请给客观参考档位）",
-  "summary": "2句直白总评：先肯定节奏或准确度亮点，再一针见血指出本句最影响听感清晰度的 1~2 个发音点",
+  "score_100": 85,
   "word_issues": [
     {{
-      "word": "需要重点纠正的英文词（优先挑清单里的偏差词；若全对则挑本句 1~2 个高难重音/连读词）",
-      "ipa": "/国际音标/",
-      "heard_as": "刚才被识别成什么（或：已读准，进阶打磨重音）",
-      "fix": "具体口腔/重音/尾音改法（20~45字，直击要害）"
+      "word": "最多挑 2~3 个最需要纠偏的词（全对时仅给 1 个重音/连读打磨词）",
+      "ipa": "/音标/",
+      "fix": "12~22字极简改法，只说重音/元音/词尾音或连读要点"
     }}
   ],
-  "rhythm_tip": "结合本句意群与学习者实际语速（{wpm} WPM）给出的连读、弱读与停顿节奏建议（35~70字）",
-  "honest_note": "本评分基于语音识别对齐与置信度推演，建议点击上方回听自己的录音并与原声对比校正语调。"
+  "fluency_tip": "1句 20~38 字精简流畅度建议：结合 {wpm} WPM 语速指出停顿、连读或节奏优化点"
 }}"""
 
     try:
@@ -1877,8 +2069,12 @@ async def score_shadowing_pronunciation(
             client,
             model,
             messages=[{"role": "user", "content": prompt}],
-            temperature=0.3,
+            temperature=0.25,
         )
+        if isinstance(fb.get("word_issues"), list):
+            fb["word_issues"] = fb["word_issues"][:3]
+        if not fb.get("fluency_tip") and fb.get("rhythm_tip"):
+            fb["fluency_tip"] = fb["rhythm_tip"]
         return {"metrics": base_metrics, "ai_used": True, "feedback": fb}
     except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
         raise _format_llm_network_error(exc, base_url) from exc
