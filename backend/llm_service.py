@@ -1780,7 +1780,8 @@ def _split_drill_text_to_sentences(
             if spk_re.match(ln):
                 turns.append(re.sub(r"\s+", " ", ln))
             elif turns:
-                turns[-1] = f"{turns[-1]} {re.sub(r'\\s+', ' ', ln)}"
+                extra_ln = re.sub(r"\s+", " ", ln)
+                turns[-1] = f"{turns[-1]} {extra_ln}"
         return turns[:max_sentences]
 
     sents = split_english_sentences(text)
