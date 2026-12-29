@@ -571,16 +571,52 @@ async def explain_selected_expression(
     context_sentence: str = "",
     discipline: str = "General Academic",
     llm_override: dict[str, str] | None = None,
+    mode: str = "auto",
 ) -> dict[str, Any]:
     """
-    Tiered explanation engine:
-    - Single English word -> prioritize authoritative Oxford-style bilingual dictionary (Google Dict / Free Dictionary / Youdao).
-    - Phrases / sentences (or rare words missing from dictionaries) -> contextual AI explanation with public fallback.
+    Tiered explanation engine with explicit mode control:
+    - mode="dict": strictly free authoritative dictionary + free public translation only (ZERO AI quota).
+    - mode="ai": force contextual LLM deep explanation using context_sentence + discipline.
+    - mode="auto": single English word -> authoritative dictionary first; phrases/sentences -> contextual AI.
     """
+    resolved_mode = mode if mode in ("dict", "ai", "auto") else "auto"
     single_word = _clean_single_word(expression)
-    if single_word:
+
+    if resolved_mode == "dict":
+        if single_word:
+            auth = await _lookup_single_word_authoritative(single_word, context_sentence)
+            if auth:
+                auth["ai_used"] = False
+                return auth
+        fb = await _free_public_translate_fallback(expression, context_sentence)
+        if fb:
+            raw_back = str(fb.get("back") or "")
+            clean_back = raw_back.split("（基础词典兜底释义")[0].strip() or raw_back
+            return {
+                "front": fb.get("front") or expression.strip(),
+                "phonetic": fb.get("phonetic") or "",
+                "back": clean_back,
+                "tag": "Vocabulary" if single_word else "Highlight",
+                "context_sentence": context_sentence.strip() or fb.get("context_sentence") or "",
+                "dict_source": "免费英汉词典",
+                "ai_used": False,
+                "_is_fallback": False,
+            }
+        return {
+            "front": expression.strip(),
+            "phonetic": "",
+            "back": "免费词典暂未命中该表达，可点击「✦ AI 分析」结合原句深度解析，或手动编辑入卡。",
+            "tag": "Highlight",
+            "context_sentence": context_sentence.strip(),
+            "dict_source": "免费词典",
+            "ai_used": False,
+            "_is_fallback": True,
+        }
+
+    if resolved_mode == "auto" and single_word:
         auth = await _lookup_single_word_authoritative(single_word, context_sentence)
         if auth:
+            auth["ai_used"] = False
             return auth
 
     try:
@@ -588,6 +624,8 @@ async def explain_selected_expression(
     except RuntimeError:
         fb = await _free_public_translate_fallback(expression, context_sentence)
         if fb:
+            fb["ai_used"] = False
+            fb["dict_source"] = "免费词典兜底"
             return fb
         raise
 
@@ -613,6 +651,8 @@ async def explain_selected_expression(
         raw_out = resp.choices[0].message.content or ""
         try:
             data = _extract_json(raw_out)
+            data["dict_source"] = "AI 语境深析"
+            data["ai_used"] = True
             data["_is_fallback"] = False
             return data
         except Exception:
@@ -627,12 +667,16 @@ async def explain_selected_expression(
                 "back": back_txt,
                 "tag": "Highlight",
                 "context_sentence": context_sentence,
+                "dict_source": "AI 语境深析",
+                "ai_used": True,
                 "_is_fallback": False,
             }
     except Exception as exc:
         fb = await _free_public_translate_fallback(expression, context_sentence)
         if fb:
             fb["_is_fallback"] = True
+            fb["ai_used"] = False
+            fb["dict_source"] = "免费词典兜底"
             if ".edu.cn" in base_url.lower():
                 fb["back"] = fb["back"].replace(
                     "基础词典兜底释义；配置公网 AI API 后可显示深度语境与学术搭配",
@@ -2018,6 +2062,58 @@ def _split_drill_text_to_sentences(
     return sents[:max_sentences]
 
 
+def _parse_answer_index(raw_ans: Any, opt_count: int) -> int:
+    if isinstance(raw_ans, bool):
+        return 0
+    if isinstance(raw_ans, int):
+        return raw_ans if 0 <= raw_ans < max(1, opt_count) else 0
+    s = str(raw_ans or "").strip()
+    if s.isdigit():
+        val = int(s)
+        return val if 0 <= val < max(1, opt_count) else 0
+    m = re.match(r"^([A-Za-z])", s)
+    if m:
+        idx = ord(m.group(1).upper()) - ord("A")
+        if 0 <= idx < max(1, opt_count):
+            return idx
+    return 0
+
+
+def normalize_drill_questions(
+    raw_questions: list[dict[str, Any]] | None,
+    drill_type: str = "mcq",
+    word_bank: list[str] | None = None,
+    para_letters: list[str] | None = None,
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Normalize drill questions from builtin/web-searched/AI-mock drills so questions are never dropped on import."""
+    bank = [str(w) for w in (word_bank or []) if str(w).strip()]
+    pletters = [str(p) for p in (para_letters or []) if str(p).strip()]
+    out: list[dict[str, Any]] = []
+    for idx, q in enumerate(list(raw_questions or [])[:limit], 1):
+        if not isinstance(q, dict):
+            continue
+        stem = str(q.get("q") or q.get("question") or q.get("stem") or f"Question {idx}").strip()
+        opts = [str(o) for o in (q.get("options") or []) if str(o).strip()]
+        if not opts and drill_type == "banked_cloze" and bank:
+            opts = list(bank)
+        elif not opts and drill_type == "para_matching" and pletters:
+            opts = [f"{ltr} 段" for ltr in pletters]
+        if len(opts) < 2:
+            continue
+        ans = _parse_answer_index(q.get("answer", 0), len(opts))
+        out.append(
+            {
+                "q": stem,
+                "q_zh": str(q.get("q_zh") or "").strip(),
+                "options": opts,
+                "answer": ans,
+                "explanation": str(q.get("explanation") or "").strip(),
+            }
+        )
+    return out
+
+
 async def build_passage_from_drill(
     drill: dict[str, Any],
     llm_override: dict[str, str] | None = None,
@@ -2033,6 +2129,7 @@ async def build_passage_from_drill(
     dtype = drill.get("drill_type") or "mcq"
     raw_questions = list(drill.get("questions") or [])
     word_bank = list(drill.get("word_bank") or [])
+    para_letters = list(drill.get("para_letters") or [])
     sentences_raw = _split_drill_text_to_sentences(
         drill.get("passage_text") or "",
         drill_type=dtype,
@@ -2053,19 +2150,14 @@ async def build_passage_from_drill(
         difficulty_str = "IELTS 7.0" if exam == "ielts" else "CET-6+"
         mat_prefix = f"📖 {exam_cn}刷题导入 · {sec_code}"
 
-    # Keep questions cleanly structured (for listening drills we keep MCQ options + answer + explanation + q_zh)
-    norm_questions: list[dict[str, Any]] = []
-    if skill == "listening" and raw_questions:
-        for q in raw_questions[:10]:
-            norm_questions.append(
-                {
-                    "q": str(q.get("q") or "").strip(),
-                    "q_zh": str(q.get("q_zh") or "").strip(),
-                    "options": [str(o) for o in (q.get("options") or [])],
-                    "answer": int(q.get("answer", 0)) if isinstance(q.get("answer"), int) else 0,
-                    "explanation": str(q.get("explanation") or "").strip(),
-                }
-            )
+    # Preserve structured exam questions for ALL drills (listening + reading MCQ/cloze/matching)
+    norm_questions = normalize_drill_questions(
+        raw_questions,
+        drill_type=dtype,
+        word_bank=word_bank,
+        para_letters=para_letters,
+        limit=12,
+    )
 
     # Attempt chunked parallel AI enrichment for accurate sentence-by-sentence Chinese translations + vocab + question translations
     ai_enriched, ai_warning = await _ai_enrich_sentences_and_meta(

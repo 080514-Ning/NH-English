@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -294,15 +295,17 @@ def seed_passages_if_empty(passages: list[dict[str, Any]]) -> None:
             cur.execute("DELETE FROM passages WHERE id = ? AND is_custom = 0", (old_id,))
 
     for p in passages:
+        q_json = json.dumps(p.get("questions", []), ensure_ascii=False)
         cur.execute("SELECT id FROM passages WHERE id = ?", (p["id"],))
         if cur.fetchone() is not None:
             cur.execute(
-                "UPDATE passages SET sample_rewrite = ?, subtitle = ?, difficulty = ?, source_note = ?, user_space = 'global' WHERE id = ? AND is_custom = 0",
+                "UPDATE passages SET sample_rewrite = ?, subtitle = ?, difficulty = ?, source_note = ?, questions_json = ?, user_space = 'global' WHERE id = ? AND is_custom = 0",
                 (
                     p.get("sample_rewrite", ""),
                     p.get("subtitle", ""),
                     p.get("difficulty", "IELTS 6.5-7.5"),
                     p.get("source_note", ""),
+                    q_json,
                     p["id"],
                 ),
             )
@@ -313,8 +316,8 @@ def seed_passages_if_empty(passages: list[dict[str, Any]]) -> None:
             INSERT INTO passages (
                 id, title, subtitle, category, discipline, discipline_label,
                 difficulty, word_count, paragraphs_json, vocab_json,
-                writing_prompt, writing_hint, sample_rewrite, source_note, is_custom, user_space, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'global', ?)
+                writing_prompt, writing_hint, sample_rewrite, source_note, questions_json, is_custom, user_space, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'global', ?)
             """,
             (
                 p["id"],
@@ -331,6 +334,7 @@ def seed_passages_if_empty(passages: list[dict[str, Any]]) -> None:
                 p.get("writing_hint", ""),
                 p.get("sample_rewrite", ""),
                 p.get("source_note", ""),
+                q_json,
                 now,
             ),
         )
@@ -1606,3 +1610,504 @@ def list_custom_drills(
             item["para_letters"] = extra["para_letters"]
         out.append(item)
     return out
+
+
+def _passage_dedup_sig(title: str, sentences: list[dict[str, Any]]) -> tuple[str, str]:
+    norm_title = " ".join(str(title or "").strip().lower().split())
+    first_text = ""
+    if isinstance(sentences, list) and sentences:
+        first_item = sentences[0]
+        if isinstance(first_item, dict):
+            first_text = str(first_item.get("text") or "")
+        else:
+            first_text = str(first_item or "")
+    norm_first = " ".join(first_text.strip().lower().split())[:120]
+    return norm_title, norm_first
+
+
+def _passage_richness(sentences: list[dict[str, Any]], vocab: list[Any], questions: list[Any]) -> int:
+    score = 0
+    if isinstance(sentences, list):
+        score += len(sentences)
+        for s in sentences:
+            if isinstance(s, dict):
+                zh = str(s.get("zh") or "").strip()
+                if zh and "离线导入" not in zh and "暂未生成译文" not in zh:
+                    score += 3
+                if str(s.get("core") or "").strip() and "一键 AI 解析" not in str(s.get("core") or ""):
+                    score += 2
+                if str(s.get("grammar") or "").strip():
+                    score += 1
+    if isinstance(vocab, list):
+        score += len(vocab) * 2
+    if isinstance(questions, list):
+        score += len(questions) * 2
+    return score
+
+
+def _safe_json_loads(raw: Any, default: Any) -> Any:
+    if isinstance(raw, (list, dict)):
+        return raw
+    if not raw:
+        return default
+    try:
+        parsed = json.loads(str(raw))
+        return parsed if isinstance(parsed, type(default)) else default
+    except Exception:
+        return default
+
+
+def export_space_snapshot(user_space: str = "default") -> dict[str, Any]:
+    """Export all user-scoped syncable data for a study space (custom passages, progress, completions, SM-2 cards)."""
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    _sync_missing_exam_records_to_completions(cur, space)
+
+    p_rows = cur.execute(
+        "SELECT * FROM passages WHERE is_custom = 1 AND user_space = ? ORDER BY created_at ASC, id ASC",
+        (space,),
+    ).fetchall()
+    passages: list[dict[str, Any]] = []
+    for r in p_rows:
+        keys = set(r.keys())
+        passages.append(
+            {
+                "id": r["id"],
+                "title": r["title"],
+                "subtitle": r["subtitle"] or "",
+                "category": r["category"] or "custom",
+                "discipline": r["discipline"] or "general",
+                "discipline_label": r["discipline_label"] or "",
+                "difficulty": r["difficulty"] or "Custom · Academic",
+                "word_count": int(r["word_count"] or 0),
+                "sentences": _safe_json_loads(r["paragraphs_json"], []),
+                "vocab": _safe_json_loads(r["vocab_json"], []),
+                "writing_prompt": r["writing_prompt"] or "",
+                "writing_hint": r["writing_hint"] or "",
+                "sample_rewrite": r["sample_rewrite"] or "",
+                "source_note": r["source_note"] or "",
+                "questions": _safe_json_loads(r["questions_json"] if "questions_json" in keys else "[]", []),
+                "created_at": r["created_at"],
+            }
+        )
+
+    sp_rows = cur.execute(
+        "SELECT * FROM study_progress_v2 WHERE user_space = ? ORDER BY updated_at ASC, passage_id ASC",
+        (space,),
+    ).fetchall()
+    study_progress: list[dict[str, Any]] = []
+    for r in sp_rows:
+        keys = set(r.keys())
+        study_progress.append(
+            {
+                "passage_id": r["passage_id"],
+                "step_listen": int(bool(r["step_listen"])),
+                "step_read": int(bool(r["step_read"])),
+                "step_write": int(bool(r["step_write"])),
+                "step_review": int(bool(r["step_review"])),
+                "mastered": int(bool(r["mastered"])) if "mastered" in keys else 0,
+                "updated_at": r["updated_at"] or "",
+            }
+        )
+
+    comp_rows = cur.execute(
+        "SELECT * FROM completion_records WHERE user_space = ? ORDER BY completed_at ASC, id ASC",
+        (space,),
+    ).fetchall()
+    completions: list[dict[str, Any]] = [
+        {
+            "module": r["module"],
+            "item_id": r["item_id"],
+            "title": r["title"],
+            "subtitle": r["subtitle"] or "",
+            "score_badge": r["score_badge"] or "",
+            "mastery": r["mastery"] or "done",
+            "note": r["note"] or "",
+            "snapshot": _safe_json_loads(r["snapshot_json"], {}),
+            "completed_at": r["completed_at"] or "",
+        }
+        for r in comp_rows
+    ]
+
+    card_rows = cur.execute(
+        "SELECT * FROM cards WHERE user_space = ? ORDER BY next_review ASC, id DESC",
+        (space,),
+    ).fetchall()
+    cards = [dict(r) for r in card_rows]
+
+    conn.close()
+    return {
+        "user_space": space,
+        "passages": passages,
+        "study_progress": study_progress,
+        "completions": completions,
+        "cards": cards,
+    }
+
+
+def merge_space_snapshot(incoming: dict[str, Any], user_space: str = "default") -> dict[str, Any]:
+    """
+    Bidirectional idempotent full-space merge:
+    - Custom / exam-imported passages (deduplicated by ID or (title, first sentence), never downgrading AI analysis)
+    - study_progress_v2 (logical OR on step flags & mastered, keeping newest updated_at)
+    - completion_records (idempotent deduplication by natural key (module, item_id, completed_at, title, score_badge))
+    - SM-2 cards (delegates to merge_sync_cards for 100% compatibility with /api/cards/sync and /m)
+    """
+    space = sanitize_space(user_space)
+    now_iso = datetime.now().isoformat(timespec="seconds")
+
+    # 1. Merge SM-2 flashcards first via battle-tested helper
+    cards_res = merge_sync_cards(incoming.get("cards") or [], user_space=space)
+
+    conn = get_conn()
+    cur = conn.cursor()
+    _sync_missing_exam_records_to_completions(cur, space)
+
+    # 2. Merge custom passages
+    passages_added = 0
+    passages_updated = 0
+    local_custom_rows = cur.execute(
+        "SELECT * FROM passages WHERE is_custom = 1 AND user_space = ?",
+        (space,),
+    ).fetchall()
+    local_by_id: dict[str, dict[str, Any]] = {r["id"]: dict(r) for r in local_custom_rows}
+    local_by_sig: dict[tuple[str, str], str] = {}
+    for pid, row in local_by_id.items():
+        sents = _safe_json_loads(row.get("paragraphs_json"), [])
+        sig = _passage_dedup_sig(row.get("title", ""), sents)
+        if sig[0] or sig[1]:
+            local_by_sig[sig] = pid
+
+    builtin_ids = {
+        r["id"] for r in cur.execute("SELECT id FROM passages WHERE is_custom = 0").fetchall()
+    }
+    id_remap: dict[str, str] = {}
+
+    for raw in incoming.get("passages") or []:
+        if not isinstance(raw, dict):
+            continue
+        orig_id = str(raw.get("id") or "").strip()
+        title = str(raw.get("title") or "").strip()
+        sentences = _safe_json_loads(
+            raw.get("sentences") if raw.get("sentences") is not None else raw.get("paragraphs_json"),
+            [],
+        )
+        if not title or not sentences:
+            continue
+        if orig_id in builtin_ids:
+            continue
+
+        vocab = _safe_json_loads(
+            raw.get("vocab") if raw.get("vocab") is not None else raw.get("vocab_json"),
+            [],
+        )
+        questions = _safe_json_loads(
+            raw.get("questions") if raw.get("questions") is not None else raw.get("questions_json"),
+            [],
+        )
+        subtitle = str(raw.get("subtitle") or "")
+        category = str(raw.get("category") or "custom")
+        discipline = str(raw.get("discipline") or "general")
+        discipline_label = str(raw.get("discipline_label") or "")
+        difficulty = str(raw.get("difficulty") or "Custom · Academic")
+        writing_prompt = str(
+            raw.get("writing_prompt")
+            or "Summarize the main idea in 2-3 concise academic sentences."
+        )
+        writing_hint = str(raw.get("writing_hint") or "")
+        sample_rewrite = str(raw.get("sample_rewrite") or "")
+        source_note = str(raw.get("source_note") or "")
+        created_at = str(raw.get("created_at") or now_iso).strip() or now_iso
+        word_count = int(raw.get("word_count") or 0) or sum(
+            len(str((s.get("text") if isinstance(s, dict) else s) or "").split()) for s in sentences
+        )
+
+        sig = _passage_dedup_sig(title, sentences)
+        target_id = ""
+        if orig_id and orig_id in local_by_id:
+            target_id = orig_id
+        elif (sig[0] or sig[1]) and sig in local_by_sig:
+            target_id = local_by_sig[sig]
+
+        if target_id:
+            if orig_id and orig_id != target_id:
+                id_remap[orig_id] = target_id
+            cur_row = local_by_id[target_id]
+            cur_sents = _safe_json_loads(cur_row.get("paragraphs_json"), [])
+            cur_vocab = _safe_json_loads(cur_row.get("vocab_json"), [])
+            cur_qs = _safe_json_loads(cur_row.get("questions_json"), [])
+            inc_rich = _passage_richness(sentences, vocab, questions)
+            cur_rich = _passage_richness(cur_sents, cur_vocab, cur_qs)
+            merged_qs = questions if len(questions) > len(cur_qs) else cur_qs
+            if inc_rich > cur_rich or len(merged_qs) > len(cur_qs):
+                cur.execute(
+                    """
+                    UPDATE passages
+                    SET title = ?, subtitle = ?, category = ?, discipline = ?, discipline_label = ?,
+                        difficulty = ?, word_count = ?, paragraphs_json = ?, vocab_json = ?,
+                        writing_prompt = ?, writing_hint = ?, sample_rewrite = ?, source_note = ?,
+                        questions_json = ?
+                    WHERE id = ? AND is_custom = 1 AND user_space = ?
+                    """,
+                    (
+                        title or cur_row["title"],
+                        subtitle or cur_row.get("subtitle", ""),
+                        category or cur_row.get("category", "custom"),
+                        discipline or cur_row.get("discipline", "general"),
+                        discipline_label or cur_row.get("discipline_label", ""),
+                        difficulty or cur_row.get("difficulty", "Custom · Academic"),
+                        word_count if inc_rich > cur_rich else int(cur_row.get("word_count") or word_count),
+                        json.dumps(sentences if inc_rich > cur_rich else cur_sents, ensure_ascii=False),
+                        json.dumps(vocab if len(vocab) >= len(cur_vocab) else cur_vocab, ensure_ascii=False),
+                        writing_prompt or cur_row.get("writing_prompt", ""),
+                        writing_hint or cur_row.get("writing_hint", ""),
+                        sample_rewrite or cur_row.get("sample_rewrite", ""),
+                        source_note or cur_row.get("source_note", ""),
+                        json.dumps(merged_qs, ensure_ascii=False),
+                        target_id,
+                        space,
+                    ),
+                )
+                local_by_id[target_id].update(
+                    {
+                        "paragraphs_json": json.dumps(sentences if inc_rich > cur_rich else cur_sents, ensure_ascii=False),
+                        "vocab_json": json.dumps(vocab if len(vocab) >= len(cur_vocab) else cur_vocab, ensure_ascii=False),
+                        "questions_json": json.dumps(merged_qs, ensure_ascii=False),
+                    }
+                )
+                passages_updated += 1
+        else:
+            # Allocate an ID without colliding with any other space's primary key
+            cand_id = orig_id or f"sync_{hashlib.md5((title + '|' + sig[1]).encode('utf-8')).hexdigest()[:10]}"
+            conflict = cur.execute("SELECT user_space FROM passages WHERE id = ?", (cand_id,)).fetchone()
+            if conflict is not None and conflict["user_space"] != space:
+                suffix = hashlib.md5(f"{space}:{cand_id}".encode("utf-8")).hexdigest()[:6]
+                cand_id = f"{cand_id[:44]}_{suffix}"
+                if cur.execute("SELECT 1 FROM passages WHERE id = ?", (cand_id,)).fetchone():
+                    # Already imported under derived ID in this space
+                    if orig_id:
+                        id_remap[orig_id] = cand_id
+                    continue
+            if orig_id and orig_id != cand_id:
+                id_remap[orig_id] = cand_id
+            cur.execute(
+                """
+                INSERT INTO passages (
+                    id, title, subtitle, category, discipline, discipline_label,
+                    difficulty, word_count, paragraphs_json, vocab_json,
+                    writing_prompt, writing_hint, sample_rewrite, source_note,
+                    questions_json, is_custom, user_space, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                """,
+                (
+                    cand_id,
+                    title,
+                    subtitle,
+                    category,
+                    discipline,
+                    discipline_label,
+                    difficulty,
+                    word_count,
+                    json.dumps(sentences, ensure_ascii=False),
+                    json.dumps(vocab, ensure_ascii=False),
+                    writing_prompt,
+                    writing_hint,
+                    sample_rewrite,
+                    source_note,
+                    json.dumps(questions, ensure_ascii=False),
+                    space,
+                    created_at,
+                ),
+            )
+            local_by_id[cand_id] = {
+                "id": cand_id,
+                "title": title,
+                "subtitle": subtitle,
+                "category": category,
+                "discipline": discipline,
+                "discipline_label": discipline_label,
+                "difficulty": difficulty,
+                "word_count": word_count,
+                "paragraphs_json": json.dumps(sentences, ensure_ascii=False),
+                "vocab_json": json.dumps(vocab, ensure_ascii=False),
+                "writing_prompt": writing_prompt,
+                "writing_hint": writing_hint,
+                "sample_rewrite": sample_rewrite,
+                "source_note": source_note,
+                "questions_json": json.dumps(questions, ensure_ascii=False),
+                "user_space": space,
+                "created_at": created_at,
+            }
+            if sig[0] or sig[1]:
+                local_by_sig[sig] = cand_id
+            passages_added += 1
+
+    # 3. Merge study_progress_v2 (logical OR on step completion & mastered)
+    progress_added = 0
+    progress_updated = 0
+    existing_prog = {
+        r["passage_id"]: dict(r)
+        for r in cur.execute(
+            "SELECT * FROM study_progress_v2 WHERE user_space = ?", (space,)
+        ).fetchall()
+    }
+    for raw in incoming.get("study_progress") or []:
+        if not isinstance(raw, dict):
+            continue
+        raw_pid = str(raw.get("passage_id") or "").strip()
+        if not raw_pid:
+            continue
+        pid = id_remap.get(raw_pid, raw_pid)
+        s_listen = 1 if raw.get("step_listen") else 0
+        s_read = 1 if raw.get("step_read") else 0
+        s_write = 1 if raw.get("step_write") else 0
+        s_review = 1 if raw.get("step_review") else 0
+        s_mastered = 1 if raw.get("mastered") else 0
+        inc_upd = str(raw.get("updated_at") or now_iso).strip() or now_iso
+
+        cur_p = existing_prog.get(pid)
+        if not cur_p:
+            cur.execute(
+                """
+                INSERT INTO study_progress_v2 (
+                    user_space, passage_id, step_listen, step_read, step_write, step_review, mastered, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (space, pid, s_listen, s_read, s_write, s_review, s_mastered, inc_upd),
+            )
+            existing_prog[pid] = {
+                "passage_id": pid,
+                "step_listen": s_listen,
+                "step_read": s_read,
+                "step_write": s_write,
+                "step_review": s_review,
+                "mastered": s_mastered,
+                "updated_at": inc_upd,
+            }
+            progress_added += 1
+        else:
+            m_listen = max(int(bool(cur_p.get("step_listen"))), s_listen)
+            m_read = max(int(bool(cur_p.get("step_read"))), s_read)
+            m_write = max(int(bool(cur_p.get("step_write"))), s_write)
+            m_review = max(int(bool(cur_p.get("step_review"))), s_review)
+            m_mastered = max(int(bool(cur_p.get("mastered"))), s_mastered)
+            m_upd = max(str(cur_p.get("updated_at") or ""), inc_upd)
+            changed = (
+                m_listen != int(bool(cur_p.get("step_listen")))
+                or m_read != int(bool(cur_p.get("step_read")))
+                or m_write != int(bool(cur_p.get("step_write")))
+                or m_review != int(bool(cur_p.get("step_review")))
+                or m_mastered != int(bool(cur_p.get("mastered")))
+            )
+            if changed:
+                cur.execute(
+                    """
+                    UPDATE study_progress_v2
+                    SET step_listen = ?, step_read = ?, step_write = ?, step_review = ?, mastered = ?, updated_at = ?
+                    WHERE user_space = ? AND passage_id = ?
+                    """,
+                    (m_listen, m_read, m_write, m_review, m_mastered, m_upd, space, pid),
+                )
+                existing_prog[pid].update(
+                    {
+                        "step_listen": m_listen,
+                        "step_read": m_read,
+                        "step_write": m_write,
+                        "step_review": m_review,
+                        "mastered": m_mastered,
+                        "updated_at": m_upd,
+                    }
+                )
+                progress_updated += 1
+
+    # 4. Merge completion_records idempotently by natural key
+    completions_added = 0
+    existing_comp_keys = {
+        (
+            str(r["module"] or ""),
+            str(r["item_id"] or ""),
+            str(r["completed_at"] or ""),
+            str(r["title"] or ""),
+            str(r["score_badge"] or ""),
+        )
+        for r in cur.execute(
+            "SELECT module, item_id, completed_at, title, score_badge FROM completion_records WHERE user_space = ?",
+            (space,),
+        ).fetchall()
+    }
+    for raw in incoming.get("completions") or []:
+        if not isinstance(raw, dict):
+            continue
+        module = str(raw.get("module") or "").strip()
+        raw_item_id = str(raw.get("item_id") or "").strip()
+        title = str(raw.get("title") or "").strip()
+        if not module or not raw_item_id or not title:
+            continue
+        item_id = id_remap.get(raw_item_id, raw_item_id)
+        completed_at = str(raw.get("completed_at") or now_iso).strip() or now_iso
+        subtitle = str(raw.get("subtitle") or "")
+        score_badge = str(raw.get("score_badge") or "")
+        mastery = str(raw.get("mastery") or "done")
+        if mastery not in ("done", "mastered"):
+            mastery = "done"
+        note = str(raw.get("note") or "")
+        snap = _safe_json_loads(
+            raw.get("snapshot") if raw.get("snapshot") is not None else raw.get("snapshot_json"),
+            {},
+        )
+        if isinstance(snap, dict) and snap.get("passage_id") in id_remap:
+            snap = dict(snap)
+            snap["passage_id"] = id_remap[snap["passage_id"]]
+
+        dedup_key = (module, item_id, completed_at, title, score_badge)
+        if dedup_key in existing_comp_keys:
+            continue
+        cur.execute(
+            """
+            INSERT INTO completion_records (
+                user_space, module, item_id, title, subtitle,
+                score_badge, mastery, note, snapshot_json, completed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                space,
+                module,
+                item_id,
+                title,
+                subtitle,
+                score_badge,
+                mastery,
+                note,
+                json.dumps(snap, ensure_ascii=False),
+                completed_at,
+            ),
+        )
+        existing_comp_keys.add(dedup_key)
+        completions_added += 1
+
+    conn.commit()
+    conn.close()
+
+    snapshot = export_space_snapshot(user_space=space)
+    return {
+        "sync_code": space,
+        "passages": snapshot["passages"],
+        "study_progress": snapshot["study_progress"],
+        "completions": snapshot["completions"],
+        "cards": snapshot["cards"],
+        "summary": {
+            "passages_added": passages_added,
+            "passages_updated": passages_updated,
+            "passages_total": len(snapshot["passages"]),
+            "progress_added": progress_added,
+            "progress_updated": progress_updated,
+            "progress_total": len(snapshot["study_progress"]),
+            "completions_added": completions_added,
+            "completions_total": len(snapshot["completions"]),
+            "cards_added": cards_res["added"],
+            "cards_updated": cards_res["updated"],
+            "cards_total": cards_res["total"],
+        },
+        "stats": get_stats(user_space=space),
+    }

@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261229v23" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v24" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -104,6 +104,10 @@
             <button type="button" class="um-row" id="openSpaceBtn">
               <span>👤 个人书房口令</span>
               <span class="um-meta" id="spaceBtnLabel">本地书房</span>
+            </button>
+            <button type="button" class="um-row" id="openMobileSyncFromMenuBtn">
+              <span>📱 跨端全量同步 &amp; 扫码</span>
+              <span class="um-meta">文章/进度/词卡 →</span>
             </button>
             <button type="button" class="um-row" id="openSettingsBtn">
               <span>🔑 AI 模型与密钥</span>
@@ -807,22 +811,30 @@
     </main>
   </div>
 
-  <!-- Floating Instant Meaning & Highlight-to-Card Popover in Reading View -->
-  <div id="selectionPopover" class="selection-popover hidden">
-    <div class="pop-header">
-      <div class="pop-term-wrap">
-        <span class="pop-term" id="popTermText"></span>
-        <span class="pop-phonetic" id="popPhoneticText"></span>
-      </div>
-      <div class="pop-head-actions">
-        <button class="pop-icon-btn" id="popSpeakBtn" title="朗读选中表达">🔊</button>
-        <button class="pop-icon-btn" id="popCloseBtn" title="关闭">✕</button>
-      </div>
+  <!-- Floating Two-Stage Selection Bar & Expandable Meaning Card (Zero-Network First Stage) -->
+  <div id="selectionPopover" class="selection-popover compact-bar hidden" role="dialog" aria-label="选词操作浮条">
+    <div class="pop-compact-head">
+      <span class="pop-quick-term" id="popQuickTerm"></span>
+      <button type="button" class="pop-icon-btn pop-close-mini" id="popCloseBtn" title="关闭">✕</button>
     </div>
-    <div class="pop-meaning" id="popMeaningBody">正在结合语境解析释义…</div>
-    <div class="pop-footer">
-      <button class="btn btn-xs btn-primary" id="popSaveCardBtn">＋ 确认存入复习卡</button>
-      <button class="btn btn-xs btn-subtle" id="popEditCardBtn">编辑后入卡</button>
+    <div class="pop-action-bar">
+      <button type="button" class="pop-bar-btn" id="popSpeakBtn" title="朗读选中表达">🔊 朗读</button>
+      <button type="button" class="pop-bar-btn" id="popDictBtn" title="走免费权威词典查词（零 AI 额度）">📖 查词</button>
+      <button type="button" class="pop-bar-btn pop-bar-ai" id="popAiBtn" title="调用大模型结合所在原句深度解析">✦ AI 分析</button>
+      <button type="button" class="pop-bar-btn pop-bar-save" id="popQuickSaveBtn" title="一键存入 SM-2 复习卡">＋ 存卡</button>
+    </div>
+    <div id="popDetailArea" class="pop-detail-area hidden">
+      <div class="pop-header">
+        <div class="pop-term-wrap">
+          <span class="pop-term" id="popTermText"></span>
+          <span class="pop-phonetic" id="popPhoneticText"></span>
+        </div>
+      </div>
+      <div class="pop-meaning" id="popMeaningBody">点击上方「📖 查词」或「✦ AI 分析」按需展开释义</div>
+      <div class="pop-footer">
+        <button type="button" class="btn btn-xs btn-primary" id="popSaveCardBtn">＋ 确认存入复习卡</button>
+        <button type="button" class="btn btn-xs btn-subtle" id="popEditCardBtn">编辑后入卡</button>
+      </div>
     </div>
   </div>
 
@@ -1125,7 +1137,10 @@
         </div>
         <div class="modal-footer space-between">
           <button class="btn btn-subtle" id="randomSpaceBtn">随机生成独立口令</button>
-          <button class="btn btn-primary" id="switchSpaceBtn">切换 / 登录该书房</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-subtle" id="spaceOpenSyncBtn">📱 手机扫码同步</button>
+            <button class="btn btn-primary" id="switchSpaceBtn">切换 / 登录该书房</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1180,47 +1195,76 @@
     </div>
   </div>
 
-  <!-- MODAL 8: Mobile Flashcard Cloud Sync & QR Modal -->
+  <!-- MODAL 8: Full Study-Space Cloud Sync & Dual QR Modal -->
   <div class="modal-backdrop hidden" id="mobileSyncModal">
-    <div class="modal-card modal-md">
+    <div class="modal-card modal-lg">
       <div class="modal-head">
-        <h3>📱 手机随身刷卡 · 云端口令双向同步</h3>
+        <h3>📱 跨端全量同步 · 书房口令双向合并</h3>
         <button class="icon-btn close-modal" data-close="mobileSyncModal">✕</button>
       </div>
       <div class="modal-body">
         <div class="sync-benefits-banner">
-          <div><strong>打开本窗口已自动双向同步，直接扫码即可刷卡：</strong></div>
+          <div><strong>零额外账号 · 一个口令全量双向合并：</strong></div>
           <p style="margin:4px 0 0;font-size:12.5px;line-height:1.6;">
-            ① 每次点开「📱 手机同步」或新增/复习卡片后，系统都会<strong>自动在后台把卡包双向同步到云端</strong>，无需再手动点击；<br/>
-            ② 手机微信扫码打开 <code>/m</code> 专属刷卡页，自动<strong>永久离线缓存到手机</strong>（电脑关机、熄灯或断网都能照常背词发音）；<br/>
-            ③ 手机背完的进度也会自动回传，回到电脑自动合并 SM-2 记忆曲线！
+            ① 统一合并你的<strong>自建/考场导入文章、学习进度、完成足迹与 SM-2 词卡</strong>，手机与电脑随时无缝接续；<br/>
+            ② 电脑本地启动、导入文章、保存足迹或新增/复习词卡后，会自动在后台<strong>静默补推云端</strong>，防止 Render 休眠重部署后丢数据；<br/>
+            ③ 支持两种手机入口：<strong>全站书房直达</strong>（精听精读/刷题/足迹/词卡全套同步）与 <strong><code>/m</code> 离线极速刷卡</strong>（断网也能背词）。
           </p>
         </div>
 
         <div class="field" style="margin-top:12px;">
-          <label>你的专属同步口令（手机和电脑填同一串即可，修改口令后点右侧「↻ 重新同步」）</label>
+          <label>你的专属书房同步口令（手机和电脑用同一串即可，修改后点右侧「↻ 立即全量同步」）</label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <input id="mobileSyncCodeInput" class="input-field" style="flex:1;min-width:160px;" placeholder="例如：ning2026" />
             <button type="button" class="btn btn-subtle" id="randomSyncCodeBtn">随机换码</button>
-            <button type="button" class="btn btn-subtle" id="runCloudSyncBtn">↻ 重新同步</button>
+            <button type="button" class="btn btn-primary" id="runCloudSyncBtn">↻ 立即全量同步</button>
           </div>
           <div class="hint-note" id="mobileSyncStatus" style="margin-top:6px;"></div>
         </div>
 
-        <div class="mobile-qr-stage">
-          <div class="mobile-qr-frame">
-            <img id="mobileSyncQrImg" src="" alt="手机扫码刷卡二维码" />
+        <div class="dual-qr-grid">
+          <div class="qr-card qr-card-primary">
+            <div class="qr-card-head">
+              <span class="badge badge-accent">推荐 · 全站直达</span>
+              <strong>🌐 手机完整书房（精听读 + 刷题 + 足迹 + 词卡）</strong>
+            </div>
+            <div class="qr-card-body">
+              <div class="mobile-qr-frame">
+                <img id="spaceSyncQrImg" src="" alt="手机全站直达二维码" />
+              </div>
+              <div class="mobile-qr-info">
+                <div class="hint-note" style="margin-bottom:8px;">
+                  微信 / 浏览器扫码直登同口令书房（<code>?space=&lt;口令&gt;</code>），自带两段式防误触选词浮条与已同步文章进度。
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-xs btn-primary" id="copySpaceUrlBtn">📋 复制全站直达链接</button>
+                  <a class="btn btn-xs btn-subtle" id="openSpacePreviewLink" href="/" target="_blank" rel="noopener">↗ 新标签打开</a>
+                </div>
+                <div class="hint-note qr-url-line" id="spaceSyncUrlText"></div>
+              </div>
+            </div>
           </div>
-          <div class="mobile-qr-info">
-            <div style="font-weight:700;font-size:14.5px;margin-bottom:4px;">微信 / 浏览器扫左侧二维码，手机立刻开刷</div>
-            <div class="hint-note" style="margin-bottom:10px;">
-              小技巧：手机 Safari / 浏览器打开后点击「添加到主屏幕」，即可像原生免费背词 App 一样全屏运行。
+
+          <div class="qr-card">
+            <div class="qr-card-head">
+              <span class="badge">轻快离线</span>
+              <strong>⚡ 手机离线刷卡页（/m 断网背词）</strong>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-xs btn-subtle" id="copyMobileUrlBtn">📋 复制手机链接</button>
-              <a class="btn btn-xs btn-subtle" id="openMobilePreviewLink" href="/m" target="_blank" rel="noopener">↗ 在新标签页预览</a>
+            <div class="qr-card-body">
+              <div class="mobile-qr-frame">
+                <img id="mobileSyncQrImg" src="" alt="手机离线刷卡二维码" />
+              </div>
+              <div class="mobile-qr-info">
+                <div class="hint-note" style="margin-bottom:8px;">
+                  打开自动永久离线缓存词卡，通勤/熄灯断网照常背词发音；有网时自动双向合并 SM-2 记忆曲线。
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-xs btn-subtle" id="copyMobileUrlBtn">📋 复制刷卡链接</button>
+                  <a class="btn btn-xs btn-subtle" id="openMobilePreviewLink" href="/m" target="_blank" rel="noopener">↗ 新标签预览</a>
+                </div>
+                <div class="hint-note qr-url-line" id="mobileSyncUrlText"></div>
+              </div>
             </div>
-            <div class="hint-note" id="mobileSyncUrlText" style="margin-top:8px;word-break:break-all;font-family:var(--mono);font-size:11.5px;"></div>
           </div>
         </div>
       </div>
@@ -1303,6 +1347,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261229v23"></script>
+  <script src="/static/app.js?v=20261230v24"></script>
 </body>
 </html>

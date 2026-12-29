@@ -73,6 +73,44 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
         "writing_prompt": "用 2~3 句自然口语英文回复：If your group needs to reschedule a booked library study room, how would you politely explain it to the staff?",
         "writing_hint": "I'd like to / open up / ahead / works great",
         "sample_rewrite": "Hi, I booked Room 4A for two fifteen today, but one of our teammates just had a lab conflict. Would it be possible to push our slot back by an hour if another room opens up? I wanted to let you know well ahead of time so someone else can use the space.",
+        "questions": [
+            {
+                "q": "Which study room and time does the woman end up booking?",
+                "q_zh": "女生最终预订了哪间自习室以及什么时间？",
+                "options": [
+                    "A) Room 3B at 2:00 p.m.",
+                    "B) Room 4A at 2:15 p.m.",
+                    "C) Room 4A at 2:00 p.m.",
+                    "D) Room 3B at 4:00 p.m.",
+                ],
+                "answer": 1,
+                "explanation": "管理员指出 Room 3B 两点被占（taken），但 Room 4A 在两点十五（two fifteen）空出来且带智能白板，女生随后确认合适。",
+            },
+            {
+                "q": "How will the woman unlock the study room?",
+                "q_zh": "女生将如何打开这间自习室的门？",
+                "options": [
+                    "A) By leaving her student ID at the front desk for a key.",
+                    "B) By entering a four-digit code sent by email.",
+                    "C) By tapping her student card on the door reader.",
+                    "D) By asking a librarian to open the room in person.",
+                ],
+                "answer": 2,
+                "explanation": "管理员明确回复：Just tap your card on the reader outside the door，无需押证领钥匙。",
+            },
+            {
+                "q": "What should the woman do if her group's plans change?",
+                "q_zh": "如果小组计划有变，女生应该怎么做？",
+                "options": [
+                    "A) Cancel the booking at least one hour in advance.",
+                    "B) Pay a small fine at the library desk.",
+                    "C) Transfer the booking to another room.",
+                    "D) Call the library after four o'clock.",
+                ],
+                "answer": 0,
+                "explanation": "末尾细节考点：remember to cancel at least an hour ahead if your plans change。",
+            },
+        ],
     },
     {
         "id": "listen_02_commute_bike",
@@ -142,6 +180,44 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
         "writing_prompt": "用 2~3 句英文说说你的看法：What is one small change in daily commuting that noticeably improves your mood or focus?",
         "writing_hint": "consistent / take the edge off / routine",
         "sample_rewrite": "Walking the last fifteen minutes to campus instead of waiting for a crowded shuttle has made my mornings much calmer. Not only is my arrival time more consistent, but the fresh air also takes the edge off early-morning grogginess before lectures start.",
+        "questions": [
+            {
+                "q": "Why is the man considering buying an e-bike?",
+                "q_zh": "男生为什么也在考虑买一辆电助力自行车？",
+                "options": [
+                    "A) He wants to climb steep hills for exercise.",
+                    "B) Downtown parking has become very expensive.",
+                    "C) His car broke down last month.",
+                    "D) The subway near his home is under repair.",
+                ],
+                "answer": 1,
+                "explanation": "男生说 mostly because parking downtown now costs almost as much as my lunch（市中心停车费太贵）。",
+            },
+            {
+                "q": "What surprised the woman most about switching to an e-bike?",
+                "q_zh": "改骑电助力车后，最令女生惊喜的是什么？",
+                "options": [
+                    "A) The amount of money she saved on fuel.",
+                    "B) How quickly she lost weight.",
+                    "C) How consistent her daily commute time became.",
+                    "D) How easy it was to ride in heavy rain.",
+                ],
+                "answer": 2,
+                "explanation": "女声用 not A, it was B 强调：the biggest surprise wasn't the money... It was how consistent my commute became（每天稳定 22 分钟）。",
+            },
+            {
+                "q": "How does the woman handle heavy rain in the morning?",
+                "q_zh": "遇到早上大雨时，女生会怎么处理？",
+                "options": [
+                    "A) She works from home instead.",
+                    "B) She drives her car and pays for parking.",
+                    "C) She wears a waterproof coat and rides slowly.",
+                    "D) She takes the subway instead of riding.",
+                ],
+                "answer": 3,
+                "explanation": "结尾直接给出：On heavy rain days I just grab the subway。",
+            },
+        ],
     },
     {
         "id": "listen_03_internship_prep",
@@ -212,6 +288,44 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
         "writing_prompt": "用 2~3 句英文分享一条面试或答辩技巧：Why is showing your thinking process often more persuasive than reciting memorized answers?",
         "writing_hint": "big picture / trade-off / upfront / walk through",
         "sample_rewrite": "In technical interviews, giving the big picture first and explaining key engineering trade-offs shows genuine understanding rather than rote memory. Even when candidates face an unfamiliar question, being upfront and walking the interviewer through how they would test or debug the problem demonstrates reliable judgment.",
+        "questions": [
+            {
+                "q": "What makes the man most worried about his upcoming interview?",
+                "q_zh": "关于即将到来的面试，男生最担心哪一部分？",
+                "options": [
+                    "A) Failing the timed coding test.",
+                    "B) Explaining his lab project clearly without getting lost in details.",
+                    "C) Arriving late to the robotics startup next Wednesday.",
+                    "D) Answering questions about his grades.",
+                ],
+                "answer": 1,
+                "explanation": "男生说 Definitely the project part，一紧张就会直接扎进电路细节（circuit details）而忽略全局框架。",
+            },
+            {
+                "q": "What opening strategy does Clara suggest for presenting the project?",
+                "q_zh": "Clara 建议男生在讲项目时采用怎样的开场策略？",
+                "options": [
+                    "A) Start with a 30-second summary covering problem, trade-off, and result.",
+                    "B) Draw the full circuit diagram on the whiteboard first.",
+                    "C) Memorize all relevant software library syntax in advance.",
+                    "D) Ask the interviewer to read the written report first.",
+                ],
+                "answer": 0,
+                "explanation": "Clara 建议用 30 秒摘要开场：what problem you faced, what trade-off you made, and how you measured the result。",
+            },
+            {
+                "q": "According to Clara, what should the man do if asked about an unfamiliar library?",
+                "q_zh": "按 Clara 的建议，如果被问到不熟悉的库，男生应该怎么做？",
+                "options": [
+                    "A) Change the topic back to his circuit design.",
+                    "B) Guess the syntax to sound confident.",
+                    "C) Be honest about it and walk them through how he would debug or look it up.",
+                    "D) Promise to send an email explanation after the interview.",
+                ],
+                "answer": 2,
+                "explanation": "结尾强调 Always be upfront about it, then walk them through how you'd debug or look it up。",
+            },
+        ],
     },
     {
         "id": "listen_04_museum_guide",
@@ -273,6 +387,44 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
         "writing_prompt": "用 2~3 句英文写一段简短场馆语音提示，提醒访客展区调整与拍照注意事项。",
         "writing_hint": "temporarily / permanent / switch off / beforehand",
         "sample_rewrite": "Welcome to the Science Gallery. Please note that the Robotics Zone has temporarily moved to the second floor while lighting upgrades are underway. Photos are permitted in all permanent halls, provided flashes are switched off to protect sensitive displays.",
+        "questions": [
+            {
+                "q": "Where can visitors see the nineteenth-century wooden lighthouse exhibit today?",
+                "q_zh": "游客今天可以在博物馆的哪个位置看到十九世纪木质灯塔展区？",
+                "options": [
+                    "A) In the East Wing.",
+                    "B) In the main atrium.",
+                    "C) On the outdoor steamship deck.",
+                    "D) Next to the riverside cafe.",
+                ],
+                "answer": 1,
+                "explanation": "因屋顶维修，灯塔展区已从 East Wing 临时迁至 main atrium（中央中庭）。",
+            },
+            {
+                "q": "What is required to join the guided deck tour on the historic steamship?",
+                "q_zh": "参加室外历史蒸汽船甲板导览需要满足什么条件？",
+                "options": [
+                    "A) Buying an extra ticket at the pier.",
+                    "B) Collecting a free timed ticket at the information desk before 11:00.",
+                    "C) Signing up online at least one day beforehand.",
+                    "D) Arriving at the cafe before 4:30 p.m.",
+                ],
+                "answer": 1,
+                "explanation": "导览员提示：pick up a free timed ticket from the information desk before eleven。",
+            },
+            {
+                "q": "Why must visitors turn off their camera flashes inside the halls?",
+                "q_zh": "为什么馆方要求游客在展厅内关闭相机闪光灯？",
+                "options": [
+                    "A) To avoid disturbing guided tour groups.",
+                    "B) To protect historic sea charts from fading.",
+                    "C) Because photography is only allowed in the atrium.",
+                    "D) Because of a private event held in the afternoon.",
+                ],
+                "answer": 1,
+                "explanation": "明确因果句：switch off camera flashes so the old sea charts don't fade（防止古航海图褪色）。",
+            },
+        ],
     },
     {
         "id": "listen_05_cet6_sleep_naps",
@@ -334,6 +486,44 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
         "writing_prompt": "用 2~3 句英文对比一下“午睡 20 分钟”与“下午喝浓咖啡”两种提神方式。",
         "writing_hint": "slump / mask / cut into / groggy",
         "sample_rewrite": "While a late-afternoon coffee can temporarily mask the post-lunch slump, it frequently cuts into deep sleep at night. A brief twenty-minute nap, by contrast, restores alertness and focus naturally without leaving you groggy.",
+        "questions": [
+            {
+                "q": "According to sleep researchers, what causes the drop in alertness around 2:00 p.m.?",
+                "q_zh": "根据睡眠研究者的说法，下午两点左右犯困的根本原因是什么？",
+                "options": [
+                    "A) Eating too little protein at lunch.",
+                    "B) Drinking coffee too early in the morning.",
+                    "C) A natural dip in our internal body clock.",
+                    "D) Sitting in poorly lit offices.",
+                ],
+                "answer": 2,
+                "explanation": "第 2 句指出并非只是午饭吃撑，而是 reflects a natural drop in our internal body clock。",
+            },
+            {
+                "q": "What drawback of drinking coffee late in the afternoon is mentioned?",
+                "q_zh": "文中提到下午晚些时候喝咖啡有什么弊端？",
+                "options": [
+                    "A) It fails to mask drowsiness at all.",
+                    "B) It often reduces deep sleep later that night.",
+                    "C) It slows down reaction speed immediately.",
+                    "D) It makes people wake up groggy at noon.",
+                ],
+                "answer": 1,
+                "explanation": "第 3 句指出 drinking it late in the day often cuts into deep sleep later that night。",
+            },
+            {
+                "q": "Why does the speaker recommend setting an alarm for a 20-minute nap?",
+                "q_zh": "演讲者为什么建议给二十分钟午睡定闹钟？",
+                "options": [
+                    "A) To avoid entering deep sleep, which usually starts after about 30 minutes.",
+                    "B) To leave enough time to drink coffee afterward.",
+                    "C) Because working memory only improves after 30 minutes.",
+                    "D) To keep lunch breaks under half an hour.",
+                ],
+                "answer": 0,
+                "explanation": "结尾点明：wake up before entering deep sleep, which typically begins after about thirty minutes。",
+            },
+        ],
     },
     {
         "id": "listen_06_ielts_part3_survey",
@@ -403,6 +593,44 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
         "writing_prompt": "用 2~3 句英文解释：Why is combining questionnaire data with real behavioral measurement more reliable in campus research?",
         "writing_hint": "pilot test / self-reported / cross-check / factor in",
         "sample_rewrite": "Self-reported questionnaires often suffer from memory bias or social desirability, so relying on them alone can distort findings. Cross-checking survey answers against objective measurements—and factoring in different times of day—produces far more trustworthy evidence.",
+        "questions": [
+            {
+                "q": "What problem did Chloe discover during the pilot test?",
+                "q_zh": "Chloe 在预测试中发现了什么问题？",
+                "options": [
+                    "A) Students gave dishonest answers about meal prices.",
+                    "B) Most students skipped the open-ended questions because the form took too long.",
+                    "C) The dining hall manager refused to distribute the forms.",
+                    "D) Too few students ate at the campus canteen.",
+                ],
+                "answer": 1,
+                "explanation": "Chloe 明确说大多数学生跳过了末尾开放题，因为整份表要填将近 10 分钟（took nearly ten minutes）。",
+            },
+            {
+                "q": "What additional adjustment does the tutor recommend?",
+                "q_zh": "导师进一步提出了哪项调整建议？",
+                "options": [
+                    "A) Keep the original ten-minute questionnaire.",
+                    "B) Collect tray measurements during both lunch and dinner.",
+                    "C) Interview the kitchen staff instead of students.",
+                    "D) Weigh leftovers for two full weeks.",
+                ],
+                "answer": 1,
+                "explanation": "导师提醒：sample both lunch and dinner crowds, since dinner portions tend to be larger。",
+            },
+            {
+                "q": "How does Liam plan to win the dining hall manager's cooperation?",
+                "q_zh": "Liam 打算怎样争取食堂经理的配合？",
+                "options": [
+                    "A) By paying a deposit for placing a scale.",
+                    "B) By asking the tutor to sign an official letter.",
+                    "C) By promising to share a summary of the most frequently wasted dishes.",
+                    "D) By helping clean trays near the dish return.",
+                ],
+                "answer": 2,
+                "explanation": "结尾 Liam 提出：promise to share a summary of which dishes get left behind most often。",
+            },
+        ],
     },
     {
         "id": "listen_07_cet6_lecture_sound",
@@ -464,6 +692,44 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
         "writing_prompt": "用 2~3 句英文总结：How does poor room acoustics silently affect learning, and what practical fix works best?",
         "writing_hint": "bounce / linger / exhausted / cut in half",
         "sample_rewrite": "In classrooms dominated by glass and concrete, lingering echoes force students to expend extra mental energy just to distinguish speech, leaving them exhausted even during straightforward lectures. Installing porous acoustic panels and soft curtains offers a low-cost fix that can cut reverberation nearly in half.",
+        "questions": [
+            {
+                "q": "Why do glass walls and bare concrete floors worsen classroom acoustics?",
+                "q_zh": "为什么玻璃墙和裸露混凝土地面会让教室声学效果变差？",
+                "options": [
+                    "A) They absorb too much of the lecturer's voice.",
+                    "B) Hard surfaces bounce sound waves around and create lingering echoes.",
+                    "C) They block natural light in the back rows.",
+                    "D) They are too expensive to clean regularly.",
+                ],
+                "answer": 1,
+                "explanation": "第 2 句指出 hard surfaces bounce sound waves around like a pinball，导致混响回声久留。",
+            },
+            {
+                "q": "According to the speaker, why might students feel exhausted even after an easy lecture?",
+                "q_zh": "按主讲人的解释，为什么内容并不难的课听完也可能让人精疲力竭？",
+                "options": [
+                    "A) Back-row students spend extra mental energy decoding consonants amid echo.",
+                    "B) Lecture halls are usually too warm and crowded.",
+                    "C) Professors speak much faster in open-plan rooms.",
+                    "D) Students have to take notes without desks.",
+                ],
+                "answer": 0,
+                "explanation": "第 3~4 句说明隐性脑力消耗来自在回声干扰下努力辨认辅音（decoding consonant sounds）。",
+            },
+            {
+                "q": "What practical solution does the speaker propose at the end?",
+                "q_zh": "主讲人在结尾提出了什么切实可行的改善办法？",
+                "options": [
+                    "A) Rebuilding lecture halls with wooden floors.",
+                    "B) Installing microphones at every student desk.",
+                    "C) Adding porous ceiling panels and fabric curtains to cut reverberation.",
+                    "D) Limiting class sizes to half their current capacity.",
+                ],
+                "answer": 2,
+                "explanation": "结尾给出低成本方案：adding porous ceiling panels and fabric curtains can cut reverberation nearly in half。",
+            },
+        ],
     },
     {
         "id": "listen_08_ielts_part4_mangroves",
@@ -525,5 +791,43 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
         "writing_prompt": "用 2~3 句英文概括红树林相比混凝土海堤的两大生态优势。",
         "writing_hint": "tangled / coastal flooding / lock away / restoration",
         "sample_rewrite": "Unlike rigid concrete seawalls, mangrove forests cushion storm waves with their tangled root systems while offering a far lower-cost defense against coastal flooding. Moreover, their waterlogged soils lock away up to four times more carbon per hectare than tropical rainforests, making community-led restoration a double win.",
+        "questions": [
+            {
+                "q": "How do mangroves survive in salty tidal mud?",
+                "q_zh": "红树林是如何适应含盐潮汐泥滩环境的？",
+                "options": [
+                    "A) By storing fresh rainwater inside their trunks.",
+                    "B) By filtering salt through their roots and expelling the rest via leaf pores.",
+                    "C) By growing only during low-salt winter seasons.",
+                    "D) By absorbing salt directly into their wooden bark.",
+                ],
+                "answer": 1,
+                "explanation": "第 2 句指出 filtering salt out through their roots and expelling the rest through tiny pores on their leaves。",
+            },
+            {
+                "q": "How much carbon can a hectare of mangroves lock away compared with a tropical rainforest?",
+                "q_zh": "与热带雨林相比，一公顷红树林能封存多少碳？",
+                "options": [
+                    "A) About half as much.",
+                    "B) Roughly the same amount.",
+                    "C) Up to four times more.",
+                    "D) Nearly ten times more.",
+                ],
+                "answer": 2,
+                "explanation": "第 4 句数字考点：up to four times more carbon than a tropical rainforest。",
+            },
+            {
+                "q": "What major threat to global mangrove belts is mentioned in the lecture?",
+                "q_zh": "讲座提到全球红树林带面临的主要破坏原因是什么？",
+                "options": [
+                    "A) Nearly a third have been cleared for shrimp farms.",
+                    "B) Concrete seawalls blocked ocean tides.",
+                    "C) Rising winter frost damaged young leaves.",
+                    "D) Urban tourism polluted coastal estuaries.",
+                ],
+                "answer": 0,
+                "explanation": "结尾句：nearly a third of global mangrove belts have been cleared for shrimp farms over recent decades。",
+            },
+        ],
     },
 ]

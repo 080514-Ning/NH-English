@@ -1,6 +1,25 @@
 /* NH English — Frontend Application (Desktop + Mobile Full Studio) */
 
+function sanitizeClientSpace(raw) {
+  return String(raw || "")
+    .trim()
+    .replace(/[^A-Za-z0-9_\-\u4e00-\u9fff]/g, "")
+    .slice(0, 40);
+}
+
+let _enteredSpaceFromUrl = "";
+
 function resolveInitialSpace() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const urlSpace = sanitizeClientSpace(params.get("space"));
+    if (urlSpace && urlSpace.length >= 2) {
+      _enteredSpaceFromUrl = urlSpace;
+      localStorage.setItem("nh_user_space", urlSpace);
+      localStorage.setItem("nh_mobile_sync_code", urlSpace);
+      return urlSpace;
+    }
+  } catch (_) {}
   const saved = localStorage.getItem("nh_user_space");
   if (saved && saved.trim()) return saved.trim();
   const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
@@ -304,6 +323,16 @@ async function init() {
     syncContextualTips();
     renderStarterChecklist();
     maybeShowWelcomeGuide();
+
+    if (_enteredSpaceFromUrl) {
+      showToast(`📚 已通过专属口令直达书房：${_enteredSpaceFromUrl}`, 3200);
+    }
+
+    // Desktop local startup silent cloud sync (protects against Render sleep/redeploy & pulls phone updates)
+    const isLocalHost = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+    if (isLocalHost) {
+      setTimeout(() => runSilentFullCloudSync({ refreshOnPull: true }), 1800);
+    }
   } catch (err) {
     showToast("初始化失败：" + err.message, 4000);
   }
@@ -2300,7 +2329,13 @@ function renderHighlightTray(trayKey, contextKey) {
 }
 
 function hideSelectionPopover() {
-  $("#selectionPopover").classList.add("hidden");
+  const pop = $("#selectionPopover");
+  if (!pop) return;
+  pop.classList.add("hidden");
+  pop.classList.add("compact-bar");
+  $("#popDetailArea")?.classList.add("hidden");
+  $("#popDictBtn")?.classList.remove("active");
+  $("#popAiBtn")?.classList.remove("active");
 }
 
 function findLocalVocabMatch(selectedText) {
@@ -2515,7 +2550,7 @@ function resolveHighlightContainer(sel, range) {
   return null;
 }
 
-async function openSelectionPopoverAt({ text, contextSentence, meta, rect, allowLocalVocab }) {
+function openSelectionPopoverAt({ text, contextSentence, meta, rect, allowLocalVocab }) {
   const reqId = (state.selectedHighlight.reqId || 0) + 1;
   state.selectedHighlight = {
     text,
@@ -2525,59 +2560,116 @@ async function openSelectionPopoverAt({ text, contextSentence, meta, rect, allow
     trayKey: meta.trayKey,
     discipline: meta.discipline,
     passageId: meta.passageId,
+    allowLocalVocab: Boolean(allowLocalVocab),
+    activeMode: "",
     draft: null,
     reqId,
   };
 
   const pop = $("#selectionPopover");
-  const halfW = Math.min(185, Math.floor(window.innerWidth * 0.46));
-  const centerX = Math.max(halfW + 8, Math.min(window.innerWidth - halfW - 8, rect.left + rect.width / 2));
-  const showBelow = rect.top < 220;
-  pop.classList.toggle("below", showBelow);
-  pop.style.left = `${centerX}px`;
-  const rawTop = showBelow ? rect.bottom : rect.top;
-  const clampedTop = showBelow
-    ? Math.min(window.innerHeight - 190, Math.max(20, rawTop))
-    : Math.max(190, Math.min(window.innerHeight - 24, rawTop));
-  pop.style.top = `${clampedTop}px`;
+  const isMobile = window.innerWidth <= 640;
+  pop.classList.add("compact-bar");
+  $("#popDetailArea")?.classList.add("hidden");
+  $("#popDictBtn")?.classList.remove("active");
+  $("#popAiBtn")?.classList.remove("active");
 
-  $("#popTermText").textContent = text;
-  $("#popPhoneticText").textContent = "";
-  const bodyEl = $("#popMeaningBody");
-  const saveBtn = $("#popSaveCardBtn");
-  saveBtn.textContent = "＋ 确认存入复习卡";
-  saveBtn.disabled = false;
-  pop.classList.remove("hidden");
-
-  // 1. Instant 0ms match against current passage's built-in vocab (when in daily reading/listening)
-  const localMatch = allowLocalVocab ? findLocalVocabMatch(text) : null;
-  if (localMatch) {
-    state.selectedHighlight.draft = {
-      ...localMatch,
-      tag: localMatch.tag || meta.defaultTag || "Highlight",
-    };
-    $("#popPhoneticText").textContent = localMatch.phonetic || "";
-    bodyEl.classList.remove("loading");
-    bodyEl.textContent = localMatch.back;
-    return;
+  if (isMobile) {
+    pop.classList.remove("below");
+    pop.style.left = "";
+    pop.style.top = "";
+  } else {
+    const halfW = Math.min(196, Math.floor(window.innerWidth * 0.46));
+    const centerX = Math.max(halfW + 8, Math.min(window.innerWidth - halfW - 8, rect.left + rect.width / 2));
+    const showBelow = rect.top < 150;
+    pop.classList.toggle("below", showBelow);
+    pop.style.left = `${centerX}px`;
+    const rawTop = showBelow ? rect.bottom : rect.top;
+    const clampedTop = showBelow
+      ? Math.min(window.innerHeight - 120, Math.max(20, rawTop))
+      : Math.max(120, Math.min(window.innerHeight - 24, rawTop));
+    pop.style.top = `${clampedTop}px`;
   }
 
-  // 2. Single word -> authoritative dictionary first; phrases/sentences -> contextual AI explanation
-  const isSingleWordSel = /^[A-Za-z]+(?:[-'][A-Za-z]+)*$/.test(text);
+  if ($("#popQuickTerm")) $("#popQuickTerm").textContent = text;
+  if ($("#popTermText")) $("#popTermText").textContent = text;
+  if ($("#popPhoneticText")) $("#popPhoneticText").textContent = "";
+  const quickSaveBtn = $("#popQuickSaveBtn");
+  if (quickSaveBtn) {
+    quickSaveBtn.textContent = "＋ 存卡";
+    quickSaveBtn.disabled = false;
+  }
+  const saveBtn = $("#popSaveCardBtn");
+  if (saveBtn) {
+    saveBtn.textContent = "＋ 确认存入复习卡";
+    saveBtn.disabled = false;
+  }
+  pop.classList.remove("hidden");
+}
+
+async function triggerSelectionLookup(mode) {
+  const hl = state.selectedHighlight;
+  if (!hl || !hl.text) return;
+  const reqId = (hl.reqId || 0) + 1;
+  hl.reqId = reqId;
+  hl.activeMode = mode;
+
+  const pop = $("#selectionPopover");
+  const detailArea = $("#popDetailArea");
+  const bodyEl = $("#popMeaningBody");
+  const saveBtn = $("#popSaveCardBtn");
+  pop.classList.remove("compact-bar");
+  detailArea?.classList.remove("hidden");
+  $("#popDictBtn")?.classList.toggle("active", mode === "dict");
+  $("#popAiBtn")?.classList.toggle("active", mode === "ai");
+
+  // Re-clamp vertical position on desktop so expanded card stays inside viewport
+  if (window.innerWidth > 640 && pop.style.top) {
+    const curTop = parseFloat(pop.style.top) || 200;
+    const isBelow = pop.classList.contains("below");
+    if (isBelow && curTop > window.innerHeight - 240) {
+      pop.style.top = `${Math.max(40, window.innerHeight - 240)}px`;
+    } else if (!isBelow && curTop < 250) {
+      pop.style.top = `${Math.min(window.innerHeight - 40, 250)}px`;
+    }
+  }
+
+  $("#popTermText").textContent = hl.text;
+  $("#popPhoneticText").textContent = "";
+  saveBtn.textContent = "＋ 确认存入复习卡";
+
+  // Mode "dict": check 0ms local passage vocab first (zero network, zero AI quota)
+  if (mode === "dict" && hl.allowLocalVocab) {
+    const localMatch = findLocalVocabMatch(hl.text);
+    if (localMatch) {
+      hl.draft = {
+        ...localMatch,
+        tag: localMatch.tag || hl.defaultTag || "Highlight",
+        dict_source: "本文精读词汇",
+      };
+      $("#popTermText").textContent = hl.draft.front;
+      $("#popPhoneticText").textContent = `${hl.draft.phonetic || ""} · 📖 本文精读词汇`.replace(/^\s*·\s*/, "");
+      bodyEl.classList.remove("loading");
+      bodyEl.textContent = hl.draft.back;
+      saveBtn.disabled = false;
+      return;
+    }
+  }
+
   bodyEl.classList.add("loading");
-  bodyEl.textContent = isSingleWordSel
-    ? "正在检索权威词典（牛津风格双解）…"
-    : effectiveHasApiKey()
-      ? "正在结合本句语境精讲短语/句意…"
-      : "正在通过免费词典查询基础释义…";
+  bodyEl.textContent =
+    mode === "dict"
+      ? "正在检索免费权威英汉词典（不消耗 AI 额度）…"
+      : "正在调用 AI 结合所在原句深度解析…";
   saveBtn.disabled = true;
+
   try {
     const res = await api("/api/cards/explain", {
       method: "POST",
       body: JSON.stringify({
-        expression: text,
-        context_sentence: state.selectedHighlight.context,
-        discipline: meta.discipline || "General Academic",
+        expression: hl.text,
+        context_sentence: hl.context,
+        discipline: hl.discipline || "General Academic",
+        mode,
       }),
     });
     if (state.selectedHighlight.reqId !== reqId) return;
@@ -2586,28 +2678,118 @@ async function openSelectionPopoverAt({ text, contextSentence, meta, rect, allow
     const resolvedTag =
       d.tag && !genericTags.has(d.tag)
         ? d.tag
-        : state.selectedHighlight.defaultTag || d.tag || "Highlight";
+        : hl.defaultTag || d.tag || "Highlight";
     state.selectedHighlight.draft = {
-      front: d.front || text,
+      front: d.front || hl.text,
       phonetic: d.phonetic || "",
       back: d.back || "",
       tag: resolvedTag,
-      context_sentence: d.context_sentence || state.selectedHighlight.context,
-      dict_source: d.dict_source || "",
+      context_sentence: d.context_sentence || hl.context,
+      dict_source: d.dict_source || (mode === "ai" ? "AI 语境深析" : "免费词典"),
+      fallback: Boolean(res.fallback),
     };
     $("#popTermText").textContent = state.selectedHighlight.draft.front;
     const phText = state.selectedHighlight.draft.phonetic || "";
-    const srcBadge = state.selectedHighlight.draft.dict_source ? ` · 📖 ${state.selectedHighlight.draft.dict_source}` : "";
-    $("#popPhoneticText").textContent = `${phText}${srcBadge}`.trim();
+    const badgeIcon = res.ai_used ? "✦" : "📖";
+    const srcText = state.selectedHighlight.draft.dict_source
+      ? `${badgeIcon} ${state.selectedHighlight.draft.dict_source}`
+      : "";
+    $("#popPhoneticText").textContent = [phText, srcText].filter(Boolean).join(" · ");
     bodyEl.classList.remove("loading");
     bodyEl.textContent = state.selectedHighlight.draft.back || "已识别表达，点击下方可存入复习卡";
-    saveBtn.disabled = false;
+    saveBtn.disabled = Boolean(res.fallback && !state.selectedHighlight.draft.back);
   } catch (err) {
     if (state.selectedHighlight.reqId !== reqId) return;
     bodyEl.classList.remove("loading");
     bodyEl.textContent = `暂未查到释义（${err.message}），可点击「编辑后入卡」手动记录`;
     saveBtn.disabled = true;
   }
+}
+
+async function handleQuickSaveFromBar() {
+  const hl = state.selectedHighlight;
+  if (!hl || !hl.text) return;
+  const quickBtn = $("#popQuickSaveBtn");
+
+  // 1. Reuse existing draft or 0ms local vocab if ready
+  let draft = hl.draft && hl.draft.back && !hl.draft.fallback ? hl.draft : null;
+  if (!draft && hl.allowLocalVocab) {
+    const localMatch = findLocalVocabMatch(hl.text);
+    if (localMatch && localMatch.back) {
+      draft = {
+        ...localMatch,
+        tag: localMatch.tag || hl.defaultTag || "Highlight",
+      };
+      hl.draft = draft;
+    }
+  }
+
+  // 2. Otherwise fetch zero-AI-quota free dictionary definition first
+  if (!draft) {
+    if (quickBtn) {
+      quickBtn.disabled = true;
+      quickBtn.textContent = "查词中…";
+    }
+    try {
+      const res = await api("/api/cards/explain", {
+        method: "POST",
+        body: JSON.stringify({
+          expression: hl.text,
+          context_sentence: hl.context,
+          discipline: hl.discipline || "General Academic",
+          mode: "dict",
+        }),
+      });
+      const d = res.draft || {};
+      if (d.back && !res.fallback) {
+        const genericTags = new Set(["", "Vocabulary", "Highlight"]);
+        draft = {
+          front: d.front || hl.text,
+          phonetic: d.phonetic || "",
+          back: d.back,
+          tag: d.tag && !genericTags.has(d.tag) ? d.tag : hl.defaultTag || d.tag || "Highlight",
+          context_sentence: d.context_sentence || hl.context,
+        };
+        hl.draft = draft;
+      }
+    } catch (_) {
+      // Fall through to manual edit modal
+    } finally {
+      if (quickBtn) {
+        quickBtn.disabled = false;
+        quickBtn.textContent = "＋ 存卡";
+      }
+    }
+  }
+
+  if (!draft || !draft.back) {
+    $("#popEditCardBtn")?.click();
+    return;
+  }
+
+  const cardPayload = {
+    front: draft.front || hl.text,
+    back: draft.back,
+    phonetic: draft.phonetic || "",
+    context_sentence: draft.context_sentence || hl.context,
+    tag: draft.tag || hl.defaultTag || "Highlight",
+    passage_id: hl.passageId || "",
+  };
+  const ok = await quickAddCard(cardPayload);
+  if (!ok) return;
+  recordHighlightInSession(hl.contextKey, hl.trayKey, cardPayload);
+  if (quickBtn) {
+    quickBtn.textContent = "✓ 已存卡";
+    quickBtn.disabled = true;
+  }
+  if ($("#popSaveCardBtn")) {
+    $("#popSaveCardBtn").textContent = "✓ 已存入复习卡";
+    $("#popSaveCardBtn").disabled = true;
+  }
+  setTimeout(() => {
+    hideSelectionPopover();
+    if (window.getSelection) window.getSelection().removeAllRanges();
+  }, 600);
 }
 
 async function handleReadingSelection(evt = null) {
@@ -3252,68 +3434,132 @@ function resolveDefaultMobileSyncCode() {
   return generated;
 }
 
-function buildMobileCardsUrl(code) {
+function getCloudSyncBaseUrl() {
   const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
-  const cloudBase = isLocal ? "https://nh-english.onrender.com" : window.location.origin;
-  return `${cloudBase}/m?code=${encodeURIComponent(code)}`;
+  return isLocal ? "https://nh-english.onrender.com" : window.location.origin;
+}
+
+function buildFullSpaceUrl(code) {
+  return `${getCloudSyncBaseUrl()}/?space=${encodeURIComponent(code)}`;
+}
+
+function buildMobileCardsUrl(code) {
+  return `${getCloudSyncBaseUrl()}/m?code=${encodeURIComponent(code)}`;
 }
 
 function refreshMobileSyncQr() {
   const code = ($("#mobileSyncCodeInput")?.value || "").trim() || resolveDefaultMobileSyncCode();
-  const url = buildMobileCardsUrl(code);
-  if ($("#mobileSyncQrImg")) {
-    $("#mobileSyncQrImg").src = `/api/qr.svg?text=${encodeURIComponent(url)}`;
+  const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+  const spaceUrl = buildFullSpaceUrl(code);
+  const mobileUrl = buildMobileCardsUrl(code);
+
+  if ($("#spaceSyncQrImg")) {
+    $("#spaceSyncQrImg").src = `/api/qr.svg?text=${encodeURIComponent(spaceUrl)}`;
   }
-  if ($("#mobileSyncUrlText")) $("#mobileSyncUrlText").textContent = url;
+  if ($("#spaceSyncUrlText")) $("#spaceSyncUrlText").textContent = spaceUrl;
+  if ($("#openSpacePreviewLink")) {
+    $("#openSpacePreviewLink").href = spaceUrl;
+  }
+
+  if ($("#mobileSyncQrImg")) {
+    $("#mobileSyncQrImg").src = `/api/qr.svg?text=${encodeURIComponent(mobileUrl)}`;
+  }
+  if ($("#mobileSyncUrlText")) $("#mobileSyncUrlText").textContent = mobileUrl;
   if ($("#openMobilePreviewLink")) {
-    const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
-    $("#openMobilePreviewLink").href = isLocal ? `/m?code=${encodeURIComponent(code)}` : url;
+    $("#openMobilePreviewLink").href = isLocal ? `/m?code=${encodeURIComponent(code)}` : mobileUrl;
   }
 }
 
 let _silentSyncTimer = null;
+let _silentSyncRunning = false;
+
+async function runSilentFullCloudSync({ refreshOnPull = false } = {}) {
+  const code = (
+    state.mobileSyncCode ||
+    localStorage.getItem("nh_mobile_sync_code") ||
+    (state.userSpace && state.userSpace !== "default" ? state.userSpace : "")
+  ).trim();
+  if (!code || code.length < 2 || _silentSyncRunning) return;
+  const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+  if (!isLocal && code === state.userSpace) {
+    // Already operating directly on the cloud space with the same code
+    return;
+  }
+  _silentSyncRunning = true;
+  try {
+    if (isLocal) {
+      const res = await api("/api/space/cloud-sync", {
+        method: "POST",
+        body: JSON.stringify({ sync_code: code, cloud_base_url: "https://nh-english.onrender.com" }),
+      });
+      if (refreshOnPull && res && res.local_summary) {
+        const ls = res.local_summary;
+        const pulledAnything =
+          (ls.passages_added || 0) +
+            (ls.passages_updated || 0) +
+            (ls.progress_added || 0) +
+            (ls.progress_updated || 0) +
+            (ls.completions_added || 0) +
+            (ls.cards_added || 0) +
+            (ls.cards_updated || 0) >
+          0;
+        if (pulledAnything) {
+          if (res.stats) updateTopStats(res.stats);
+          await loadPassages();
+          if (state.cardsStudioOpen) await loadCards();
+        }
+      }
+    } else {
+      const snap = await api("/api/space/export");
+      await api("/api/space/sync", {
+        method: "POST",
+        body: JSON.stringify({
+          sync_code: code,
+          passages: snap.passages || [],
+          study_progress: snap.study_progress || [],
+          completions: snap.completions || [],
+          cards: snap.cards || [],
+        }),
+      });
+    }
+  } catch (_) {
+    // Silent background sync never interrupts study flow
+  } finally {
+    _silentSyncRunning = false;
+  }
+}
 
 function scheduleSilentCloudSync() {
-  const code = (state.mobileSyncCode || localStorage.getItem("nh_mobile_sync_code") || "").trim();
+  const code = (
+    state.mobileSyncCode ||
+    localStorage.getItem("nh_mobile_sync_code") ||
+    (state.userSpace && state.userSpace !== "default" ? state.userSpace : "")
+  ).trim();
   if (!code || code.length < 2) return;
   clearTimeout(_silentSyncTimer);
-  _silentSyncTimer = setTimeout(async () => {
-    const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
-    try {
-      if (isLocal) {
-        await api("/api/cards/cloud-sync", {
-          method: "POST",
-          body: JSON.stringify({ sync_code: code, cloud_base_url: "https://nh-english.onrender.com" }),
-        });
-      } else {
-        const allRes = await api("/api/cards?due_only=false");
-        await api("/api/cards/sync", {
-          method: "POST",
-          body: JSON.stringify({ sync_code: code, cards: allRes.cards || [] }),
-        });
-      }
-    } catch (_) {
-      // Silent background sync never interrupts study flow
-    }
+  _silentSyncTimer = setTimeout(() => {
+    runSilentFullCloudSync({ refreshOnPull: false });
   }, 2500);
 }
 
 function openMobileSyncModal() {
+  closeUnifiedMenu();
   const code = resolveDefaultMobileSyncCode();
   $("#mobileSyncCodeInput").value = code;
   refreshMobileSyncQr();
   $("#mobileSyncModal").classList.remove("hidden");
   completeStarterTask("review");
-  // Automatically sync immediately upon opening so users never have to remember a second click
+  // Automatically run full space sync upon opening
   runCloudCardSync(false);
 }
 
 async function runCloudCardSync(showErrorToast = true) {
-  const code = $("#mobileSyncCodeInput").value.trim();
+  const code = sanitizeClientSpace($("#mobileSyncCodeInput").value);
   if (code.length < 2) {
     if (showErrorToast) showToast("请输入至少 2 位专属同步口令");
     return;
   }
+  $("#mobileSyncCodeInput").value = code;
   state.mobileSyncCode = code;
   localStorage.setItem("nh_mobile_sync_code", code);
   refreshMobileSyncQr();
@@ -3322,36 +3568,65 @@ async function runCloudCardSync(showErrorToast = true) {
   const st = $("#mobileSyncStatus");
   const orig = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "同步中…";
+  btn.textContent = "全量同步中…";
   st.style.color = "var(--ink-muted)";
-  st.textContent = "☁️ 正在自动双向同步电脑与云端卡包（若云端休眠首次唤醒约需 10 秒，同步完直接扫码即可）…";
+  st.textContent = "☁️ 正在双向合并自建文章、学习进度、完成足迹与 SM-2 词卡（Render 休眠唤醒首次约需 10 秒）…";
 
   const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
   try {
     if (isLocal) {
-      const res = await api("/api/cards/cloud-sync", {
+      const res = await api("/api/space/cloud-sync", {
         method: "POST",
         body: JSON.stringify({ sync_code: code, cloud_base_url: "https://nh-english.onrender.com" }),
       });
-      updateTopStats(res.stats);
+      if (res.stats) updateTopStats(res.stats);
+      await loadPassages();
       await loadCards();
+      const ls = res.local_summary || {};
+      const cs = res.cloud_summary || {};
       st.style.color = "var(--accent)";
-      st.textContent = `✓ 已自动双向同步！本机上传 ${res.pushed_count} 张，从手机合并新增 ${res.local_added} 张 / 更新进度 ${res.local_updated} 张，当前共 ${res.local_total} 张。现在直接扫码即可在手机离线刷卡！`;
-      showToast(`☁️ 已自动同步（共 ${res.local_total} 张卡），微信扫码即可开刷！`, 3200);
+      if (res.fallback_cards_only) {
+        st.textContent = `✓ 云端正在升级全量接口，已先完成词卡双向同步（共 ${ls.cards_total || 0} 张）。`;
+      } else {
+        st.textContent =
+          `✓ 全量书房双向同步完成（口令「${res.sync_code}」）：` +
+          `文章 ${ls.passages_total || 0} 篇（+${ls.passages_added || 0} / 云端+${cs.passages_added || 0}）、` +
+          `进度 ${ls.progress_total || 0} 项、足迹 ${ls.completions_total || 0} 条、` +
+          `词卡 ${ls.cards_total || 0} 张（+${ls.cards_added || 0} / 更新 ${ls.cards_updated || 0}）。扫码即刻全端接续！`;
+      }
+      showToast(`☁️ 全量书房已双向同步（${ls.passages_total || 0} 篇自建 · ${ls.cards_total || 0} 张卡）`, 3400);
     } else {
-      const allRes = await api("/api/cards?due_only=false");
-      const res = await api("/api/cards/sync", {
+      const snap = await api("/api/space/export");
+      const res = await api("/api/space/sync", {
         method: "POST",
-        body: JSON.stringify({ sync_code: code, cards: allRes.cards || [] }),
+        body: JSON.stringify({
+          sync_code: code,
+          passages: snap.passages || [],
+          study_progress: snap.study_progress || [],
+          completions: snap.completions || [],
+          cards: snap.cards || [],
+        }),
       });
+      // Switch active cloud browser space to this sync code so both devices stay in lockstep
+      if (state.userSpace !== res.sync_code) {
+        state.userSpace = res.sync_code;
+        localStorage.setItem("nh_user_space", res.sync_code);
+        updateSpaceUi();
+      }
+      if (res.stats) updateTopStats(res.stats);
+      await loadPassages();
       await loadCards();
+      const s = res.summary || {};
       st.style.color = "var(--accent)";
-      st.textContent = `✓ 已自动同步就绪（口令「${res.sync_code}」，共 ${res.total} 张卡片），手机直接扫下方二维码即可离线背词！`;
-      showToast(`☁️ 已自动同步（共 ${res.total} 张卡），扫码即可开刷！`);
+      st.textContent =
+        `✓ 云端书房「${res.sync_code}」已全量就绪：` +
+        `自建文章 ${s.passages_total || 0} 篇、学习进度 ${s.progress_total || 0} 项、` +
+        `足迹 ${s.completions_total || 0} 条、词卡 ${s.cards_total || 0} 张。扫码即可在另一台设备直达！`;
+      showToast(`☁️ 云端书房「${res.sync_code}」全量同步就绪！`);
     }
   } catch (err) {
     st.style.color = "var(--danger)";
-    st.textContent = "✗ 自动同步暂未连上云端：" + err.message + "（可稍等几秒点右侧「↻ 重新同步」）";
+    st.textContent = "✗ 自动同步暂未连上云端：" + err.message + "（可稍等几秒点右侧「↻ 立即全量同步」）";
     if (showErrorToast) showToast(err.message, 5000);
   } finally {
     btn.disabled = false;
@@ -4088,12 +4363,39 @@ async function importActiveDrillToLibrary() {
   const existingId = findImportedPassageForDrill(item.id);
   if (existingId) {
     await selectPassage(existingId);
+    // Backfill questions automatically if this passage was imported earlier before questions were preserved
+    if ((!state.currentPassage?.questions || !state.currentPassage.questions.length) && (item.questions || []).length) {
+      try {
+        const fixRes = await api("/api/exam-studio/drills/import-to-library", {
+          method: "POST",
+          body: JSON.stringify({
+            drill_id: item.id,
+            exam: item.exam || "cet6",
+            skill: item.skill || "listening",
+            drill_type: item.drill_type || "mcq",
+            section_code: item.section_code || "",
+            difficulty_rank: item.difficulty_rank || 2,
+            title: item.title || "考场精听篇",
+            passage_text: item.passage_text || "",
+            source_note: item.source_note || "",
+            word_bank: item.word_bank || [],
+            para_letters: item.para_letters || [],
+            questions: item.questions || [],
+          }),
+        });
+        if (fixRes.passage) {
+          state.currentPassage = fixRes.passage;
+          renderCurrentPassage();
+          scheduleSilentCloudSync();
+        }
+      } catch (_) {}
+    }
     switchStep("listen");
     return;
   }
 
   btn.disabled = true;
-  btn.textContent = "⏳ 正在生成整句释义并入库…";
+  btn.textContent = "⏳ 正在生成整句释义并导入题目…";
   try {
     const res = await api("/api/exam-studio/drills/import-to-library", {
       method: "POST",
@@ -4108,6 +4410,7 @@ async function importActiveDrillToLibrary() {
         passage_text: item.passage_text || "",
         source_note: item.source_note || "",
         word_bank: item.word_bank || [],
+        para_letters: item.para_letters || [],
         questions: item.questions || [],
       }),
     });
@@ -4117,12 +4420,15 @@ async function importActiveDrillToLibrary() {
       if (res.stats) updateTopStats(res.stats);
       await loadPassages();
       syncDrillAddToLibraryBtn(item);
+      scheduleSilentCloudSync();
+      const qCnt = (saved.questions || []).length;
+      const qTag = qCnt ? `含 ${qCnt} 道配套考题` : "含完整原文";
       showToast(
         res.already_exists
-          ? "该套题已在你的精听库中，再点一次按钮即可直接前往精听！"
+          ? `该套题已在你的精听库中（${qTag}），再点一次按钮即可直接前往精听！`
           : res.ai_enriched
-            ? "✓ 已添加到精听库（含整句中文释义、连读拆解与配套题目），再点即可直达精听！"
-            : `✓ 已离线导入精听库（AI 暂未补全：${res.ai_warning || "可在 02 精读拆句点击一键 AI 解析全篇"}）`,
+            ? `✓ 已添加到精听库（${qTag}、整句中文释义与连读拆解），再点即可直达精听！`
+            : `✓ 已离线导入精听库（${qTag}；AI 暂未补全：${res.ai_warning || "可在 02 精读拆句点击一键 AI 解析全篇"}）`,
         4800
       );
     }
@@ -5730,7 +6036,8 @@ function bindEvents() {
     showToast(`挖空核对完成：${right} / ${total} 准确`);
   });
 
-  // Global Instant Meaning & Highlight-to-Card listeners
+  // Global Two-Stage Selection Bar & Expandable Meaning Card listeners
+  let _selChangeTimer = null;
   document.addEventListener("mouseup", (e) => {
     state.lastPointerPos = { x: e.clientX, y: e.clientY };
     if (e.target.closest("#selectionPopover")) return;
@@ -5738,7 +6045,19 @@ function bindEvents() {
   });
   document.addEventListener("touchend", (e) => {
     if (e.target.closest("#selectionPopover")) return;
-    setTimeout(() => handleReadingSelection(e), 140);
+    setTimeout(() => handleReadingSelection(e), 160);
+  });
+  document.addEventListener("selectionchange", () => {
+    if (window.innerWidth > 640) return;
+    clearTimeout(_selChangeTimer);
+    _selChangeTimer = setTimeout(() => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) return;
+      const cleaned = cleanSelectedExpression(sel.toString());
+      if (cleaned && cleaned !== state.selectedHighlight.text) {
+        handleReadingSelection(null);
+      }
+    }, 300);
   });
   document.addEventListener("mousedown", (e) => {
     if (!e.target.closest("#selectionPopover")) hideSelectionPopover();
@@ -5750,12 +6069,28 @@ function bindEvents() {
   $("#popCloseBtn").addEventListener("click", (e) => {
     e.stopPropagation();
     hideSelectionPopover();
+    if (window.getSelection) window.getSelection().removeAllRanges();
   });
 
   $("#popSpeakBtn").addEventListener("click", (e) => {
     e.stopPropagation();
     const target = state.selectedHighlight.draft?.front || state.selectedHighlight.text;
     if (target) speakText(target);
+  });
+
+  $("#popDictBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    triggerSelectionLookup("dict");
+  });
+
+  $("#popAiBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    triggerSelectionLookup("ai");
+  });
+
+  $("#popQuickSaveBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    handleQuickSaveFromBar();
   });
 
   $("#popEditCardBtn").addEventListener("click", (e) => {
@@ -5817,6 +6152,7 @@ function bindEvents() {
       updateStepperDots(res.progress);
       updateTopStats(res.stats);
       loadPassages();
+      scheduleSilentCloudSync();
     }
     switchStep("read");
   });
@@ -5831,6 +6167,7 @@ function bindEvents() {
       updateStepperDots(res.progress);
       updateTopStats(res.stats);
       loadPassages();
+      scheduleSilentCloudSync();
     }
     switchStep("write");
   });
@@ -5996,6 +6333,7 @@ function bindEvents() {
       updateStepperDots(p.progress);
       updateTopStats(res.stats);
       loadPassages();
+      scheduleSilentCloudSync();
       showToast("AI 精批完成！");
     } catch (err) {
       showToast(err.message, 4500);
@@ -6029,6 +6367,15 @@ function bindEvents() {
   if ($("#openMobileSyncBtn")) {
     $("#openMobileSyncBtn").addEventListener("click", openMobileSyncModal);
   }
+  if ($("#openMobileSyncFromMenuBtn")) {
+    $("#openMobileSyncFromMenuBtn").addEventListener("click", openMobileSyncModal);
+  }
+  if ($("#spaceOpenSyncBtn")) {
+    $("#spaceOpenSyncBtn").addEventListener("click", () => {
+      $("#spaceModal")?.classList.add("hidden");
+      openMobileSyncModal();
+    });
+  }
   if ($("#mobileSyncCodeInput")) {
     $("#mobileSyncCodeInput").addEventListener("input", refreshMobileSyncQr);
   }
@@ -6045,13 +6392,25 @@ function bindEvents() {
   if ($("#runCloudSyncBtn")) {
     $("#runCloudSyncBtn").addEventListener("click", () => runCloudCardSync(true));
   }
+  if ($("#copySpaceUrlBtn")) {
+    $("#copySpaceUrlBtn").addEventListener("click", async () => {
+      const url = $("#spaceSyncUrlText")?.textContent || "";
+      if (!url) return;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast("📋 已复制手机全站直达链接，发到微信打开即可直登同书房！");
+      } catch (_) {
+        showToast("链接：" + url, 4000);
+      }
+    });
+  }
   if ($("#copyMobileUrlBtn")) {
     $("#copyMobileUrlBtn").addEventListener("click", async () => {
       const url = $("#mobileSyncUrlText")?.textContent || "";
       if (!url) return;
       try {
         await navigator.clipboard.writeText(url);
-        showToast("📋 已复制手机刷卡链接，发到微信打开即可！");
+        showToast("📋 已复制手机离线刷卡链接，发到微信打开即可！");
       } catch (_) {
         showToast("链接：" + url, 4000);
       }
@@ -6322,6 +6681,7 @@ function bindEvents() {
       renderSpeakingReport(res.record.feedback, res.record.prompt_title);
       if (res.stats) updateTopStats(res.stats);
       await loadExamHistory();
+      scheduleSilentCloudSync();
       $("#speakingReportBox").scrollIntoView({ behavior: "smooth", block: "start" });
       showToast("雅思口语四维成绩单已生成，并自动同步至「📜 足迹」！");
     } catch (err) {
@@ -6498,6 +6858,7 @@ function bindEvents() {
         }),
       });
       if (compRes.stats) updateTopStats(compRes.stats);
+      scheduleSilentCloudSync();
       const saveBtn = $("#saveDrillDoneBtn");
       if (saveBtn) {
         saveBtn.classList.remove("btn-warm");
@@ -6552,6 +6913,7 @@ function bindEvents() {
       dismissContextTip("exam");
       completeStarterTask("exam");
       await loadExamHistory();
+      scheduleSilentCloudSync();
       showToast("考官级精批完成，已自动存入本板块历史档案与「📜 足迹」！");
     } catch (err) {
       showToast(err.message, 4500);
@@ -6570,13 +6932,17 @@ function bindEvents() {
     $("#spaceCodeInput").value = `reader_${Math.random().toString(36).slice(2, 8)}`;
   });
   $("#switchSpaceBtn").addEventListener("click", async () => {
-    const raw = $("#spaceCodeInput").value.trim();
+    const raw = sanitizeClientSpace($("#spaceCodeInput").value);
     if (!raw) {
       showToast("请输入有效的书房口令");
       return;
     }
     state.userSpace = raw;
     localStorage.setItem("nh_user_space", raw);
+    if (raw !== "default") {
+      state.mobileSyncCode = raw;
+      localStorage.setItem("nh_mobile_sync_code", raw);
+    }
     updateSpaceUi();
     $("#spaceModal").classList.add("hidden");
     state.bootstrap = await api("/api/bootstrap");
@@ -6652,6 +7018,7 @@ function bindEvents() {
       await loadPassages();
       await selectPassage(res.passage.id);
       switchStep("listen");
+      scheduleSilentCloudSync();
       showToast(`已生成「${topic}」专属精读短文！`);
     } catch (err) {
       showToast(err.message, 5000);
@@ -6691,6 +7058,7 @@ function bindEvents() {
       await selectPassage(res.passage.id);
       state.expandedSentenceIdx = 0;
       switchStep("read");
+      scheduleSilentCloudSync();
       const sentCnt = (res.passage.sentences || []).length;
       const vocabCnt = (res.passage.vocab || []).length;
       if (res.ai_parsed) {
@@ -6726,6 +7094,7 @@ function bindEvents() {
         state.expandedSentenceIdx = 0;
         renderCurrentPassage();
         await loadPassages();
+        scheduleSilentCloudSync();
         const extra = res.ai_warning ? `（${res.ai_warning}）` : "";
         showToast(`✓ AI 已完成全篇 ${(res.passage.sentences || []).length} 句精读拆解与词卡提取！${extra}`, 4200);
       }
@@ -6965,6 +7334,7 @@ async function saveCompletionRecord(payload, triggerBtn = null) {
       triggerBtn.textContent = "✓ 已保存至足迹";
       triggerBtn.disabled = false;
     }
+    scheduleSilentCloudSync();
     const labelMap = {
       daily_listen: "01 精听跟读",
       daily_read: "02 精读拆句",

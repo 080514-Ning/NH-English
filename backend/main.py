@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 import uuid
@@ -38,6 +39,7 @@ from .llm_service import (
     get_public_free_status,
     grade_exam_submission,
     grade_writing,
+    normalize_drill_questions,
     parse_custom_text,
     reparse_existing_passage,
     score_shadowing_pronunciation,
@@ -116,6 +118,7 @@ class ExplainSelectionPayload(BaseModel):
     expression: str = Field(..., min_length=1, max_length=300)
     context_sentence: str = ""
     discipline: str = "General Academic"
+    mode: str = Field(default="auto", pattern="^(dict|ai|auto)$")
 
 
 class WritingGradePayload(BaseModel):
@@ -236,6 +239,19 @@ class CloudCardSyncPayload(BaseModel):
     cloud_base_url: str = "https://nh-english.onrender.com"
 
 
+class SpaceSyncPayload(BaseModel):
+    sync_code: str = Field(..., min_length=2, max_length=40)
+    passages: list[dict[str, Any]] = Field(default_factory=list)
+    study_progress: list[dict[str, Any]] = Field(default_factory=list)
+    completions: list[dict[str, Any]] = Field(default_factory=list)
+    cards: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CloudSpaceSyncPayload(BaseModel):
+    sync_code: str = Field(..., min_length=2, max_length=40)
+    cloud_base_url: str = "https://nh-english.onrender.com"
+
+
 class TtsLongPayload(BaseModel):
     text: str = Field(..., min_length=1, max_length=8000)
     voice: str = Field(default="en-GB-LibbyNeural")
@@ -271,6 +287,7 @@ class DrillImportToLibraryPayload(BaseModel):
     passage_text: str = Field(..., min_length=10, max_length=12000)
     source_note: str = ""
     word_bank: list[str] = Field(default_factory=list)
+    para_letters: list[str] = Field(default_factory=list)
     questions: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -592,25 +609,62 @@ async def api_explain_selection(
     x_llm_model: str | None = Header(default=None),
 ) -> dict[str, Any]:
     override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    mode = payload.mode if payload.mode in ("dict", "ai", "auto") else "auto"
+    norm_expr = " ".join(payload.expression.strip().lower().split())
+    ctx_sig = hashlib.md5(payload.context_sentence.strip().lower().encode("utf-8")).hexdigest()[:8] if payload.context_sentence.strip() else "noctx"
+    is_single = bool(re.fullmatch(r"[A-Za-z]+(?:[-'][A-Za-z]+)*", payload.expression.strip().strip(".,;:!?\"'()[]{}“”‘’—–")))
+
     try:
-        cached = db.get_cached_expression(payload.expression)
-        is_single = bool(re.fullmatch(r"[A-Za-z]+(?:[-'][A-Za-z]+)*", payload.expression.strip().strip(".,;:!?\"'()[]{}“”‘’—–")))
-        if cached and (not is_single or cached.get("dict_source")):
+        cached: dict[str, Any] | None = None
+        if mode == "dict":
+            cached = db.get_cached_expression(f"dict::{norm_expr}")
+            if not cached:
+                legacy = db.get_cached_expression(payload.expression)
+                if legacy and legacy.get("dict_source") and not legacy.get("ai_used"):
+                    cached = legacy
+        elif mode == "ai":
+            cached = db.get_cached_expression(f"ai::{norm_expr}::{ctx_sig}")
+        else:
+            legacy = db.get_cached_expression(payload.expression)
+            if legacy and (not is_single or legacy.get("dict_source")):
+                cached = legacy
+
+        if cached:
             result = dict(cached)
             if payload.context_sentence and not result.get("context_sentence"):
                 result["context_sentence"] = payload.context_sentence
-            return {"draft": result, "cached": True}
+            return {
+                "draft": result,
+                "cached": True,
+                "mode": mode,
+                "ai_used": bool(result.get("ai_used", mode == "ai")),
+            }
 
         card_draft = await explain_selected_expression(
             expression=payload.expression,
             context_sentence=payload.context_sentence,
             discipline=payload.discipline,
             llm_override=override,
+            mode=mode,
         )
         is_fallback = bool(card_draft.pop("_is_fallback", False))
+        ai_used = bool(card_draft.get("ai_used", False))
         if not is_fallback:
-            db.save_cached_expression(payload.expression, card_draft)
-        return {"draft": card_draft, "cached": False, "fallback": is_fallback}
+            if mode == "dict":
+                db.save_cached_expression(f"dict::{norm_expr}", card_draft)
+                if is_single:
+                    db.save_cached_expression(payload.expression, card_draft)
+            elif mode == "ai":
+                db.save_cached_expression(f"ai::{norm_expr}::{ctx_sig}", card_draft)
+            else:
+                db.save_cached_expression(payload.expression, card_draft)
+        return {
+            "draft": card_draft,
+            "cached": False,
+            "fallback": is_fallback,
+            "mode": mode,
+            "ai_used": ai_used,
+        }
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -886,6 +940,132 @@ async def api_cloud_sync_cards(
     }
 
 
+@app.get("/api/space/export")
+def api_export_space(
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    """Export current user-space full snapshot (custom passages, study progress, completions, SM-2 cards)."""
+    space = db.sanitize_space(x_user_space)
+    return db.export_space_snapshot(user_space=space)
+
+
+@app.post("/api/space/sync")
+def api_sync_space(payload: SpaceSyncPayload) -> dict[str, Any]:
+    """Full idempotent study-space merge covering custom passages, study progress, completions, and SM-2 cards."""
+    sync_space = db.sanitize_space(payload.sync_code)
+    result = db.merge_space_snapshot(
+        {
+            "passages": payload.passages,
+            "study_progress": payload.study_progress,
+            "completions": payload.completions,
+            "cards": payload.cards,
+        },
+        user_space=sync_space,
+    )
+    return result
+
+
+@app.post("/api/space/cloud-sync")
+async def api_cloud_sync_space(
+    payload: CloudSpaceSyncPayload,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    """Local desktop backend relays full study-space snapshot to/from Render cloud /api/space/sync and merges back locally."""
+    local_space = db.sanitize_space(x_user_space)
+    sync_code = db.sanitize_space(payload.sync_code)
+    cloud_base = (payload.cloud_base_url or "https://nh-english.onrender.com").strip().rstrip("/")
+    if not cloud_base.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="云端中转地址必须以 http:// 或 https:// 开头")
+
+    local_snap = db.export_space_snapshot(user_space=local_space)
+    is_loopback = any(h in cloud_base.lower() for h in ("127.0.0.1", "localhost"))
+    try:
+        async with httpx.AsyncClient(
+            timeout=45.0,
+            follow_redirects=True,
+            trust_env=not is_loopback,
+        ) as client:
+            resp = await client.post(
+                f"{cloud_base}/api/space/sync",
+                json={
+                    "sync_code": sync_code,
+                    "passages": local_snap["passages"],
+                    "study_progress": local_snap["study_progress"],
+                    "completions": local_snap["completions"],
+                    "cards": local_snap["cards"],
+                },
+            )
+            if resp.status_code == 404:
+                # Graceful fallback if cloud host has not yet rolled out /api/space/sync
+                card_resp = await client.post(
+                    f"{cloud_base}/api/cards/sync",
+                    json={"sync_code": sync_code, "cards": local_snap["cards"]},
+                )
+                if card_resp.status_code >= 400:
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"云端同步服务返回 HTTP {card_resp.status_code}：{card_resp.text[:160]}",
+                    )
+                card_data = card_resp.json()
+                merged_cards = db.merge_sync_cards(card_data.get("cards") or [], user_space=local_space)
+                return {
+                    "sync_code": sync_code,
+                    "fallback_cards_only": True,
+                    "space_url": f"{cloud_base}/?space={sync_code}",
+                    "mobile_url": f"{cloud_base}/m?code={sync_code}",
+                    "pushed": {
+                        "passages": len(local_snap["passages"]),
+                        "study_progress": len(local_snap["study_progress"]),
+                        "completions": len(local_snap["completions"]),
+                        "cards": len(local_snap["cards"]),
+                    },
+                    "local_summary": {
+                        "passages_added": 0,
+                        "passages_updated": 0,
+                        "passages_total": len(local_snap["passages"]),
+                        "progress_added": 0,
+                        "progress_updated": 0,
+                        "progress_total": len(local_snap["study_progress"]),
+                        "completions_added": 0,
+                        "completions_total": len(local_snap["completions"]),
+                        "cards_added": merged_cards["added"],
+                        "cards_updated": merged_cards["updated"],
+                        "cards_total": merged_cards["total"],
+                    },
+                    "stats": db.get_stats(user_space=local_space),
+                }
+            if resp.status_code >= 400:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"云端全量同步返回 HTTP {resp.status_code}（若云端刚唤醒请等待 10 秒重试）：{resp.text[:160]}",
+                )
+            cloud_data = resp.json()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"连接云端同步服务（{cloud_base}）超时或失败（Render 免费版休眠首次唤醒可能需 15 秒，请再点一次）：{exc}",
+        ) from exc
+
+    merged_local = db.merge_space_snapshot(cloud_data, user_space=local_space)
+    return {
+        "sync_code": sync_code,
+        "fallback_cards_only": False,
+        "space_url": f"{cloud_base}/?space={sync_code}",
+        "mobile_url": f"{cloud_base}/m?code={sync_code}",
+        "pushed": {
+            "passages": len(local_snap["passages"]),
+            "study_progress": len(local_snap["study_progress"]),
+            "completions": len(local_snap["completions"]),
+            "cards": len(local_snap["cards"]),
+        },
+        "cloud_summary": cloud_data.get("summary") or {},
+        "local_summary": merged_local["summary"],
+        "stats": merged_local["stats"],
+    }
+
+
 @app.get("/api/qr.svg")
 def api_qr_svg(text: str = Query(..., min_length=1, max_length=600)):
     """Pure-Python crisp vector QR code SVG (zero Pillow/PIL dependency)."""
@@ -1075,13 +1255,37 @@ async def api_import_drill_to_library(
     prefix = "listen_drill" if payload.skill == "listening" else "read_drill"
     target_id = f"{prefix}_{safe_did}_{space_sig}"
 
+    drill_dict = payload.model_dump()
+    # Recover questions/word_bank/para_letters from DB or builtin bank if omitted by client
+    if not drill_dict.get("questions"):
+        all_drills = db.list_custom_drills(user_space=space, exam="all", skill="all") + list(BUILTIN_DRILL_SETS)
+        matched_drill = next((d for d in all_drills if d.get("id") == payload.drill_id), None)
+        if matched_drill:
+            drill_dict["questions"] = list(matched_drill.get("questions") or [])
+            if not drill_dict.get("word_bank") and matched_drill.get("word_bank"):
+                drill_dict["word_bank"] = list(matched_drill.get("word_bank") or [])
+            if not drill_dict.get("para_letters") and matched_drill.get("para_letters"):
+                drill_dict["para_letters"] = list(matched_drill.get("para_letters") or [])
+
     existing = db.get_passage(target_id, user_space=space)
     if existing:
+        if not existing.get("questions") and drill_dict.get("questions"):
+            backfilled_qs = normalize_drill_questions(
+                drill_dict.get("questions"),
+                drill_type=str(drill_dict.get("drill_type") or "mcq"),
+                word_bank=drill_dict.get("word_bank"),
+                para_letters=drill_dict.get("para_letters"),
+                limit=12,
+            )
+            if backfilled_qs:
+                existing = db.update_passage_full_analysis(
+                    target_id, {"questions": backfilled_qs}, user_space=space
+                ) or existing
         return {"passage": existing, "already_exists": True, "stats": db.get_stats(user_space=space)}
 
     try:
         built = await build_passage_from_drill(
-            drill=payload.model_dump(),
+            drill=drill_dict,
             llm_override=override,
             user_space=space,
         )
