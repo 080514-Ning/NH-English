@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import re
@@ -14,6 +15,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import book_library_service as book_svc
 from . import database as db
 from .config import (
     ASR_PROVIDER_PRESETS,
@@ -245,6 +247,24 @@ class SpaceSyncPayload(BaseModel):
     study_progress: list[dict[str, Any]] = Field(default_factory=list)
     completions: list[dict[str, Any]] = Field(default_factory=list)
     cards: list[dict[str, Any]] = Field(default_factory=list)
+    books: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class BookOnlineImportPayload(BaseModel):
+    candidate_id: str = ""
+    title: str = ""
+    author: str = ""
+    level_badge: str = ""
+    source_type: str = "remote_epub"
+    source_id: str = ""
+    source_url: str = ""
+    fallback_url: str = ""
+
+
+class BookProgressPayload(BaseModel):
+    current_chapter: int = Field(default=0, ge=0)
+    current_progress: float = Field(default=0.0, ge=0.0, le=1.0)
+    reading_mode: str = Field(default="scroll", pattern="^(scroll|page)$")
 
 
 class CloudSpaceSyncPayload(BaseModel):
@@ -951,7 +971,7 @@ def api_export_space(
 
 @app.post("/api/space/sync")
 def api_sync_space(payload: SpaceSyncPayload) -> dict[str, Any]:
-    """Full idempotent study-space merge covering custom passages, study progress, completions, and SM-2 cards."""
+    """Full idempotent study-space merge covering custom passages, study progress, completions, SM-2 cards, and books."""
     sync_space = db.sanitize_space(payload.sync_code)
     result = db.merge_space_snapshot(
         {
@@ -959,6 +979,7 @@ def api_sync_space(payload: SpaceSyncPayload) -> dict[str, Any]:
             "study_progress": payload.study_progress,
             "completions": payload.completions,
             "cards": payload.cards,
+            "books": payload.books,
         },
         user_space=sync_space,
     )
@@ -993,6 +1014,7 @@ async def api_cloud_sync_space(
                     "study_progress": local_snap["study_progress"],
                     "completions": local_snap["completions"],
                     "cards": local_snap["cards"],
+                    "books": local_snap.get("books") or [],
                 },
             )
             if resp.status_code == 404:
@@ -1059,6 +1081,7 @@ async def api_cloud_sync_space(
             "study_progress": len(local_snap["study_progress"]),
             "completions": len(local_snap["completions"]),
             "cards": len(local_snap["cards"]),
+            "books": len(local_snap.get("books") or []),
         },
         "cloud_summary": cloud_data.get("summary") or {},
         "local_summary": merged_local["summary"],
@@ -1516,6 +1539,225 @@ async def api_listen_shadow_score(
         return result
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+_BOOK_CHAPTER_LOCKS: dict[tuple[str, str, int], asyncio.Lock] = {}
+
+
+def _get_chapter_lock(space: str, book_id: str, chapter_index: int) -> asyncio.Lock:
+    key = (space, book_id, int(chapter_index))
+    lock = _BOOK_CHAPTER_LOCKS.get(key)
+    if lock is None:
+        if len(_BOOK_CHAPTER_LOCKS) > 512:
+            _BOOK_CHAPTER_LOCKS.clear()
+        lock = asyncio.Lock()
+        _BOOK_CHAPTER_LOCKS[key] = lock
+    return lock
+
+
+async def _ensure_book_chapter(
+    space: str,
+    book_id: str,
+    chapter_index: int,
+) -> tuple[dict[str, Any], dict[str, Any], bool]:
+    """Return (book, chapter, was_cached) with per-chapter async dedup lock."""
+    book = db.get_book(book_id, user_space=space)
+    if not book:
+        raise HTTPException(status_code=404, detail="书架中未找到该书籍")
+    total = int(book.get("total_chapters") or len(book.get("toc") or []) or 1)
+    if chapter_index < 0 or chapter_index >= total:
+        raise HTTPException(status_code=404, detail="章节号超出本书范围")
+
+    cached = db.get_book_chapter(book_id, chapter_index, user_space=space)
+    if cached:
+        return book, cached, True
+
+    lock = _get_chapter_lock(space, book_id, chapter_index)
+    async with lock:
+        cached_again = db.get_book_chapter(book_id, chapter_index, user_space=space)
+        if cached_again:
+            return book, cached_again, True
+        try:
+            loaded = await book_svc.load_chapter_on_demand(book, chapter_index)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"按需拉取第 {chapter_index + 1} 章失败：{exc}") from exc
+        saved = db.save_book_chapter(book_id, loaded, user_space=space)
+        refreshed_book = db.get_book(book_id, user_space=space) or book
+        return refreshed_book, saved, False
+
+
+@app.get("/api/books/search")
+async def api_books_search(
+    q: str = Query(default="", max_length=160),
+    limit: int = Query(default=8, ge=1, le=15),
+) -> dict[str, Any]:
+    """Keyless, zero-AI-quota English book search via Curated Standard Ebooks + Project Gutenberg OPDS + Open Library."""
+    items = await book_svc.search_open_books(q, limit=limit)
+    return {"query": q, "results": items}
+
+
+@app.get("/api/books")
+def api_books_list(
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    return {"books": db.list_books(user_space=space)}
+
+
+@app.post("/api/books/import-online")
+async def api_books_import_online(
+    payload: BookOnlineImportPayload,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    """Import ONLY metadata + TOC + Chapter 1 from keyless open book source (zero AI quota)."""
+    space = db.sanitize_space(x_user_space)
+    src_id = (payload.source_id or payload.candidate_id or "").strip()
+    if src_id:
+        existing = db.find_book_by_source(payload.source_type, src_id, user_space=space)
+        if existing:
+            cur_ch = int(existing.get("current_chapter") or 0)
+            try:
+                existing, ch_data, was_cached = await _ensure_book_chapter(space, existing["id"], cur_ch)
+            except HTTPException:
+                ch_data = db.get_book_chapter(existing["id"], 0, user_space=space)
+                was_cached = True
+            return {"book": existing, "chapter": ch_data, "already_exists": True, "cached": was_cached}
+
+    try:
+        imported = await book_svc.import_online_book_index_and_ch1(payload.model_dump())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"导入在线英文书失败：{exc}") from exc
+
+    # Re-check dedup after resolving canonical source_id
+    existing2 = db.find_book_by_source(imported["source_type"], imported["source_id"], user_space=space)
+    if existing2:
+        ch_data = db.get_book_chapter(existing2["id"], int(existing2.get("current_chapter") or 0), user_space=space)
+        return {"book": existing2, "chapter": ch_data, "already_exists": True, "cached": True}
+
+    book_id = f"book_{uuid.uuid4().hex[:10]}"
+    saved_book = db.create_book_with_first_chapter(
+        book_id=book_id,
+        book_data=imported,
+        first_chapter=imported["first_chapter"],
+        user_space=space,
+    )
+    return {
+        "book": saved_book,
+        "chapter": imported["first_chapter"],
+        "already_exists": False,
+        "cached": False,
+    }
+
+
+@app.post("/api/books/upload")
+async def api_books_upload(
+    file: UploadFile = File(...),
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    """Upload local .epub or .txt using Python stdlib only; stores TOC + Chapter 1 lazily."""
+    space = db.sanitize_space(x_user_space)
+    raw_bytes = await file.read()
+    book_id = f"book_{uuid.uuid4().hex[:10]}"
+    try:
+        imported = await book_svc.import_uploaded_book_index_and_ch1(
+            filename=file.filename or "book.txt",
+            file_bytes=raw_bytes,
+            book_id=book_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"解析上传书籍失败：{exc}") from exc
+
+    existing = db.find_book_by_source(imported["source_type"], imported["source_id"], user_space=space)
+    if existing:
+        book_svc.remove_local_book_file(imported.get("local_file", ""))
+        ch_data = db.get_book_chapter(existing["id"], int(existing.get("current_chapter") or 0), user_space=space)
+        return {"book": existing, "chapter": ch_data, "already_exists": True}
+
+    saved_book = db.create_book_with_first_chapter(
+        book_id=book_id,
+        book_data=imported,
+        first_chapter=imported["first_chapter"],
+        user_space=space,
+    )
+    return {
+        "book": saved_book,
+        "chapter": imported["first_chapter"],
+        "already_exists": False,
+    }
+
+
+@app.get("/api/books/{book_id}/chapters/{chapter_index}")
+async def api_books_get_chapter(
+    book_id: str,
+    chapter_index: int,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    book, chapter, was_cached = await _ensure_book_chapter(space, book_id, chapter_index)
+    total = int(book.get("total_chapters") or 1)
+    cached_set = set(book.get("cached_chapters") or [])
+    has_next = (chapter_index + 1) < total
+    return {
+        "book": book,
+        "chapter": chapter,
+        "cached": was_cached,
+        "has_next": has_next,
+        "next_cached": has_next and ((chapter_index + 1) in cached_set),
+    }
+
+
+@app.post("/api/books/{book_id}/chapters/{chapter_index}/prefetch")
+async def api_books_prefetch_chapter(
+    book_id: str,
+    chapter_index: int,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    """Silent background prefetch endpoint triggered when user reaches >= 90% of chapter N."""
+    space = db.sanitize_space(x_user_space)
+    book, chapter, was_cached = await _ensure_book_chapter(space, book_id, chapter_index)
+    return {
+        "book_id": book_id,
+        "chapter_index": chapter_index,
+        "already_cached": was_cached,
+        "chapter": chapter,
+        "cached_chapters": book.get("cached_chapters") or [],
+    }
+
+
+@app.patch("/api/books/{book_id}/progress")
+def api_books_update_progress(
+    book_id: str,
+    payload: BookProgressPayload,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    updated = db.update_book_progress(
+        book_id=book_id,
+        current_chapter=payload.current_chapter,
+        current_progress=payload.current_progress,
+        reading_mode=payload.reading_mode,
+        user_space=space,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="书架中未找到该书籍")
+    return {"book": updated}
+
+
+@app.delete("/api/books/{book_id}")
+def api_books_delete(
+    book_id: str,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    deleted = db.delete_book(book_id, user_space=space)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="书架中未找到该书籍")
+    book_svc.remove_local_book_file(deleted.get("local_file", ""))
+    return {"deleted": True, "id": book_id}
 
 
 if FRONTEND_DIR.exists():

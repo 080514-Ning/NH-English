@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v24" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v26" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -39,6 +39,7 @@
       <button class="nav-pill-item active" id="navReadingBtn"><span class="btn-icon">🎧</span><span class="btn-label-full"> 日常精听精读</span><span class="btn-label-short">精听读</span></button>
       <button class="nav-pill-item" id="toggleExamStudioBtn"><span class="btn-icon">📝</span><span class="btn-label-full"> 真题刷题考场</span><span class="btn-label-short">刷题</span></button>
       <button class="nav-pill-item" id="navCardsBtn"><span class="btn-icon">🗂</span><span class="btn-label-full"> 卡片复习</span><span class="btn-label-short">背词卡</span><span class="nav-due-dot hidden" id="navCardsBadge">0</span></button>
+      <button class="nav-pill-item" id="navBooksBtn"><span class="btn-icon">📖</span><span class="btn-label-full"> 书馆</span><span class="btn-label-short">书馆</span></button>
       <button class="nav-pill-item" id="openImportBtn"><span class="btn-icon">✦</span><span class="btn-label-full"> AI 寻源</span><span class="btn-label-short">寻源</span></button>
     </nav>
 
@@ -808,8 +809,196 @@
 
         <div id="examHistoryList" class="submission-history"></div>
       </section>
+
+      <!-- DEDICATED VIEW: Minimalist English Original Books Library (4th Nav Tab) -->
+      <section class="books-studio-view hidden" id="booksStudioView">
+        <div class="ctx-tip-banner hidden" id="tipBannerBooks">
+          <span>💡 <strong>原著书馆：</strong>搜书与正文均走免 Key 开源书源，按章懒加载、读至后 10% 静默预拉下一章；正文划词直入 SM-2 卡片库。</span>
+          <button type="button" class="ctx-tip-close" data-dismiss-tip="books" aria-label="关闭提示">✕</button>
+        </div>
+
+        <!-- Minimalist Search & Upload Card (Exam-Search Style, Zero Store Clutter) -->
+        <div class="card-surface books-search-card">
+          <div class="books-head-row">
+            <div>
+              <h2 class="books-title">📖 书馆 · 英文原著在线阅读</h2>
+              <p class="books-sub">免 Key 开源书源 · 按章按需加载 · 0 AI 额度 · 划词带原句语境直入词卡</p>
+            </div>
+          </div>
+
+          <div class="books-search-bar">
+            <input
+              id="bookSearchInput"
+              class="input-field books-search-input"
+              type="search"
+              autocomplete="off"
+              placeholder="输入英文原著书名或作者，如 The Little Prince / Orwell / Pride and Prejudice…"
+            />
+            <button type="button" class="btn btn-primary" id="bookSearchBtn">🔍 搜书</button>
+            <button type="button" class="btn btn-subtle" id="bookUploadBtn" title="仅使用标准库本地按章解析，支持 .epub / .txt">＋ 上传 .epub/.txt</button>
+            <input type="file" id="bookUploadInput" accept=".epub,.txt" class="hidden" />
+          </div>
+
+          <div class="quick-topic-chips books-quick-chips" id="bookQuickChips" aria-label="精选分级英文原著快捷词">
+            <button type="button" class="chip" data-book-query="The Little Prince">The Little Prince · B1</button>
+            <button type="button" class="chip" data-book-query="Animal Farm">Animal Farm · B1+</button>
+            <button type="button" class="chip" data-book-query="Alice's Adventures in Wonderland">Alice in Wonderland · B1</button>
+            <button type="button" class="chip" data-book-query="The Great Gatsby">The Great Gatsby · B2</button>
+            <button type="button" class="chip" data-book-query="Sherlock Holmes">Sherlock Holmes · B2</button>
+            <button type="button" class="chip" data-book-query="Pride and Prejudice">Pride and Prejudice · B2+</button>
+          </div>
+
+          <div id="bookSearchStatus" class="hint-note hidden" style="margin-top:10px;"></div>
+          <div id="bookSearchResults" class="book-search-results hidden"></div>
+        </div>
+
+        <!-- Clean Personal Bookshelf -->
+        <div class="books-shelf-section">
+          <div class="books-shelf-head">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <h3 class="books-shelf-title">我的书架</h3>
+              <span class="label-muted" id="booksShelfCount">0 本</span>
+            </div>
+            <span class="label-muted hide-xs">进度随书房口令自动跨端同步</span>
+          </div>
+
+          <div id="booksEmptyState" class="card-surface books-empty-state">
+            <div class="books-empty-mark">📖</div>
+            <div class="books-empty-title">书架还是空的</div>
+            <p class="books-empty-desc">
+              点选上方任意分级名著快捷词，或搜索/上传你自己的 <code>.epub</code> / <code>.txt</code> 原著即可开始沉浸阅读。<br />
+              导入时只拉取目录与第 1 章，读至每章后 10% 时后台自动预拉下一章。
+            </p>
+          </div>
+
+          <div id="booksShelfGrid" class="books-shelf-grid hidden"></div>
+        </div>
+      </section>
     </main>
   </div>
+
+  <!-- FULLSCREEN IMMERSIVE BOOK READER (Desktop & Mobile Precision Layout) -->
+  <section class="book-reader-view hidden" id="bookReaderView" data-mode="scroll" aria-label="原著沉浸阅读器">
+    <!-- Subtle Ambient Status Header (always quiet, non-intrusive) -->
+    <div class="book-ambient-top" id="bookAmbientTop">
+      <span class="book-ambient-title" id="bookAmbientTitle"></span>
+      <span class="book-ambient-ch" id="bookAmbientChapter"></span>
+    </div>
+
+    <!-- Main Reading Surface (Scroll Mode OR CSS Multi-Column Paged Mode) -->
+    <div class="book-viewport" id="bookViewport">
+      <div class="book-stage" id="bookStage">
+        <article class="book-reader-content" id="bookReaderContent"></article>
+      </div>
+      <div class="book-scroll-next-bar hidden" id="bookScrollNextBar">
+        <button type="button" class="btn btn-subtle" id="bookScrollPrevBtn">← 上一章</button>
+        <button type="button" class="btn btn-primary" id="bookScrollNextBtn">继续阅读下一章 →</button>
+      </div>
+    </div>
+
+    <!-- Subtle Ambient Status Footer -->
+    <div class="book-ambient-bottom" id="bookAmbientBottom">
+      <span id="bookAmbientFooterLeft">第 1 / 1 章</span>
+      <span id="bookAmbientFooterRight">0%</span>
+    </div>
+
+    <!-- Floating Top Control HUD (Tap center of screen to toggle) -->
+    <div class="book-hud-top hud-hidden" id="bookTopHud">
+      <div class="book-hud-top-left">
+        <button type="button" class="book-hud-btn" id="bookBackBtn" aria-label="返回书架">← 书架</button>
+        <div class="book-hud-titles">
+          <div class="book-hud-bookname" id="bookHudTitle"></div>
+          <div class="book-hud-chname" id="bookHudSub"></div>
+        </div>
+      </div>
+      <div class="book-hud-top-right">
+        <button type="button" class="book-hud-btn" id="bookReadAloudBtn" title="整章语音朗读">🔊 朗读</button>
+        <button type="button" class="book-hud-btn" id="bookOpenTocBtn" title="打开章节目录" aria-expanded="false" aria-controls="bookTocDrawer">☰ 目录</button>
+      </div>
+    </div>
+
+    <!-- Floating Bottom Control HUD -->
+    <div class="book-hud-bottom hud-hidden" id="bookBottomHud">
+      <!-- Expandable Typography & Theme Panel -->
+      <div class="book-appear-panel hidden" id="bookAppearancePanel">
+        <div class="book-appear-row">
+          <span class="book-appear-label">字号</span>
+          <div class="font-slider-wrap" style="flex:1;">
+            <span class="font-slider-edge">A-</span>
+            <input type="range" id="bookFontRange" class="font-size-slider" min="14" max="24" step="1" value="18" aria-label="调整原著阅读字号" />
+            <span class="font-slider-edge font-slider-edge-lg">A+</span>
+          </div>
+          <span class="book-appear-val" id="bookFontVal">18px</span>
+        </div>
+
+        <div class="book-appear-row">
+          <span class="book-appear-label">行距</span>
+          <div class="segmented book-lh-seg" id="bookLineHeightGroup">
+            <button type="button" class="seg-btn" data-lh="1.65">紧凑</button>
+            <button type="button" class="seg-btn active" data-lh="1.9">舒适</button>
+            <button type="button" class="seg-btn" data-lh="2.15">宽松</button>
+          </div>
+        </div>
+
+        <div class="book-appear-row">
+          <span class="book-appear-label">纸墨与主题</span>
+          <div class="book-theme-controls">
+            <button type="button" class="btn btn-xs btn-subtle" id="bookPaperThemeBtn">☀ 纸面</button>
+            <button type="button" class="btn btn-xs btn-subtle" id="bookInkThemeBtn">☾ 墨夜</button>
+            <div class="um-swatches book-swatches">
+              <button type="button" class="um-dot" data-palette-pick="forest" style="background:#2c5b4f;" title="松烟墨绿"></button>
+              <button type="button" class="um-dot" data-palette-pick="plum" style="background:#4c2e6f;" title="暮影暗紫"></button>
+              <button type="button" class="um-dot" data-palette-pick="indigo" style="background:#2b4c7e;" title="靛青书卷"></button>
+              <button type="button" class="um-dot" data-palette-pick="terracotta" style="background:#8c4a32;" title="赤陶暖棕"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Progress & Chapter Jump Row -->
+      <div class="book-hud-prog-row">
+        <button type="button" class="book-hud-mini" id="bookPrevChBtn">上一章</button>
+        <input type="range" id="bookProgressRange" class="book-prog-slider" min="0" max="100" step="1" value="0" aria-label="本章阅读进度" />
+        <span class="book-hud-pct" id="bookHudPct">0%</span>
+        <button type="button" class="book-hud-mini" id="bookNextChBtn">下一章</button>
+      </div>
+
+      <!-- Quick Action Row -->
+      <div class="book-hud-actions">
+        <button type="button" class="book-hud-tab" id="bookModeToggleBtn">
+          <span id="bookModeIcon">↕</span>
+          <span id="bookModeLabel">上下滑动</span>
+        </button>
+        <button type="button" class="book-hud-tab" id="bookAppearanceBtn">
+          <span>Aa</span>
+          <span>排版配色</span>
+        </button>
+        <button type="button" class="book-hud-tab" id="bookQuickThemeBtn">
+          <span>◐</span>
+          <span id="bookQuickThemeLabel">纸 / 墨</span>
+        </button>
+        <button type="button" class="book-hud-tab" id="bookTocQuickBtn">
+          <span>☰</span>
+          <span id="bookTocQuickLabel">目录</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Chapter Table of Contents Drawer -->
+    <div class="book-toc-drawer hidden" id="bookTocDrawer" role="dialog" aria-modal="true" aria-label="章节目录">
+      <div class="book-toc-backdrop" id="bookTocBackdrop"></div>
+      <aside class="book-toc-sheet" id="bookTocSheet">
+        <div class="book-toc-head">
+          <div>
+            <div class="book-toc-book" id="bookTocBookTitle"></div>
+            <div class="book-toc-meta" id="bookTocBookMeta"></div>
+          </div>
+          <button type="button" class="icon-btn" id="bookCloseTocBtn" aria-label="关闭目录">✕</button>
+        </div>
+        <div class="book-toc-list" id="bookTocList"></div>
+      </aside>
+    </div>
+  </section>
 
   <!-- Floating Two-Stage Selection Bar & Expandable Meaning Card (Zero-Network First Stage) -->
   <div id="selectionPopover" class="selection-popover compact-bar hidden" role="dialog" aria-label="选词操作浮条">
@@ -1347,6 +1536,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261230v24"></script>
+  <script src="/static/app.js?v=20261230v26"></script>
 </body>
 </html>

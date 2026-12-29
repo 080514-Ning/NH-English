@@ -270,6 +270,44 @@ def init_db() -> None:
         """
     )
 
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_books (
+            id TEXT PRIMARY KEY,
+            user_space TEXT NOT NULL DEFAULT 'default',
+            title TEXT NOT NULL,
+            author TEXT DEFAULT '',
+            level_badge TEXT DEFAULT '',
+            source_type TEXT NOT NULL,
+            source_id TEXT DEFAULT '',
+            source_url TEXT DEFAULT '',
+            local_file TEXT DEFAULT '',
+            toc_json TEXT NOT NULL DEFAULT '[]',
+            total_chapters INTEGER NOT NULL DEFAULT 1,
+            current_chapter INTEGER NOT NULL DEFAULT 0,
+            current_progress REAL NOT NULL DEFAULT 0.0,
+            reading_mode TEXT NOT NULL DEFAULT 'scroll',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS book_chapters (
+            user_space TEXT NOT NULL DEFAULT 'default',
+            book_id TEXT NOT NULL,
+            chapter_index INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            paragraphs_json TEXT NOT NULL,
+            word_count INTEGER DEFAULT 0,
+            fetched_at TEXT NOT NULL,
+            PRIMARY KEY (user_space, book_id, chapter_index)
+        )
+        """
+    )
+
     for key, value in DEFAULT_SETTINGS.items():
         cur.execute(
             "INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)",
@@ -1736,6 +1774,8 @@ def export_space_snapshot(user_space: str = "default") -> dict[str, Any]:
     ).fetchall()
     cards = [dict(r) for r in card_rows]
 
+    books = _export_books_for_sync(cur, space)
+
     conn.close()
     return {
         "user_space": space,
@@ -1743,6 +1783,7 @@ def export_space_snapshot(user_space: str = "default") -> dict[str, Any]:
         "study_progress": study_progress,
         "completions": completions,
         "cards": cards,
+        "books": books,
     }
 
 
@@ -2086,6 +2127,9 @@ def merge_space_snapshot(incoming: dict[str, Any], user_space: str = "default") 
         existing_comp_keys.add(dedup_key)
         completions_added += 1
 
+    # 5. Merge library books & reading progress (lightweight metadata + TOC + position)
+    books_added, books_updated = _merge_books_for_sync(cur, space, incoming.get("books") or [], now_iso)
+
     conn.commit()
     conn.close()
 
@@ -2096,6 +2140,7 @@ def merge_space_snapshot(incoming: dict[str, Any], user_space: str = "default") 
         "study_progress": snapshot["study_progress"],
         "completions": snapshot["completions"],
         "cards": snapshot["cards"],
+        "books": snapshot["books"],
         "summary": {
             "passages_added": passages_added,
             "passages_updated": passages_updated,
@@ -2108,6 +2153,461 @@ def merge_space_snapshot(incoming: dict[str, Any], user_space: str = "default") 
             "cards_added": cards_res["added"],
             "cards_updated": cards_res["updated"],
             "cards_total": cards_res["total"],
+            "books_added": books_added,
+            "books_updated": books_updated,
+            "books_total": len(snapshot["books"]),
         },
         "stats": get_stats(user_space=space),
     }
+
+
+# ==================== Book Library (Lazy Per-Chapter Storage & Sync) ====================
+
+
+def _row_to_book(row: sqlite3.Row, cached_indices: list[int] | None = None) -> dict[str, Any]:
+    toc = _safe_json_loads(row["toc_json"], [])
+    total = max(1, int(row["total_chapters"] or len(toc) or 1))
+    cur_ch = max(0, min(total - 1, int(row["current_chapter"] or 0)))
+    cur_prog = max(0.0, min(1.0, float(row["current_progress"] or 0.0)))
+    overall = min(1.0, (cur_ch + cur_prog) / total)
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "author": row["author"] or "",
+        "level_badge": row["level_badge"] or "",
+        "source_type": row["source_type"],
+        "source_id": row["source_id"] or "",
+        "source_url": row["source_url"] or "",
+        "local_file": row["local_file"] or "",
+        "toc": toc,
+        "total_chapters": total,
+        "current_chapter": cur_ch,
+        "current_progress": round(cur_prog, 4),
+        "overall_progress": round(overall, 4),
+        "reading_mode": row["reading_mode"] if row["reading_mode"] in ("scroll", "page") else "scroll",
+        "cached_chapters": sorted(cached_indices or []),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def list_books(user_space: str = "default") -> list[dict[str, Any]]:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    rows = cur.execute(
+        "SELECT * FROM user_books WHERE user_space = ? ORDER BY updated_at DESC, created_at DESC",
+        (space,),
+    ).fetchall()
+    cached_map: dict[str, list[int]] = {}
+    for cr in cur.execute(
+        "SELECT book_id, chapter_index FROM book_chapters WHERE user_space = ?",
+        (space,),
+    ).fetchall():
+        cached_map.setdefault(cr["book_id"], []).append(int(cr["chapter_index"]))
+    conn.close()
+    return [_row_to_book(r, cached_map.get(r["id"], [])) for r in rows]
+
+
+def get_book(book_id: str, user_space: str = "default") -> dict[str, Any] | None:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute(
+        "SELECT * FROM user_books WHERE id = ? AND user_space = ?",
+        (book_id, space),
+    ).fetchone()
+    if not row:
+        conn.close()
+        return None
+    cached = [
+        int(r["chapter_index"])
+        for r in cur.execute(
+            "SELECT chapter_index FROM book_chapters WHERE user_space = ? AND book_id = ?",
+            (space, book_id),
+        ).fetchall()
+    ]
+    conn.close()
+    return _row_to_book(row, cached)
+
+
+def find_book_by_source(source_type: str, source_id: str, user_space: str = "default") -> dict[str, Any] | None:
+    if not source_id:
+        return None
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute(
+        "SELECT * FROM user_books WHERE user_space = ? AND source_type = ? AND source_id = ?",
+        (space, source_type, source_id),
+    ).fetchone()
+    if not row:
+        # Also match same source_id across standard_ebooks/remote_epub fallback
+        row = cur.execute(
+            "SELECT * FROM user_books WHERE user_space = ? AND source_id = ?",
+            (space, source_id),
+        ).fetchone()
+    if not row:
+        conn.close()
+        return None
+    cached = [
+        int(r["chapter_index"])
+        for r in cur.execute(
+            "SELECT chapter_index FROM book_chapters WHERE user_space = ? AND book_id = ?",
+            (space, row["id"]),
+        ).fetchall()
+    ]
+    conn.close()
+    return _row_to_book(row, cached)
+
+
+def create_book_with_first_chapter(
+    book_id: str,
+    book_data: dict[str, Any],
+    first_chapter: dict[str, Any],
+    user_space: str = "default",
+) -> dict[str, Any]:
+    """Insert book metadata + TOC + ONLY Chapter 1 into SQLite (strict lazy chapter loading)."""
+    space = sanitize_space(user_space)
+    now = datetime.now().isoformat(timespec="seconds")
+    toc = book_data.get("toc") or []
+    total = max(1, len(toc))
+
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO user_books (
+            id, user_space, title, author, level_badge,
+            source_type, source_id, source_url, local_file,
+            toc_json, total_chapters, current_chapter, current_progress,
+            reading_mode, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0.0, 'scroll', ?, ?)
+        """,
+        (
+            book_id,
+            space,
+            str(book_data.get("title") or "Untitled Book"),
+            str(book_data.get("author") or ""),
+            str(book_data.get("level_badge") or ""),
+            str(book_data.get("source_type") or "remote_epub"),
+            str(book_data.get("source_id") or ""),
+            str(book_data.get("source_url") or ""),
+            str(book_data.get("local_file") or ""),
+            json.dumps(toc, ensure_ascii=False),
+            total,
+            now,
+            now,
+        ),
+    )
+    ch_idx = int(first_chapter.get("chapter_index") or 0)
+    ch_paras = first_chapter.get("paragraphs") or []
+    ch_wc = int(first_chapter.get("word_count") or sum(len(str(p).split()) for p in ch_paras))
+    cur.execute(
+        """
+        INSERT OR REPLACE INTO book_chapters (
+            user_space, book_id, chapter_index, title, paragraphs_json, word_count, fetched_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            space,
+            book_id,
+            ch_idx,
+            str(first_chapter.get("title") or f"Chapter {ch_idx + 1}"),
+            json.dumps(ch_paras, ensure_ascii=False),
+            ch_wc,
+            now,
+        ),
+    )
+    conn.commit()
+    conn.close()
+    return get_book(book_id, user_space=space) or {}
+
+
+def get_book_chapter(book_id: str, chapter_index: int, user_space: str = "default") -> dict[str, Any] | None:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute(
+        """
+        SELECT chapter_index, title, paragraphs_json, word_count, fetched_at
+        FROM book_chapters
+        WHERE user_space = ? AND book_id = ? AND chapter_index = ?
+        """,
+        (space, book_id, int(chapter_index)),
+    ).fetchone()
+    conn.close()
+    if not row:
+        return None
+    return {
+        "chapter_index": int(row["chapter_index"]),
+        "title": row["title"],
+        "paragraphs": _safe_json_loads(row["paragraphs_json"], []),
+        "word_count": int(row["word_count"] or 0),
+        "fetched_at": row["fetched_at"],
+    }
+
+
+def save_book_chapter(book_id: str, chapter: dict[str, Any], user_space: str = "default") -> dict[str, Any]:
+    space = sanitize_space(user_space)
+    now = datetime.now().isoformat(timespec="seconds")
+    ch_idx = int(chapter.get("chapter_index") or 0)
+    paras = chapter.get("paragraphs") or []
+    wc = int(chapter.get("word_count") or sum(len(str(p).split()) for p in paras))
+    title = str(chapter.get("title") or f"Chapter {ch_idx + 1}")
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT OR REPLACE INTO book_chapters (
+            user_space, book_id, chapter_index, title, paragraphs_json, word_count, fetched_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (space, book_id, ch_idx, title, json.dumps(paras, ensure_ascii=False), wc, now),
+    )
+    conn.commit()
+    conn.close()
+    return {
+        "chapter_index": ch_idx,
+        "title": title,
+        "paragraphs": paras,
+        "word_count": wc,
+        "fetched_at": now,
+    }
+
+
+def update_book_progress(
+    book_id: str,
+    current_chapter: int,
+    current_progress: float,
+    reading_mode: str | None = None,
+    user_space: str = "default",
+) -> dict[str, Any] | None:
+    space = sanitize_space(user_space)
+    now = datetime.now().isoformat(timespec="seconds")
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute(
+        "SELECT total_chapters, reading_mode FROM user_books WHERE id = ? AND user_space = ?",
+        (book_id, space),
+    ).fetchone()
+    if not row:
+        conn.close()
+        return None
+    total = max(1, int(row["total_chapters"] or 1))
+    ch = max(0, min(total - 1, int(current_chapter)))
+    prog = max(0.0, min(1.0, float(current_progress)))
+    mode = reading_mode if reading_mode in ("scroll", "page") else row["reading_mode"]
+    cur.execute(
+        """
+        UPDATE user_books
+        SET current_chapter = ?, current_progress = ?, reading_mode = ?, updated_at = ?
+        WHERE id = ? AND user_space = ?
+        """,
+        (ch, prog, mode, now, book_id, space),
+    )
+    conn.commit()
+    conn.close()
+    return get_book(book_id, user_space=space)
+
+
+def delete_book(book_id: str, user_space: str = "default") -> dict[str, Any] | None:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute(
+        "SELECT id, local_file FROM user_books WHERE id = ? AND user_space = ?",
+        (book_id, space),
+    ).fetchone()
+    if not row:
+        conn.close()
+        return None
+    deleted = {"id": row["id"], "local_file": row["local_file"] or ""}
+    cur.execute("DELETE FROM book_chapters WHERE user_space = ? AND book_id = ?", (space, book_id))
+    cur.execute("DELETE FROM user_books WHERE user_space = ? AND id = ?", (space, book_id))
+    conn.commit()
+    conn.close()
+    return deleted
+
+
+def _export_books_for_sync(cur: sqlite3.Cursor, space: str) -> list[dict[str, Any]]:
+    rows = cur.execute(
+        "SELECT * FROM user_books WHERE user_space = ? ORDER BY updated_at ASC, created_at ASC",
+        (space,),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        item: dict[str, Any] = {
+            "id": r["id"],
+            "title": r["title"],
+            "author": r["author"] or "",
+            "level_badge": r["level_badge"] or "",
+            "source_type": r["source_type"],
+            "source_id": r["source_id"] or "",
+            "source_url": r["source_url"] or "",
+            "toc": _safe_json_loads(r["toc_json"], []),
+            "total_chapters": int(r["total_chapters"] or 1),
+            "current_chapter": int(r["current_chapter"] or 0),
+            "current_progress": float(r["current_progress"] or 0.0),
+            "reading_mode": r["reading_mode"] or "scroll",
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+        # For locally uploaded books, attach ONLY the currently active chapter so another device can still read it
+        if str(r["source_type"]).startswith("upload_"):
+            ch_row = cur.execute(
+                """
+                SELECT chapter_index, title, paragraphs_json, word_count, fetched_at
+                FROM book_chapters
+                WHERE user_space = ? AND book_id = ? AND chapter_index = ?
+                """,
+                (space, r["id"], int(r["current_chapter"] or 0)),
+            ).fetchone()
+            if ch_row:
+                item["active_chapter_cache"] = {
+                    "chapter_index": int(ch_row["chapter_index"]),
+                    "title": ch_row["title"],
+                    "paragraphs": _safe_json_loads(ch_row["paragraphs_json"], []),
+                    "word_count": int(ch_row["word_count"] or 0),
+                    "fetched_at": ch_row["fetched_at"],
+                }
+        out.append(item)
+    return out
+
+
+def _merge_books_for_sync(
+    cur: sqlite3.Cursor,
+    space: str,
+    incoming_books: list[dict[str, Any]],
+    now_iso: str,
+) -> tuple[int, int]:
+    added = 0
+    updated = 0
+    existing_rows = cur.execute(
+        "SELECT * FROM user_books WHERE user_space = ?",
+        (space,),
+    ).fetchall()
+    by_id: dict[str, dict[str, Any]] = {r["id"]: dict(r) for r in existing_rows}
+    by_src: dict[tuple[str, str], str] = {}
+    for bid, r in by_id.items():
+        if r.get("source_id"):
+            by_src[(str(r.get("source_type") or ""), str(r.get("source_id") or ""))] = bid
+
+    for raw in incoming_books:
+        if not isinstance(raw, dict):
+            continue
+        title = str(raw.get("title") or "").strip()
+        if not title:
+            continue
+        orig_id = str(raw.get("id") or "").strip()
+        src_type = str(raw.get("source_type") or "remote_epub").strip()
+        src_id = str(raw.get("source_id") or "").strip()
+        src_url = str(raw.get("source_url") or "").strip()
+        toc = _safe_json_loads(raw.get("toc") if raw.get("toc") is not None else raw.get("toc_json"), [])
+        total = max(1, int(raw.get("total_chapters") or len(toc) or 1))
+        cur_ch = max(0, min(total - 1, int(raw.get("current_chapter") or 0)))
+        cur_prog = max(0.0, min(1.0, float(raw.get("current_progress") or 0.0)))
+        mode = raw.get("reading_mode") if raw.get("reading_mode") in ("scroll", "page") else "scroll"
+        created_at = str(raw.get("created_at") or now_iso).strip() or now_iso
+        updated_at = str(raw.get("updated_at") or now_iso).strip() or now_iso
+
+        target_id = ""
+        if orig_id and orig_id in by_id:
+            target_id = orig_id
+        elif src_id and (src_type, src_id) in by_src:
+            target_id = by_src[(src_type, src_id)]
+
+        if target_id:
+            cur_row = by_id[target_id]
+            if updated_at > str(cur_row.get("updated_at") or ""):
+                cur.execute(
+                    """
+                    UPDATE user_books
+                    SET current_chapter = ?, current_progress = ?, reading_mode = ?, updated_at = ?
+                    WHERE id = ? AND user_space = ?
+                    """,
+                    (cur_ch, cur_prog, mode, updated_at, target_id, space),
+                )
+                cur_row.update(
+                    {
+                        "current_chapter": cur_ch,
+                        "current_progress": cur_prog,
+                        "reading_mode": mode,
+                        "updated_at": updated_at,
+                    }
+                )
+                updated += 1
+        else:
+            cand_id = orig_id or f"book_{hashlib.md5((title + '|' + src_id).encode('utf-8')).hexdigest()[:10]}"
+            conflict = cur.execute("SELECT user_space FROM user_books WHERE id = ?", (cand_id,)).fetchone()
+            if conflict is not None and conflict["user_space"] != space:
+                suffix = hashlib.md5(f"{space}:{cand_id}".encode("utf-8")).hexdigest()[:6]
+                cand_id = f"{cand_id[:42]}_{suffix}"
+                if cur.execute("SELECT 1 FROM user_books WHERE id = ?", (cand_id,)).fetchone():
+                    continue
+            cur.execute(
+                """
+                INSERT INTO user_books (
+                    id, user_space, title, author, level_badge,
+                    source_type, source_id, source_url, local_file,
+                    toc_json, total_chapters, current_chapter, current_progress,
+                    reading_mode, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    cand_id,
+                    space,
+                    title,
+                    str(raw.get("author") or ""),
+                    str(raw.get("level_badge") or ""),
+                    src_type,
+                    src_id,
+                    src_url,
+                    json.dumps(toc, ensure_ascii=False),
+                    total,
+                    cur_ch,
+                    cur_prog,
+                    mode,
+                    created_at,
+                    updated_at,
+                ),
+            )
+            by_id[cand_id] = {
+                "id": cand_id,
+                "source_type": src_type,
+                "source_id": src_id,
+                "updated_at": updated_at,
+            }
+            if src_id:
+                by_src[(src_type, src_id)] = cand_id
+            target_id = cand_id
+            added += 1
+
+        # Store lightweight active chapter fallback if present
+        active_ch = raw.get("active_chapter_cache")
+        if isinstance(active_ch, dict) and active_ch.get("paragraphs"):
+            ch_idx = int(active_ch.get("chapter_index") or 0)
+            exists_ch = cur.execute(
+                "SELECT 1 FROM book_chapters WHERE user_space = ? AND book_id = ? AND chapter_index = ?",
+                (space, target_id, ch_idx),
+            ).fetchone()
+            if not exists_ch:
+                paras = active_ch.get("paragraphs") or []
+                cur.execute(
+                    """
+                    INSERT INTO book_chapters (
+                        user_space, book_id, chapter_index, title, paragraphs_json, word_count, fetched_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        space,
+                        target_id,
+                        ch_idx,
+                        str(active_ch.get("title") or f"Chapter {ch_idx + 1}"),
+                        json.dumps(paras, ensure_ascii=False),
+                        int(active_ch.get("word_count") or 0),
+                        str(active_ch.get("fetched_at") or now_iso),
+                    ),
+                )
+
+    return added, updated
