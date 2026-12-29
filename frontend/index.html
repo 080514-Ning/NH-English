@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261225v22" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261229v23" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -300,6 +300,7 @@
               <span class="font-slider-edge font-slider-edge-lg">A+</span>
               <span class="font-slider-val" data-font-size-val>17px</span>
             </div>
+            <button class="btn btn-xs btn-warm hidden" id="reparsePassageBtn" title="调用当前 AI 模型为全篇自动补全整句译文、主干语法与核心词卡">✦ 一键 AI 解析全篇</button>
             <button class="btn btn-xs btn-subtle" id="toggleAllZhBtn">显示 / 隐藏全部译文</button>
           </div>
         </div>
@@ -901,12 +902,12 @@
             </div>
           </div>
           <div class="field">
-            <label>粘贴英文原文（建议 3~10 句）</label>
-            <textarea id="importRawText" class="input-field" rows="5" placeholder="Paste any English passage or paper abstract here..."></textarea>
+            <label>粘贴英文原文（支持多段文章，自动解析前 24 句）</label>
+            <textarea id="importRawText" class="input-field" rows="6" placeholder="Paste any English passage, news article, or paper abstract here..."></textarea>
           </div>
           <label class="checkbox-row">
             <input type="checkbox" id="importUseAi" checked />
-            <span>若已配置 API Key，导入时自动调用 AI 拆解长难句与提取词卡（未配 Key 也可离线导入）</span>
+            <span>导入时自动调用 AI 分段并行拆解全篇（译文、主干、句法、连读与核心词卡，未配 Key 也可离线导入）</span>
           </label>
           <div class="modal-footer">
             <button class="btn btn-primary" id="submitImportBtn">导入到我的书架</button>
@@ -951,6 +952,31 @@
           <input id="setApiKey" type="password" class="input-field" placeholder="填入你的 API Key（不修改或使用免费开源通道可留空）" />
           <p class="hint-note" id="currentKeyStatus"></p>
         </div>
+
+        <details class="asr-config-details" id="asrConfigDetails">
+          <summary>
+            <span>🎙 语音转写专用通道（可选 · 搭配 DeepSeek 自动跟读识别）</span>
+            <span class="badge badge-subtle" id="asrStatusBadge">跟随主模型</span>
+          </summary>
+          <div class="asr-config-body">
+            <div class="field">
+              <label>语音转写服务商（保留 DeepSeek 做主模型时，可单独填一个免费语音 Key 用于跟读/口语自动转写）</label>
+              <select id="setAsrProvider" class="input-field"></select>
+              <p class="hint-note" id="asrProviderHint"></p>
+            </div>
+            <div class="form-grid" id="asrCustomFields">
+              <div class="field">
+                <label>语音转写 Base URL</label>
+                <input id="setAsrBaseUrl" class="input-field" placeholder="https://api.siliconflow.cn/v1" />
+              </div>
+              <div class="field">
+                <label>语音转写 API Key（留空表示不修改）</label>
+                <input id="setAsrApiKey" type="password" class="input-field" placeholder="填入硅基流动 / Groq / 百炼 Key" />
+              </div>
+            </div>
+            <p class="hint-note" id="currentAsrKeyStatus" style="margin-top:0;"></p>
+          </div>
+        </details>
 
         <div class="field">
           <label>个性书房色系（支持与右上角「◐ 浅色/深色」自由组合，仅保存在你自己的浏览器）</label>
@@ -1277,6 +1303,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261225v22"></script>
+  <script src="/static/app.js?v=20261229v23"></script>
 </body>
 </html>

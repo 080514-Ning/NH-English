@@ -133,10 +133,41 @@ DEFAULT_SETTINGS = {
     "llm_base_url": os.getenv("LLM_BASE_URL", "https://api.deepseek.com"),
     "llm_api_key": os.getenv("LLM_API_KEY", ""),
     "llm_model": os.getenv("LLM_MODEL", "deepseek-chat"),
+    "asr_provider": os.getenv("ASR_PROVIDER", "auto"),
+    "asr_base_url": os.getenv("ASR_BASE_URL", ""),
+    "asr_api_key": os.getenv("ASR_API_KEY", ""),
     "tts_voice": os.getenv("DEFAULT_TTS_VOICE", "en-GB-LibbyNeural"),
     "user_discipline": "general",
     "custom_discipline_name": "",
     "theme": "paper",
+}
+
+ASR_PROVIDER_PRESETS = {
+    "auto": {
+        "name": "跟随主 AI 接口（DeepSeek 为纯文本模型，不含语音转写）",
+        "base_url": "",
+        "hint": "主接口为 Groq / 硅基流动 / 阿里云百炼 / Gemini 时自动复用；若主接口为 DeepSeek，可任选下方免费语音转写通道，或直接录音回放 + Win+H 语音输入后由 DeepSeek 评分。",
+    },
+    "siliconflow": {
+        "name": "硅基流动 SenseVoiceSmall（国内直连 · 免费额度）",
+        "base_url": "https://api.siliconflow.cn/v1",
+        "hint": "国内免代理直连，FunAudioLLM/SenseVoiceSmall 语音转写极快且免费，前往 cloud.siliconflow.cn 获取 Key。",
+    },
+    "groq": {
+        "name": "Groq Whisper-large-v3-turbo（极速高精度 · 免费额度）",
+        "base_url": "https://api.groq.com/openai/v1",
+        "hint": "英文发音识别准确度极高（Whisper v3 turbo），需海外网络或代理；前往 console.groq.com 获取免费 Key。",
+    },
+    "dashscope": {
+        "name": "阿里云百炼 Qwen3-ASR（国内直连）",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "hint": "国内免代理直连，支持 qwen3-asr-flash / qwen-audio-turbo，前往 bailian.console.aliyun.com 获取 Key。",
+    },
+    "custom": {
+        "name": "自定义 OpenAI 兼容语音转写接口",
+        "base_url": "",
+        "hint": "支持任意提供 /audio/transcriptions 接口的 OpenAI 兼容服务。",
+    },
 }
 
 HOST = os.getenv("HOST", "0.0.0.0")

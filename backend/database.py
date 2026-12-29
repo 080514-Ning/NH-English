@@ -536,6 +536,68 @@ def update_passage_sentence(passage_id: str, sentence_idx: int, enriched: dict[s
     return sentences[sentence_idx] if 0 <= sentence_idx < len(sentences) else None
 
 
+def update_passage_full_analysis(
+    passage_id: str,
+    enriched: dict[str, Any],
+    user_space: str = "default",
+) -> dict[str, Any] | None:
+    space = sanitize_space(user_space)
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute(
+        "SELECT * FROM passages WHERE id = ? AND (is_custom = 0 OR user_space = ?)",
+        (passage_id, space),
+    ).fetchone()
+    if not row:
+        conn.close()
+        return None
+
+    sentences = enriched.get("sentences")
+    vocab = enriched.get("vocab")
+    subtitle = enriched.get("subtitle")
+    writing_prompt = enriched.get("writing_prompt")
+    writing_hint = enriched.get("writing_hint")
+    sample_rewrite = enriched.get("sample_rewrite")
+    source_note = enriched.get("source_note")
+    questions = enriched.get("questions")
+
+    updates: list[str] = []
+    params: list[Any] = []
+    if isinstance(sentences, list) and sentences:
+        updates.append("paragraphs_json = ?")
+        params.append(json.dumps(sentences, ensure_ascii=False))
+        updates.append("word_count = ?")
+        params.append(sum(len(str(s.get("text") or "").split()) for s in sentences))
+    if isinstance(vocab, list) and vocab:
+        updates.append("vocab_json = ?")
+        params.append(json.dumps(vocab, ensure_ascii=False))
+    if isinstance(subtitle, str) and subtitle.strip():
+        updates.append("subtitle = ?")
+        params.append(subtitle.strip())
+    if isinstance(writing_prompt, str) and writing_prompt.strip():
+        updates.append("writing_prompt = ?")
+        params.append(writing_prompt.strip())
+    if isinstance(writing_hint, str) and writing_hint.strip():
+        updates.append("writing_hint = ?")
+        params.append(writing_hint.strip())
+    if isinstance(sample_rewrite, str) and sample_rewrite.strip():
+        updates.append("sample_rewrite = ?")
+        params.append(sample_rewrite.strip())
+    if isinstance(source_note, str) and source_note.strip():
+        updates.append("source_note = ?")
+        params.append(source_note.strip())
+    if isinstance(questions, list):
+        updates.append("questions_json = ?")
+        params.append(json.dumps(questions, ensure_ascii=False))
+
+    if updates:
+        params.append(passage_id)
+        cur.execute(f"UPDATE passages SET {', '.join(updates)} WHERE id = ?", params)
+        conn.commit()
+    conn.close()
+    return get_passage(passage_id, user_space=space)
+
+
 def delete_custom_passage(passage_id: str, user_space: str = "default") -> bool:
     space = sanitize_space(user_space)
     conn = get_conn()

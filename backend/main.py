@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from . import database as db
 from .config import (
+    ASR_PROVIDER_PRESETS,
     DISCIPLINES,
     FRONTEND_DIR,
     HOST,
@@ -38,6 +39,7 @@ from .llm_service import (
     grade_exam_submission,
     grade_writing,
     parse_custom_text,
+    reparse_existing_passage,
     score_shadowing_pronunciation,
     start_speaking_mock,
     test_connection,
@@ -159,6 +161,9 @@ class SettingsPayload(BaseModel):
     llm_base_url: str | None = None
     llm_api_key: str | None = None
     llm_model: str | None = None
+    asr_provider: str | None = None
+    asr_base_url: str | None = None
+    asr_api_key: str | None = None
     tts_voice: str | None = None
     user_discipline: str | None = None
     custom_discipline_name: str | None = None
@@ -291,17 +296,22 @@ def api_bootstrap(
     raw_settings = db.get_settings()
     safe_settings = dict(raw_settings)
     server_key = raw_settings.get("llm_api_key", "")
+    server_asr_key = raw_settings.get("asr_api_key", "")
     public_free = get_public_free_status(space)
     safe_settings["server_has_api_key"] = bool(server_key.strip())
     safe_settings["llm_api_key_masked"] = _mask_key(server_key) if space == "default" else ""
+    safe_settings["server_has_asr_key"] = bool(server_asr_key.strip())
+    safe_settings["asr_api_key_masked"] = _mask_key(server_asr_key) if space == "default" else ""
     safe_settings["has_api_key"] = bool(server_key.strip()) or bool(public_free["enabled"])
     safe_settings.pop("llm_api_key", None)
+    safe_settings.pop("asr_api_key", None)
 
     return {
         "user_space": space,
         "settings": safe_settings,
         "public_free": public_free,
         "providers": PROVIDER_PRESETS,
+        "asr_providers": ASR_PROVIDER_PRESETS,
         "voices": TTS_VOICES,
         "disciplines": DISCIPLINES,
         "levels": list(LEVEL_META.values()),
@@ -400,6 +410,7 @@ async def api_import_passage(
             discipline_label=payload.discipline_label,
             use_ai=payload.use_ai,
             llm_override=override,
+            user_space=space,
         )
         new_id = f"custom_{uuid.uuid4().hex[:8]}"
         saved = db.insert_custom_passage(
@@ -423,7 +434,41 @@ async def api_import_passage(
             },
             user_space=space,
         )
-        return {"passage": saved, "stats": db.get_stats(user_space=space)}
+        return {
+            "passage": saved,
+            "stats": db.get_stats(user_space=space),
+            "ai_parsed": bool(parsed.get("ai_parsed", False)),
+            "ai_warning": str(parsed.get("ai_warning") or ""),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/passages/{passage_id}/reparse")
+async def api_reparse_passage(
+    passage_id: str,
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    space = db.sanitize_space(x_user_space)
+    passage = db.get_passage(passage_id, user_space=space)
+    if not passage:
+        raise HTTPException(status_code=404, detail="Passage not found")
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        enriched = await reparse_existing_passage(
+            passage=passage,
+            llm_override=override,
+            user_space=space,
+        )
+        updated = db.update_passage_full_analysis(passage_id, enriched, user_space=space)
+        return {
+            "passage": updated,
+            "ai_parsed": True,
+            "ai_warning": str(enriched.get("ai_warning") or ""),
+        }
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -689,9 +734,16 @@ async def api_asr(
     x_llm_api_key: str | None = Header(default=None),
     x_llm_base_url: str | None = Header(default=None),
     x_llm_model: str | None = Header(default=None),
+    x_asr_api_key: str | None = Header(default=None),
+    x_asr_base_url: str | None = Header(default=None),
 ) -> dict[str, str]:
     space = db.sanitize_space(x_user_space)
     override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    asr_override: dict[str, str] = {}
+    if x_asr_api_key and x_asr_api_key.strip():
+        asr_override["api_key"] = x_asr_api_key.strip()
+    if x_asr_base_url and x_asr_base_url.strip():
+        asr_override["base_url"] = x_asr_base_url.strip()
     try:
         audio_bytes = await file.read()
         if not audio_bytes:
@@ -705,12 +757,15 @@ async def api_asr(
             lang=lang,
             llm_override=override,
             user_space=space,
+            asr_override=asr_override,
         )
         return {"text": str(result.get("text") or "").strip()}
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        msg = str(exc)
+        status_code = 422 if "[ASR_UNSUPPORTED_PROVIDER]" in msg else 400
+        raise HTTPException(status_code=status_code, detail=msg.replace("[ASR_UNSUPPORTED_PROVIDER]", "").strip()) from exc
 
 
 @app.get("/api/cards")
@@ -889,15 +944,21 @@ def api_save_settings(
     if space == "default":
         if "llm_api_key" in data and "****" in data["llm_api_key"]:
             data.pop("llm_api_key", None)
+        if "asr_api_key" in data and "****" in data["asr_api_key"]:
+            data.pop("asr_api_key", None)
         updated = db.save_settings(data)
     else:
         updated = db.get_settings()
     safe = dict(updated)
     raw_key = updated.get("llm_api_key", "")
+    raw_asr_key = updated.get("asr_api_key", "")
     safe["server_has_api_key"] = bool(raw_key.strip())
     safe["llm_api_key_masked"] = _mask_key(raw_key) if space == "default" else ""
+    safe["server_has_asr_key"] = bool(raw_asr_key.strip())
+    safe["asr_api_key_masked"] = _mask_key(raw_asr_key) if space == "default" else ""
     safe["has_api_key"] = bool(raw_key.strip())
     safe.pop("llm_api_key", None)
+    safe.pop("asr_api_key", None)
     return {"settings": safe}
 
 
@@ -1030,6 +1091,7 @@ async def api_import_drill_to_library(
             "passage": saved,
             "already_exists": False,
             "ai_enriched": built.get("ai_enriched", False),
+            "ai_warning": str(built.get("ai_warning") or ""),
             "stats": db.get_stats(user_space=space),
         }
     except Exception as exc:

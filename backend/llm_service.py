@@ -123,46 +123,55 @@ async def _chat_json(
     max_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Call LLM preferring native JSON mode when supported, with resilient fallback & quote repair."""
+    model_low = (model or "").lower()
+    is_reasoning = ("reasoner" in model_low) or ("deepseek-r1" in model_low) or (":r1" in model_low)
     kwargs: dict[str, Any] = {
         "model": model,
         "messages": messages,
-        "temperature": temperature,
     }
+    if not is_reasoning:
+        kwargs["temperature"] = temperature
     if max_tokens is not None:
         kwargs["max_tokens"] = max_tokens
 
     raw = ""
-    try:
-        resp = await client.chat.completions.create(
-            **kwargs, response_format={"type": "json_object"}
-        )
-        raw = resp.choices[0].message.content or "{}"
-    except (APIConnectionError, APITimeoutError, httpx.TimeoutException):
-        raise
-    except Exception:
-        # Provider does not support response_format=json_object; fall back cleanly
+    if is_reasoning:
         resp = await client.chat.completions.create(**kwargs)
         raw = resp.choices[0].message.content or "{}"
+    else:
+        try:
+            resp = await client.chat.completions.create(
+                **kwargs, response_format={"type": "json_object"}
+            )
+            raw = resp.choices[0].message.content or "{}"
+        except (APIConnectionError, APITimeoutError, httpx.TimeoutException):
+            raise
+        except Exception:
+            # Provider does not support response_format=json_object; fall back cleanly
+            resp = await client.chat.completions.create(**kwargs)
+            raw = resp.choices[0].message.content or "{}"
 
     try:
         return _extract_json(raw)
     except json.JSONDecodeError:
         # One fast repair pass via LLM if output was severely malformed
-        fix_resp = await client.chat.completions.create(
-            model=model,
-            messages=[
+        fix_kwargs: dict[str, Any] = {
+            "model": model,
+            "messages": [
                 {
                     "role": "user",
                     "content": f"下面是一段格式有轻微语法错误的 JSON，请原封不动保留所有内容，只修复为严格合法的 JSON 并直接输出：\n{raw}",
                 }
             ],
-            temperature=0,
-        )
+        }
+        if not is_reasoning:
+            fix_kwargs["temperature"] = 0
+        fix_resp = await client.chat.completions.create(**fix_kwargs)
         return _extract_json(fix_resp.choices[0].message.content or "{}")
 
 
 def _extract_json(raw: str) -> dict[str, Any]:
-    text = raw.strip()
+    text = re.sub(r"<think>.*?</think>", "", (raw or ""), flags=re.S).strip()
     fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S)
     if fence:
         text = fence.group(1)
@@ -215,6 +224,7 @@ def _get_client_and_model(
     llm_override: dict[str, str] | None = None,
     fast_timeout: bool = False,
     user_space: str = "default",
+    long_timeout: bool = False,
 ) -> tuple[AsyncOpenAI, str, str]:
     override = llm_override or {}
     settings = get_settings()
@@ -235,7 +245,7 @@ def _get_client_and_model(
                 "站内公共免费开源模型通道尚未由站长开启（站长可在 Render 环境变量填入免费的硅基流动或 Groq API Key 立即开启）。你也可以点击右上角【设置】切换为自己的 DeepSeek / 阿里云百炼 / 本地 Ollama 开源模型。"
             )
         _consume_public_quota(user_space)
-        timeout = 18.0 if fast_timeout else 45.0
+        timeout = 18.0 if fast_timeout else (85.0 if long_timeout else 45.0)
         client = AsyncOpenAI(
             api_key=PUBLIC_FREE_API_KEY,
             base_url=PUBLIC_FREE_BASE_URL,
@@ -260,7 +270,7 @@ def _get_client_and_model(
     # and keeps short tasks well under Render's 30s gateway limit to prevent raw 502 errors.
     is_campus = _is_campus_or_local_url(base_url)
     if is_campus:
-        timeout = 24.0 if fast_timeout else 90.0
+        timeout = 24.0 if fast_timeout else 95.0
         # Force direct connection bypassing Windows/Clash system HTTP proxy for campus/local endpoints
         direct_http = httpx.AsyncClient(trust_env=False, timeout=timeout)
         client = AsyncOpenAI(
@@ -271,7 +281,7 @@ def _get_client_and_model(
             http_client=direct_http,
         )
     else:
-        timeout = 16.0 if fast_timeout else 45.0
+        timeout = 16.0 if fast_timeout else (90.0 if long_timeout else 48.0)
         client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=0)
     return client, model, base_url
 
@@ -1648,11 +1658,210 @@ async def discover_and_build_topic_passage(
 
 
 def split_english_sentences(text: str) -> list[str]:
-    cleaned = re.sub(r"\s+", " ", text.strip())
-    if not cleaned:
+    """Split multi-paragraph or dialogue English text cleanly without breaking abbreviations or decimals."""
+    raw = str(text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not raw:
         return []
-    parts = re.split(r"(?<=[.!?])\s+(?=[A-Z\"'\(\[])", cleaned)
-    return [p.strip() for p in parts if p.strip()]
+
+    abbrev_re = re.compile(r"\b(Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|vs|etc|Fig|No|Vol|Eq|e\.g|i\.e)\.", re.I)
+    paragraphs = [p.strip() for p in re.split(r"\n+", raw) if p.strip()]
+    results: list[str] = []
+    for para in paragraphs:
+        compact = re.sub(r"\s+", " ", para).strip()
+        if not compact:
+            continue
+        protected = abbrev_re.sub(r"\1<DOT>", compact)
+        parts = re.split(r"(?<=[.!?])(?:[\"'\u201d\u2019)\]])?\s+(?=[A-Za-z0-9\"'\u201c\u2018(\[])", protected)
+        for p in parts:
+            restored = p.replace("<DOT>", ".").strip()
+            if restored:
+                results.append(restored)
+    return results
+
+
+def _fallback_cloze_words(sentence: str) -> list[str]:
+    cleaned = re.sub(r"^[A-Za-z0-9 ._-]{1,16}:\s*", "", sentence)
+    words = [re.sub(r"[^A-Za-z'-]", "", w) for w in cleaned.split()]
+    out: list[str] = []
+    for w in words:
+        if len(w) >= 5 and w.lower() not in [x.lower() for x in out]:
+            out.append(w)
+        if len(out) >= 2:
+            break
+    return out
+
+
+async def _ai_enrich_sentences_and_meta(
+    sentences_raw: list[str],
+    discipline_label: str = "自定义领域",
+    vocab_level: str = "CET-6 / IELTS / Academic",
+    questions: list[dict[str, Any]] | None = None,
+    llm_override: dict[str, str] | None = None,
+    user_space: str = "default",
+) -> tuple[dict[str, Any] | None, str]:
+    """
+    Chunked parallel AI parser for imported articles & exam drills:
+    - Splits sentences into 6-sentence batches so DeepSeek / public APIs return fast & never hit
+      max_tokens truncation or 45s timeout on 10~24 sentence articles.
+    - Guarantees exact 1-to-1 sentence alignment with verbatim original English text.
+    - Returns (enriched_dict, warning_str).
+    """
+    try:
+        client, model, base_url = _get_client_and_model(
+            llm_override, fast_timeout=False, user_space=user_space, long_timeout=True
+        )
+    except RuntimeError as exc:
+        return None, str(exc)
+
+    chunk_size = 6
+    chunks: list[tuple[int, list[str]]] = [
+        (i, sentences_raw[i : i + chunk_size]) for i in range(0, len(sentences_raw), chunk_size)
+    ]
+
+    async def parse_sentence_chunk(start_idx: int, chunk: list[str]) -> list[dict[str, Any]]:
+        joined = "\n".join(f"{start_idx + k + 1}. {s}" for k, s in enumerate(chunk))
+        prompt = f"""你是英语精读导师（领域：{discipline_label}）。请严格为下方 {len(chunk)} 句英文逐句补充精读拆解，顺序和数量必须与原句完全一致（共 {len(chunk)} 项）。
+原文句子：
+{joined}
+
+严格返回合法 JSON（字符串值内部不要使用英文双引号 "）：
+{{
+  "sentences": [
+    {{
+      "idx": {start_idx + 1},
+      "zh": "自然准确的整句中文翻译",
+      "core": "主干提取（主谓宾核心）",
+      "grammar": "句法与从句/修饰结构简析",
+      "linking": "意群断句与连读弱读提示",
+      "cloze_words": ["原句中的2个实词"]
+    }}
+  ]
+}}"""
+        last_err: Exception | None = None
+        for attempt in range(2):
+            try:
+                parsed = await _chat_json(
+                    client,
+                    model,
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0.25,
+                    max_tokens=2600,
+                )
+                items = parsed.get("sentences")
+                if isinstance(items, list) and items:
+                    return items
+            except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+                last_err = _format_llm_network_error(exc, base_url)
+                if attempt == 0:
+                    await asyncio.sleep(0.5)
+                    continue
+                raise last_err from exc
+            except Exception as exc:
+                last_err = exc
+                if attempt == 0:
+                    await asyncio.sleep(0.4)
+                    continue
+                raise
+        raise last_err or RuntimeError("AI 未返回有效的句子拆解 JSON")
+
+    async def parse_meta_and_vocab() -> dict[str, Any]:
+        preview_joined = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(sentences_raw[:24]))
+        q_block = ""
+        q_schema = ""
+        if questions:
+            q_lines = "\n".join(f"Q{i + 1}. {q.get('q', '')}" for i, q in enumerate(questions))
+            q_block = f"\n配套听力题干（请顺带给出每道题干的简洁中文释义 q_zh_list）：\n{q_lines}\n"
+            q_schema = '  "q_zh_list": ["第1题题干中文释义", "第2题题干中文释义"],\n'
+
+        prompt = f"""你是英语精读导师（领域：{discipline_label}）。基于下方英文全文，提炼简短中文摘要标题、5~6 个核心词汇/搭配卡与 1 道微输出任务。
+英文全文：
+{preview_joined}
+{q_block}
+严格返回合法 JSON（字符串值内部不要使用英文双引号 "）：
+{{
+  "subtitle": "简短中文摘要标题（10~18字）",
+{q_schema}  "vocab": [
+    {{
+      "term": "词汇或搭配",
+      "phonetic": "/音标/",
+      "pos": "词性",
+      "meaning": "中文释义",
+      "level": "{vocab_level}",
+      "example": "简洁例句",
+      "academic_note": "考点或用法提醒"
+    }}
+  ],
+  "writing_prompt": "基于本文的 2~3 句英文总结或观点延伸题",
+  "writing_hint": "可尝试复用的 3~4 个本文表达",
+  "sample_rewrite": "2~3 句地道学术参考示范"
+}}"""
+        return await _chat_json(
+            client,
+            model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.3,
+            max_tokens=1800,
+        )
+
+    tasks = [parse_sentence_chunk(st, ch) for st, ch in chunks] + [parse_meta_and_vocab()]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+
+    chunk_results = results[:-1]
+    meta_res = results[-1]
+
+    merged_sentences: list[dict[str, Any]] = []
+    parsed_count = 0
+    chunk_errors: list[str] = []
+
+    for (start_idx, chunk), res in zip(chunks, chunk_results):
+        if isinstance(res, Exception):
+            chunk_errors.append(str(res))
+            ai_list: list[dict[str, Any]] = []
+        else:
+            ai_list = res
+
+        for k, orig_text in enumerate(chunk):
+            ai_s = ai_list[k] if k < len(ai_list) and isinstance(ai_list[k], dict) else {}
+            zh_val = str(ai_s.get("zh") or "").strip()
+            if zh_val:
+                parsed_count += 1
+            raw_cloze = ai_s.get("cloze_words")
+            cloze = [str(w).strip() for w in raw_cloze if str(w).strip()][:3] if isinstance(raw_cloze, list) else []
+            if not cloze:
+                cloze = _fallback_cloze_words(orig_text)
+            merged_sentences.append(
+                {
+                    "text": orig_text,
+                    "zh": zh_val or "（该句暂未生成译文，可点击「✦ AI 深度拆解」补全）",
+                    "core": str(ai_s.get("core") or "").strip() or "点击「✦ AI 深度拆解」提取主干",
+                    "grammar": str(ai_s.get("grammar") or "").strip() or "点击「✦ AI 深度拆解」查看从句结构",
+                    "linking": str(ai_s.get("linking") or "").strip()
+                    or "按标点与介词短语做自然意群停顿，注意虚词（to/of/the/and）弱读。",
+                    "cloze_words": cloze,
+                }
+            )
+
+    if parsed_count == 0:
+        err_msg = chunk_errors[0] if chunk_errors else (str(meta_res) if isinstance(meta_res, Exception) else "AI 解析返回为空")
+        return None, err_msg
+
+    meta_dict = meta_res if isinstance(meta_res, dict) else {}
+    warning = ""
+    if chunk_errors:
+        warning = f"部分句子解析波动（已成功解析 {parsed_count}/{len(sentences_raw)} 句），缺漏句可单句点击「AI 深度拆解」补齐。"
+
+    return (
+        {
+            "subtitle": str(meta_dict.get("subtitle") or "").strip(),
+            "sentences": merged_sentences,
+            "vocab": list(meta_dict.get("vocab") or [])[:8] if isinstance(meta_dict.get("vocab"), list) else [],
+            "q_zh_list": list(meta_dict.get("q_zh_list") or []) if isinstance(meta_dict.get("q_zh_list"), list) else [],
+            "writing_prompt": str(meta_dict.get("writing_prompt") or "").strip(),
+            "writing_hint": str(meta_dict.get("writing_hint") or "").strip(),
+            "sample_rewrite": str(meta_dict.get("sample_rewrite") or "").strip(),
+        },
+        warning,
+    )
 
 
 async def parse_custom_text(
@@ -1661,72 +1870,50 @@ async def parse_custom_text(
     discipline_label: str = "自定义领域",
     use_ai: bool = True,
     llm_override: dict[str, str] | None = None,
+    user_space: str = "default",
 ) -> dict[str, Any]:
-    sentences_raw = split_english_sentences(raw_text)[:12]
+    all_sents = split_english_sentences(raw_text)
+    sentences_raw = all_sents[:24]
     if not sentences_raw:
         raise ValueError("请输入至少一句英文文本。")
 
-    if use_ai:
-        override = llm_override or {}
-        settings = get_settings()
-        has_key = bool((override.get("api_key") or "").strip() or settings.get("llm_api_key", "").strip())
-        if has_key:
-            client, model, base_url = _get_client_and_model(llm_override)
-            joined = "\n".join(f"{i+1}. {s}" for i, s in enumerate(sentences_raw))
-            prompt = f"""你是英语精读导师。用户导入了以下英文文本（领域：{discipline_label}），请保持原句逐字不变，为每句补充精读拆解，并提炼 5~6 个核心词汇卡和 1 道微写作任务。
-原文句子：
-{joined}
+    truncated_note = f"（原文共 {len(all_sents)} 句，已导入前 24 句）" if len(all_sents) > 24 else ""
+    ai_warning = ""
 
-严格返回合法 JSON：
-{{
-  "subtitle": "简短中文摘要标题（10~18字）",
-  "sentences": [
-    {{
-      "text": "原句（逐字保持）",
-      "zh": "自然中文翻译",
-      "core": "主干提取",
-      "grammar": "句法与从句解析",
-      "linking": "意群断句与连读弱读提示",
-      "cloze_words": ["原句中的2个实词"]
-    }}
-  ],
-  "vocab": [
-    {{
-      "term": "词汇或搭配",
-      "phonetic": "/音标/",
-      "pos": "词性",
-      "meaning": "中文释义",
-      "level": "CET-6 / IELTS / Academic",
-      "example": "例句",
-      "academic_note": "用法提醒"
-    }}
-  ],
-  "writing_prompt": "基于本文的 2~3 句英文总结或观点延伸题",
-  "writing_hint": "可尝试复用的本文表达",
-  "sample_rewrite": "2~3 句地道学术参考示范"
-}}"""
-            resp = await client.chat.completions.create(
-                model=model,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.3,
-            )
-            parsed = _extract_json(resp.choices[0].message.content or "{}")
-            parsed["title"] = title.strip() or "Custom Reading Passage"
-            parsed["source_note"] = "用户手动导入原文 · AI 精读拆解"
-            return parsed
+    if use_ai:
+        enriched, warn = await _ai_enrich_sentences_and_meta(
+            sentences_raw=sentences_raw,
+            discipline_label=discipline_label,
+            vocab_level="CET-6 / IELTS / Academic",
+            llm_override=llm_override,
+            user_space=user_space,
+        )
+        if enriched:
+            return {
+                "title": title.strip() or "Custom Reading Passage",
+                "subtitle": enriched.get("subtitle") or f"{discipline_label} · 自定义精读",
+                "sentences": enriched["sentences"],
+                "vocab": enriched.get("vocab", []),
+                "writing_prompt": enriched.get("writing_prompt")
+                or "Summarize the main argument of this passage in 2–3 clear academic sentences without copying the original phrasing.",
+                "writing_hint": enriched.get("writing_hint", ""),
+                "sample_rewrite": enriched.get("sample_rewrite", ""),
+                "source_note": f"用户手动导入原文 · AI 精读拆解{truncated_note}",
+                "ai_parsed": True,
+                "ai_warning": (warn + truncated_note).strip(),
+            }
+        ai_warning = warn
 
     sentences = []
     for s in sentences_raw:
-        words = [re.sub(r"[^A-Za-z'-]", "", w) for w in s.split()]
-        candidates = [w for w in words if len(w) >= 6][:2]
         sentences.append(
             {
                 "text": s,
-                "zh": "（离线导入模式：配置 DeepSeek API 后可点击「AI 深度拆解」自动补全翻译与长难句剖析）",
-                "core": "可点击右侧「AI 拆解」提取主干",
-                "grammar": "可点击右侧「AI 拆解」查看从句与修饰结构",
+                "zh": "（离线导入模式：连通 DeepSeek / AI 密钥后，可在「02 精读拆句」点击「✦ 一键 AI 解析全篇」补全译文与长难句剖析）",
+                "core": "可点击「✦ 一键 AI 解析全篇」或单句「AI 深度拆解」提取主干",
+                "grammar": "可点击「✦ 一键 AI 解析全篇」或单句「AI 深度拆解」查看从句结构",
                 "linking": "按标点与介词短语做自然意群停顿，注意虚词（to/of/the/and）弱读。",
-                "cloze_words": candidates,
+                "cloze_words": _fallback_cloze_words(s),
             }
         )
     return {
@@ -1737,8 +1924,51 @@ async def parse_custom_text(
         "writing_prompt": "Summarize the main argument of this passage in 2–3 clear academic sentences without copying the original phrasing.",
         "writing_hint": "Try paraphrasing the core claim with formal verbs such as demonstrate, contend, or underscore.",
         "sample_rewrite": "",
-        "source_note": "用户手动离线导入",
+        "source_note": f"用户手动离线导入{truncated_note}",
+        "ai_parsed": False,
+        "ai_warning": ai_warning,
     }
+
+
+async def reparse_existing_passage(
+    passage: dict[str, Any],
+    llm_override: dict[str, str] | None = None,
+    user_space: str = "default",
+) -> dict[str, Any]:
+    """Run full-passage chunked AI parsing on an already imported/offline passage."""
+    sentences_raw = [str(s.get("text") or "").strip() for s in (passage.get("sentences") or []) if str(s.get("text") or "").strip()]
+    if not sentences_raw:
+        raise ValueError("该文章暂无可解析的英文句子。")
+
+    discipline_label = str(passage.get("discipline_label") or passage.get("discipline") or "通用学术与社科")
+    cat = str(passage.get("category") or "custom").lower()
+    vocab_level = "IELTS" if cat == "ielts" else ("CET-6" if cat == "cet6" else "CET-6 / IELTS / Academic")
+    questions = list(passage.get("questions") or [])
+
+    enriched, warn = await _ai_enrich_sentences_and_meta(
+        sentences_raw=sentences_raw[:24],
+        discipline_label=discipline_label,
+        vocab_level=vocab_level,
+        questions=questions if questions else None,
+        llm_override=llm_override,
+        user_space=user_space,
+    )
+    if not enriched:
+        raise RuntimeError(warn or "AI 解析失败，请检查右上角【设置】中的 API Key 与网络状态。")
+
+    if questions and enriched.get("q_zh_list"):
+        q_zh_list = enriched["q_zh_list"]
+        for qi, q_obj in enumerate(questions):
+            if qi < len(q_zh_list) and str(q_zh_list[qi]).strip():
+                q_obj["q_zh"] = str(q_zh_list[qi]).strip()
+        enriched["questions"] = questions
+
+    orig_note = str(passage.get("source_note") or "").replace("用户手动离线导入", "用户手动导入原文 · AI 精读拆解")
+    if "AI 精读拆解" not in orig_note:
+        orig_note = f"{orig_note} · AI 全篇解析".strip(" ·")
+    enriched["source_note"] = orig_note
+    enriched["ai_warning"] = warn
+    return enriched
 
 
 def _split_drill_text_to_sentences(
@@ -1837,74 +2067,28 @@ async def build_passage_from_drill(
                 }
             )
 
-    # Attempt AI enrichment for accurate sentence-by-sentence Chinese translations + vocab + question translations
-    ai_enriched: dict[str, Any] | None = None
-    try:
-        client, model, _ = _get_client_and_model(llm_override, fast_timeout=False, user_space=user_space)
-        joined_sents = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(sentences_raw))
-        q_block = ""
-        if norm_questions:
-            q_lines = "\n".join(f"Q{i + 1}. {q['q']}" for i, q in enumerate(norm_questions))
-            q_block = f"\n配套听力题干（请顺带给出每道题干的简洁中文释义 q_zh_list）：\n{q_lines}\n"
-
-        prompt = f"""你是六级/雅思精听精读导师。用户将一道{exam_cn}{sec_code}真题/模拟题一键加入精听库。
-请严格保持每条英文原文逐字不变（共 {len(sentences_raw)} 句，顺序与数量必须完全一致），为每句补充自然准确的整句中文释义、主干、句法、连读提示与2个挖空实词，并提炼 4~6 个高频核心词卡和 1 道微输出任务。
-原文句子：
-{joined_sents}
-{q_block}
-严格返回合法 JSON（不要 Markdown 代码块外多余文字）：
-{{
-  "subtitle": "简短中文主题摘要（10~18字）",
-  "sentences": [
-    {{
-      "text": "逐字保持原句",
-      "zh": "自然准确的整句中文释义",
-      "core": "主干提取",
-      "grammar": "句法/考点简析",
-      "linking": "意群断句与连读弱读提示",
-      "cloze_words": ["原句中的2个实词"]
-    }}
-  ],
-  "q_zh_list": ["第1题题干中文释义", "第2题题干中文释义"],
-  "vocab": [
-    {{
-      "term": "词汇或搭配",
-      "phonetic": "/音标/",
-      "pos": "词性",
-      "meaning": "中文释义",
-      "level": "{exam_cn.upper() if exam == 'ielts' else 'CET-6'}",
-      "example": "简洁例句",
-      "academic_note": "考点或地道用法提示"
-    }}
-  ],
-  "writing_prompt": "基于本篇主题的 2~3 句英文微输出/复述任务",
-  "writing_hint": "建议复用的 3~4 个原文表达",
-  "sample_rewrite": "2~3 句地道参考示范"
-}}"""
-        resp = await client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.25,
-        )
-        parsed = _extract_json(resp.choices[0].message.content or "{}")
-        if isinstance(parsed, dict) and isinstance(parsed.get("sentences"), list) and parsed["sentences"]:
-            ai_enriched = parsed
-    except Exception:
-        ai_enriched = None
+    # Attempt chunked parallel AI enrichment for accurate sentence-by-sentence Chinese translations + vocab + question translations
+    ai_enriched, ai_warning = await _ai_enrich_sentences_and_meta(
+        sentences_raw=sentences_raw,
+        discipline_label=f"{exam_cn}{sec_code}",
+        vocab_level="IELTS" if exam == "ielts" else "CET-6",
+        questions=norm_questions if norm_questions else None,
+        llm_override=llm_override,
+        user_space=user_space,
+    )
 
     final_sentences: list[dict[str, Any]] = []
     ai_sents = (ai_enriched.get("sentences") if ai_enriched else None) or []
     for i, orig_text in enumerate(sentences_raw):
         ai_s = ai_sents[i] if i < len(ai_sents) and isinstance(ai_sents[i], dict) else {}
-        words = [re.sub(r"[^A-Za-z'-]", "", w) for w in re.sub(r"^[A-Za-z0-9 ._-]{1,16}:\s*", "", orig_text).split()]
-        fallback_cloze = [w for w in words if len(w) >= 5][:2]
+        fallback_cloze = _fallback_cloze_words(orig_text)
         final_sentences.append(
             {
                 "text": orig_text,
                 "zh": str(ai_s.get("zh") or "").strip()
-                or "（离线导入：已保留完整原文，配置 AI 后可点「AI 深度拆解」补全整句译文）",
-                "core": str(ai_s.get("core") or "").strip() or "点击「AI 深度拆解」查看主干",
-                "grammar": str(ai_s.get("grammar") or "").strip() or "点击「AI 深度拆解」查看结构剖析",
+                or "（离线导入：已保留完整原文，可在「02 精读拆句」点击「✦ 一键 AI 解析全篇」补全整句译文）",
+                "core": str(ai_s.get("core") or "").strip() or "点击「✦ 一键 AI 解析全篇」查看主干",
+                "grammar": str(ai_s.get("grammar") or "").strip() or "点击「✦ 一键 AI 解析全篇」查看结构剖析",
                 "linking": str(ai_s.get("linking") or "").strip()
                 or "按意群与标点自然停顿，留意冠词/介词弱读与辅元连读。",
                 "cloze_words": [str(w) for w in (ai_s.get("cloze_words") or fallback_cloze)[:3] if str(w).strip()],
@@ -1938,6 +2122,7 @@ async def build_passage_from_drill(
         "source_note": source_note,
         "questions": norm_questions,
         "ai_enriched": bool(ai_enriched),
+        "ai_warning": ai_warning,
     }
 
 
@@ -2447,13 +2632,32 @@ async def generate_drill_set_via_agent(
     return data
 
 
+def _is_text_only_asr_provider(base_url: str) -> bool:
+    low = (base_url or "").strip().lower()
+    return any(tok in low for tok in ("deepseek.com", "openrouter.ai", ":11434", "ollama"))
+
+
 def _resolve_asr_credentials(
     llm_override: dict[str, str] | None = None,
     user_space: str = "default",
+    asr_override: dict[str, str] | None = None,
 ) -> tuple[str, str, str]:
-    """Resolve (api_key, base_url, model) for /api/asr reusing existing user/public API config."""
+    """
+    Resolve ASR credentials with priority:
+    1. Dedicated ASR key/base_url (request header X-ASR-* or saved settings asr_*), so DeepSeek chat users
+       can keep DeepSeek for text while plugging in a free SiliconFlow/Groq/DashScope key just for voice.
+    2. Main LLM credentials (if the provider supports audio transcription).
+    3. Station PUBLIC_FREE_API_KEY fallback (if configured and ASR-capable).
+    """
+    asr_ov = asr_override or {}
     override = llm_override or {}
     settings = get_settings()
+
+    asr_key = (asr_ov.get("api_key") or "").strip() or (settings.get("asr_api_key") or "").strip()
+    asr_base = (asr_ov.get("base_url") or "").strip() or (settings.get("asr_base_url") or "").strip()
+    if asr_key and asr_base:
+        return asr_key, asr_base, ""
+
     req_provider = (override.get("provider") or "").strip().lower()
     req_base = (override.get("base_url") or "").strip()
     req_key = (override.get("api_key") or "").strip()
@@ -2467,7 +2671,8 @@ def _resolve_asr_credentials(
     if use_public_free:
         if not PUBLIC_FREE_API_KEY:
             raise RuntimeError(
-                "当前未配置可用的语音转写 API Key。请在右上角【设置】配置 Groq（推荐 whisper-large-v3-turbo）、阿里云百炼、硅基流动或站内免费通道。"
+                "[ASR_UNSUPPORTED_PROVIDER] 当前未配置可用的语音转写 API Key。"
+                "你可以在右上角【设置】→「语音转写专用通道」填入免费的硅基流动或 Groq Key，或直接用录音回放 / Win+H 系统语音输入完成跟读。"
             )
         _consume_public_quota(user_space)
         return PUBLIC_FREE_API_KEY, PUBLIC_FREE_BASE_URL, PUBLIC_FREE_MODEL
@@ -2475,11 +2680,20 @@ def _resolve_asr_credentials(
     base_url = req_base or settings.get("llm_base_url", "").strip() or "https://api.deepseek.com"
     model = req_model or settings.get("llm_model", "").strip() or "deepseek-chat"
     api_key = req_key or settings.get("llm_api_key", "").strip()
-    if not api_key and ("11434" in base_url or req_provider == "ollama"):
-        api_key = "ollama"
+
+    if _is_text_only_asr_provider(base_url):
+        if PUBLIC_FREE_API_KEY and not _is_text_only_asr_provider(PUBLIC_FREE_BASE_URL):
+            _consume_public_quota(user_space)
+            return PUBLIC_FREE_API_KEY, PUBLIC_FREE_BASE_URL, PUBLIC_FREE_MODEL
+        raise RuntimeError(
+            f"[ASR_UNSUPPORTED_PROVIDER] 当前主接口（{base_url}）为纯文本模型，不提供语音转写接口。"
+            "你可以在下方直接回听录音自评、按 Win+H 系统语音输入后让 DeepSeek 评分，或在右上角【设置】单独填写免费的硅基流动/Groq 语音转写 Key。"
+        )
+
     if not api_key:
         raise RuntimeError(
-            "尚未配置语音转写 API Key。请在右上角【设置】切回「站内免费通道」，或填入 Groq / 阿里云百炼 / 硅基流动等支持语音识别的公网 API Key。"
+            "[ASR_UNSUPPORTED_PROVIDER] 尚未配置语音转写 API Key。"
+            "请在右上角【设置】配置硅基流动 / Groq / 阿里云百炼语音转写 Key，或直接使用录音回放与 Win+H 语音输入。"
         )
     return api_key, base_url, model
 
@@ -2533,18 +2747,21 @@ async def transcribe_audio(
     lang: str = "en",
     llm_override: dict[str, str] | None = None,
     user_space: str = "default",
+    asr_override: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """
     Cross-platform backend ASR forwarder:
     - Preserves real uploaded MIME type & extension (.webm / .mp4 / .m4a).
-    - Reuses user's configured public API Key (Groq whisper-large-v3-turbo, Aliyun Bailian DashScope,
-      Google Gemini audio, SiliconFlow SenseVoice, or OpenAI-compatible /audio/transcriptions).
+    - Supports dedicated ASR key (X-ASR-*) or reuses ASR-capable LLM key (Groq whisper-large-v3-turbo,
+      Aliyun Bailian DashScope, Google Gemini audio, SiliconFlow SenseVoice, or OpenAI-compatible).
     - Strictly returns {"text": "..."}.
     """
     if not audio_bytes or len(audio_bytes) < 64:
         return {"text": ""}
 
-    api_key, base_url, model = _resolve_asr_credentials(llm_override, user_space=user_space)
+    api_key, base_url, model = _resolve_asr_credentials(
+        llm_override, user_space=user_space, asr_override=asr_override
+    )
     safe_name, full_mime, base_mime = _normalize_audio_meta(filename, mime_type)
     low_base = base_url.lower().rstrip("/")
     lang_short = (lang or "en").split("-")[0].strip().lower() or "en"

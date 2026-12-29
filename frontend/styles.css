@@ -1616,6 +1616,64 @@ html, body {
   border: 1px solid var(--border);
 }
 
+.shadow-fallback-box {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shadow-manual-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.shadow-manual-input {
+  flex: 1;
+  min-width: 210px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+.shadow-fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.asr-config-details {
+  margin: 0 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  padding: 10px 12px;
+}
+
+.asr-config-details > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  list-style: none;
+}
+
+.asr-config-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.asr-config-body {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
 /* ==================== Plan B: Streamlined Topbar & Unified Menu ==================== */
 .topbar-slim {
   display: grid;

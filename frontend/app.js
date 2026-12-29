@@ -21,9 +21,22 @@ function saveLocalLlmConfig(cfg) {
   localStorage.setItem("nh_llm_config", JSON.stringify(cfg));
 }
 
+function loadLocalAsrConfig() {
+  try {
+    return JSON.parse(localStorage.getItem("nh_asr_config") || "{}");
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveLocalAsrConfig(cfg) {
+  localStorage.setItem("nh_asr_config", JSON.stringify(cfg));
+}
+
 const state = {
   userSpace: resolveInitialSpace(),
   localLlm: loadLocalLlmConfig(),
+  localAsr: loadLocalAsrConfig(),
   bootstrap: null,
   passages: [],
   currentPassage: null,
@@ -180,6 +193,29 @@ async function api(url, options = {}) {
     throw new Error(detail);
   }
   return res.json();
+}
+
+function isTextOnlyAsrBase(baseUrl) {
+  const low = String(baseUrl || "").trim().toLowerCase();
+  return low.includes("deepseek.com") || low.includes("openrouter.ai") || low.includes(":11434") || low.includes("ollama");
+}
+
+function hasBackendAsrCapability() {
+  const s = (state.bootstrap && state.bootstrap.settings) || {};
+  const pf = (state.bootstrap && state.bootstrap.public_free) || {};
+  if (state.localAsr && state.localAsr.api_key && state.localAsr.base_url) return true;
+  if (s.server_has_asr_key && s.asr_base_url) return true;
+  if (pf.enabled) return true;
+
+  const activeBase =
+    (state.localLlm && state.localLlm.base_url) ||
+    s.llm_base_url ||
+    "https://api.deepseek.com";
+  const hasMainKey = Boolean((state.localLlm && state.localLlm.api_key) || s.server_has_api_key);
+  if (hasMainKey && activeBase !== "__PUBLIC_FREE__" && !isTextOnlyAsrBase(activeBase)) {
+    return true;
+  }
+  return false;
 }
 
 function effectiveHasApiKey() {
@@ -563,6 +599,51 @@ function populateDropdowns() {
   renderPublicFreeBanner();
   refreshProviderHint();
   updateKeyStatusText();
+
+  const asrProviders = state.bootstrap.asr_providers || {};
+  if ($("#setAsrProvider")) {
+    $("#setAsrProvider").innerHTML = Object.entries(asrProviders)
+      .map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`)
+      .join("");
+    const defAsrProv = state.localAsr.provider || settings.asr_provider || "auto";
+    $("#setAsrProvider").value = asrProviders[defAsrProv] ? defAsrProv : "auto";
+    $("#setAsrBaseUrl").value = state.localAsr.base_url || settings.asr_base_url || "";
+    refreshAsrProviderHint();
+    updateAsrKeyStatusText();
+  }
+}
+
+function refreshAsrProviderHint() {
+  const sel = $("#setAsrProvider");
+  if (!sel || !state.bootstrap) return;
+  const prov = sel.value || "auto";
+  const preset = (state.bootstrap.asr_providers || {})[prov];
+  if ($("#asrProviderHint")) $("#asrProviderHint").textContent = preset ? preset.hint : "";
+  if ($("#asrCustomFields")) $("#asrCustomFields").classList.toggle("hidden", prov === "auto");
+}
+
+function updateAsrKeyStatusText() {
+  const s = (state.bootstrap && state.bootstrap.settings) || {};
+  const prov = (state.localAsr && state.localAsr.provider) || s.asr_provider || "auto";
+  const localAsrKey = (state.localAsr && state.localAsr.api_key) || "";
+  const badge = $("#asrStatusBadge");
+  const statusEl = $("#currentAsrKeyStatus");
+  if (prov !== "auto" && (localAsrKey || s.server_has_asr_key)) {
+    if (badge) badge.textContent = "已配置独立转写";
+    if (statusEl) {
+      const masked = localAsrKey
+        ? (localAsrKey.length > 8 ? `${localAsrKey.slice(0, 4)}****${localAsrKey.slice(-4)}` : "****")
+        : (s.asr_api_key_masked || "已保存");
+      statusEl.textContent = `✓ 已启用独立语音转写通道（Key: ${masked}），跟读/口语将自动语音转写并交由主模型评分。`;
+    }
+  } else {
+    if (badge) badge.textContent = hasBackendAsrCapability() ? "自动复用" : "未配转写(支持录音/Win+H)";
+    if (statusEl) {
+      statusEl.textContent = hasBackendAsrCapability()
+        ? "当前主通道已支持语音转写，无需额外填写。"
+        : "未填独立语音转写 Key：主模型为 DeepSeek 时，跟读可免费录音对比自评，或按 Win+H 语音输入后由 DeepSeek 评分。";
+    }
+  }
 }
 
 function renderPublicFreeBanner() {
@@ -947,6 +1028,10 @@ async function uploadAudioForAsr(blob, mimeType, ext, lang = "en") {
   }
   if (state.localLlm && state.localLlm.model) {
     headers["X-LLM-Model"] = state.localLlm.model;
+  }
+  if (state.localAsr && state.localAsr.api_key && state.localAsr.base_url) {
+    headers["X-ASR-API-Key"] = state.localAsr.api_key;
+    headers["X-ASR-Base-URL"] = state.localAsr.base_url;
   }
 
   const controller = new AbortController();
@@ -1487,11 +1572,13 @@ function renderListenPanel() {
       const recUrl = state.recordings[idx];
       const isRec = state.recordingIdx === idx;
       const shData = state.shadowScores[idx];
+      const isShadowDone = Boolean(shData && (shData.result || shData.selfDone));
       const recHtml = recUrl
         ? `<div class="shadow-playback">
              <span>你的跟读录音：</span>
              <audio controls src="${recUrl}"></audio>
-             ${shData && shData.transcript && !shData.loading ? `<button class="btn btn-xs btn-subtle shadow-rescore-btn" data-idx="${idx}">✦ AI 重评发音</button>` : ""}
+             <button type="button" class="btn btn-xs btn-subtle play-sent-btn" data-idx="${idx}">▶ 对比原声</button>
+             ${shData && shData.transcript && !shData.loading ? `<button type="button" class="btn btn-xs btn-subtle shadow-rescore-btn" data-idx="${idx}">✦ AI 重评发音</button>` : ""}
            </div>`
         : "";
       const diagHtml = renderShadowDiagHtml(idx);
@@ -1499,7 +1586,7 @@ function renderListenPanel() {
       return `
         <div class="listen-card" id="listen-card-${idx}">
           <div class="listen-card-head">
-            <span class="listen-idx">Sentence 0${idx + 1}</span>
+            <span class="listen-idx">Sentence 0${idx + 1}${isShadowDone ? ` <span class="badge badge-accent" style="margin-left:6px;">✓ 已跟读</span>` : ""}</span>
             <div class="listen-controls">
               <button class="btn btn-xs btn-subtle play-sent-btn" data-idx="${idx}">▶ 精听本句</button>
               <button class="btn btn-xs ${isRec ? "btn-recording" : "btn-subtle"} shadow-rec-btn" data-idx="${idx}">
@@ -1545,6 +1632,60 @@ function renderListenPanel() {
   );
   $$(".shadow-rescore-btn").forEach((btn) =>
     btn.addEventListener("click", () => runShadowAiScoring(Number(btn.dataset.idx)))
+  );
+  $$(".shadow-self-done-btn").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.idx);
+      const prev = state.shadowScores[idx] || {};
+      state.shadowScores[idx] = { ...prev, selfDone: true, needsManualOrSelf: false, error: "" };
+      renderListenPanel();
+      showToast(`Sentence 0${idx + 1} 跟读已完成！`);
+    })
+  );
+  $$(".shadow-reopen-manual-btn").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.idx);
+      const prev = state.shadowScores[idx] || {};
+      state.shadowScores[idx] = { ...prev, selfDone: false, needsManualOrSelf: true };
+      renderListenPanel();
+    })
+  );
+  $$(".shadow-manual-score-btn").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.idx);
+      const inp = $(`.shadow-manual-input[data-idx="${idx}"]`);
+      const text = (inp ? inp.value : "").trim();
+      if (!text) {
+        showToast("请先输入或按 Win+H 语音录入你读出的英文内容");
+        inp?.focus();
+        return;
+      }
+      const prev = state.shadowScores[idx] || {};
+      state.shadowScores[idx] = {
+        ...prev,
+        transcript: text,
+        duration_sec: prev.duration_sec || 0,
+        confidence: 0,
+        needsManualOrSelf: false,
+        selfDone: false,
+        error: "",
+      };
+      runShadowAiScoring(idx);
+    })
+  );
+  $$(".shadow-open-asr-cfg-btn").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      $("#settingsFeedback").textContent = "";
+      $("#setApiKey").value = "";
+      if ($("#setAsrApiKey")) $("#setAsrApiKey").value = "";
+      checkCloudCampusWarning();
+      $("#settingsModal").classList.remove("hidden");
+      const det = $("#asrConfigDetails");
+      if (det) {
+        det.open = true;
+        setTimeout(() => det.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+      }
+    })
   );
   renderListenQuestions();
   renderHighlightTray("daily_listen", `passage:${p.id}:listen`);
@@ -1666,8 +1807,33 @@ function renderShadowDiagHtml(idx) {
   if (sh.loading) {
     return `<div class="shadow-diag-card"><div class="hint-note">🎙 正在分析发音与朗读流畅度…</div></div>`;
   }
-  if (sh.error) {
-    return `<div class="shadow-diag-card"><div class="hint-note" style="color:var(--warm);">⚠ ${esc(sh.error)}</div></div>`;
+  if (sh.selfDone && !sh.result) {
+    return `
+      <div class="shadow-diag-card">
+        <div class="shadow-diag-head" style="margin-bottom:0;">
+          <span class="badge badge-accent">✓ 本句跟读已完成（录音对比自评）</span>
+          <button type="button" class="btn btn-xs btn-subtle shadow-reopen-manual-btn" data-idx="${idx}">✦ 仍想输入文本让 AI 评分</button>
+        </div>
+      </div>`;
+  }
+  if (sh.needsManualOrSelf || sh.error) {
+    const tipText = sh.error
+      ? sh.error
+      : "DeepSeek 为纯文本模型，不支持直接听录音转写；录音已保存在上方，你可以直接对比原声完成跟读，或点下方输入框按 Win+H（Windows 系统语音输入）后交由 DeepSeek 发音评分：";
+    return `
+      <div class="shadow-diag-card">
+        <div class="hint-note" style="margin:0;color:var(--ink-secondary);">${esc(tipText)}</div>
+        <div class="shadow-fallback-box">
+          <div class="shadow-manual-row">
+            <input type="text" class="input-field shadow-manual-input" data-idx="${idx}" value="${esc(sh.transcript || "")}" placeholder="点此按 Win+H 系统语音输入，或手动键入你读出的英文…" />
+            <button type="button" class="btn btn-xs btn-primary shadow-manual-score-btn" data-idx="${idx}">✦ 用当前 AI 评分</button>
+          </div>
+          <div class="shadow-fallback-actions">
+            <button type="button" class="btn btn-xs btn-saved shadow-self-done-btn" data-idx="${idx}">✓ 听录音对比 · 标记已跟读</button>
+            <button type="button" class="btn btn-xs btn-subtle shadow-open-asr-cfg-btn">⚙ 配免费语音转写 Key（硅基流动/Groq）</button>
+          </div>
+        </div>
+      </div>`;
   }
   if (!sh.result) return "";
 
@@ -1854,10 +2020,21 @@ async function toggleShadowRecord(idx) {
       stream.getTracks().forEach((t) => t.stop());
       const durationSec = Math.max(0.5, (Date.now() - meta.startTs) / 1000);
       const audioBlob = new Blob(chunks, { type: recMime || "audio/webm" });
+      if (state.recordings[idx]) {
+        try { URL.revokeObjectURL(state.recordings[idx]); } catch (_) {}
+      }
       state.recordings[idx] = URL.createObjectURL(audioBlob);
       state.recordingIdx = null;
 
       if (!useAiScore) {
+        state.shadowScores[idx] = {
+          transcript: "",
+          duration_sec: durationSec,
+          loading: false,
+          result: null,
+          selfDone: true,
+          error: "",
+        };
         renderListenPanel();
         showToast("跟读录音完成，可与原声并排对比回放");
         return;
@@ -1869,6 +2046,22 @@ async function toggleShadowRecord(idx) {
         const avgConf = meta.confCnt > 0 ? meta.confSum / meta.confCnt : 0;
 
         if (!finalText && audioBlob.size > 256) {
+          if (!hasBackendAsrCapability()) {
+            // Avoid a doomed 404 call to text-only DeepSeek; immediately offer self-eval + Win+H AI scoring
+            state.shadowScores[idx] = {
+              transcript: "",
+              duration_sec: durationSec,
+              confidence: 0,
+              loading: false,
+              result: null,
+              needsManualOrSelf: true,
+              selfDone: false,
+              error: "",
+            };
+            renderListenPanel();
+            showToast("录音已保存！可直接对比原声标记完成，或按 Win+H 语音输入由 DeepSeek 评分", 3800);
+            return;
+          }
           if (!meta.fallbackMode) {
             showToast("当前环境已切换为录音转写模式", 2400);
           }
@@ -1886,9 +2079,12 @@ async function toggleShadowRecord(idx) {
           } catch (err) {
             state.shadowScores[idx] = {
               transcript: "",
+              duration_sec: durationSec,
               loading: false,
               result: null,
-              error: `录音已保存；云端录音转写失败：${err.message}`,
+              needsManualOrSelf: true,
+              selfDone: false,
+              error: `录音已保存；云端转写未就绪（${err.message}）。你仍可直接对比原声完成，或按 Win+H 语音输入后交由 AI 评分：`,
             };
             renderListenPanel();
             return;
@@ -1909,9 +2105,12 @@ async function toggleShadowRecord(idx) {
         } else {
           state.shadowScores[idx] = {
             transcript: "",
+            duration_sec: durationSec,
             loading: false,
             result: null,
-            error: "录音已保存；未检测到清晰英文语音内容，请靠近麦克风重试或先回听录音",
+            needsManualOrSelf: true,
+            selfDone: false,
+            error: "录音已保存；未检测到清晰英文转写结果，可直接对比原声完成，或按 Win+H 输入文本后评分：",
           };
           renderListenPanel();
         }
@@ -2481,6 +2680,20 @@ async function handleReadingSelection(evt = null) {
 function renderReadPanel() {
   const p = state.currentPassage;
   if (!p) return;
+
+  const reparseBtn = $("#reparsePassageBtn");
+  if (reparseBtn) {
+    const hasOfflinePlaceholder = (p.sentences || []).some(
+      (s) =>
+        !s.zh ||
+        String(s.zh).includes("离线导入") ||
+        String(s.zh).includes("暂未生成译文") ||
+        String(s.core || "").includes("一键 AI 解析")
+    );
+    const showReparse = Boolean(p.is_custom || hasOfflinePlaceholder);
+    reparseBtn.classList.toggle("hidden", !showReparse);
+    reparseBtn.textContent = hasOfflinePlaceholder ? "✦ 一键 AI 解析全篇" : "✦ 重新 AI 拆解全篇";
+  }
 
   $("#readingSheet").innerHTML = p.sentences
     .map((s, idx) => {
@@ -3909,8 +4122,8 @@ async function importActiveDrillToLibrary() {
           ? "该套题已在你的精听库中，再点一次按钮即可直接前往精听！"
           : res.ai_enriched
             ? "✓ 已添加到精听库（含整句中文释义、连读拆解与配套题目），再点即可直达精听！"
-            : "✓ 已添加到精听库（离线模式已保留原文与题目），再点即可直达精听！",
-        4200
+            : `✓ 已离线导入精听库（AI 暂未补全：${res.ai_warning || "可在 02 精读拆句点击一键 AI 解析全篇"}）`,
+        4800
       );
     }
   } catch (err) {
@@ -4983,6 +5196,12 @@ async function startSpeakingRecording() {
 
         // Automatically transcribe via /api/asr when in fallback mode or if Web Speech yielded nothing
         if ((sp.asrFallbackMode || !sp.turnNativeGotText) && blob.size > 256) {
+          if (!hasBackendAsrCapability()) {
+            $("#speakingAsrStatus").textContent =
+              "录音已保存（DeepSeek 为纯文本模型，暂不支持自动听录音转写）。请点下方输入框按 Win+H 语音输入，或在右上角 ⚙ 配置免费语音转写 Key。";
+            showToast("DeepSeek 暂不支持听录音转写，可点输入框按 Win+H 语音输入或在 ⚙ 配免费转写 Key", 4200);
+            return;
+          }
           $("#speakingAsrStatus").textContent = "⏳ 正在将录音转写为英文文本…";
           try {
             const lang = $("#speakingAsrLang").value || "en-GB";
@@ -6376,6 +6595,9 @@ function bindEvents() {
     closeUnifiedMenu();
     $("#settingsFeedback").textContent = "";
     $("#setApiKey").value = "";
+    if ($("#setAsrApiKey")) $("#setAsrApiKey").value = "";
+    refreshAsrProviderHint();
+    updateAsrKeyStatusText();
     checkCloudCampusWarning();
     $("#settingsModal").classList.remove("hidden");
   });
@@ -6445,9 +6667,10 @@ function bindEvents() {
     if (raw.length < 15) { showToast("请粘贴至少一句完整英文"); return; }
     const sel = $("#importDisciplineSelect");
     const discLabel = sel.options[sel.selectedIndex].text;
+    const useAi = $("#importUseAi").checked;
     const btn = $("#submitImportBtn");
     btn.disabled = true;
-    btn.textContent = "正在解析并入库…";
+    btn.textContent = useAi ? "AI 正在分段并行拆解全文（约 6~15 秒）…" : "正在离线导入…";
     try {
       const res = await api("/api/passages/import", {
         method: "POST",
@@ -6457,7 +6680,7 @@ function bindEvents() {
           discipline: sel.value,
           discipline_label: discLabel,
           category: "custom",
-          use_ai: $("#importUseAi").checked,
+          use_ai: useAi,
         }),
       });
       $("#importModal").classList.add("hidden");
@@ -6466,13 +6689,51 @@ function bindEvents() {
       updateTopStats(res.stats);
       await loadPassages();
       await selectPassage(res.passage.id);
-      switchStep("listen");
-      showToast("已导入书架！");
+      state.expandedSentenceIdx = 0;
+      switchStep("read");
+      const sentCnt = (res.passage.sentences || []).length;
+      const vocabCnt = (res.passage.vocab || []).length;
+      if (res.ai_parsed) {
+        const extra = res.ai_warning ? `（${res.ai_warning}）` : "";
+        showToast(`✓ 导入成功！AI 已自动解析 ${sentCnt} 句精读与 ${vocabCnt} 张核心词卡${extra}`, 4600);
+      } else if (useAi) {
+        showToast(
+          `已导入原文，但 AI 自动解析未生效：${res.ai_warning || "请检查 API Key"}。可点击本页「✦ 一键 AI 解析全篇」重试`,
+          5500
+        );
+      } else {
+        showToast(`已离线导入 ${sentCnt} 句原文，随时可点击「✦ 一键 AI 解析全篇」补全解析`, 3600);
+      }
     } catch (err) {
-      showToast(err.message, 4000);
+      showToast(err.message, 4500);
     } finally {
       btn.disabled = false;
       btn.textContent = "导入到我的书架";
+    }
+  });
+
+  // One-click full-passage AI re-parse on Step 02
+  $("#reparsePassageBtn")?.addEventListener("click", async () => {
+    const p = state.currentPassage;
+    const btn = $("#reparsePassageBtn");
+    if (!p || !btn) return;
+    btn.disabled = true;
+    btn.textContent = "⏳ AI 正在分段解析全篇…";
+    try {
+      const res = await api(`/api/passages/${p.id}/reparse`, { method: "POST" });
+      if (res.passage) {
+        state.currentPassage = res.passage;
+        state.expandedSentenceIdx = 0;
+        renderCurrentPassage();
+        await loadPassages();
+        const extra = res.ai_warning ? `（${res.ai_warning}）` : "";
+        showToast(`✓ AI 已完成全篇 ${(res.passage.sentences || []).length} 句精读拆解与词卡提取！${extra}`, 4200);
+      }
+    } catch (err) {
+      showToast("AI 全篇解析失败：" + err.message, 5000);
+    } finally {
+      btn.disabled = false;
+      renderReadPanel();
     }
   });
 
@@ -6487,12 +6748,25 @@ function bindEvents() {
     checkCloudCampusWarning();
   });
 
+  $("#setAsrProvider")?.addEventListener("change", () => {
+    const prov = $("#setAsrProvider").value || "auto";
+    const preset = (state.bootstrap.asr_providers || {})[prov];
+    if (preset && $("#setAsrBaseUrl")) {
+      $("#setAsrBaseUrl").value = preset.base_url || "";
+    }
+    refreshAsrProviderHint();
+  });
+
   $("#saveSettingsBtn").addEventListener("click", async () => {
     const provider = $("#setProvider").value;
     const base_url = $("#setBaseUrl").value.trim();
     const model = $("#setModel").value.trim();
     const voice = $("#setVoice").value;
     const keyVal = $("#setApiKey").value.trim();
+
+    const asrProvider = $("#setAsrProvider") ? $("#setAsrProvider").value || "auto" : "auto";
+    const asrBaseUrl = $("#setAsrBaseUrl") ? $("#setAsrBaseUrl").value.trim() : "";
+    const asrKeyVal = $("#setAsrApiKey") ? $("#setAsrApiKey").value.trim() : "";
 
     // Always store personal API settings privately in this user's own browser localStorage
     const noPersonalKeyMode = provider === "public_free" || provider === "ollama";
@@ -6504,16 +6778,33 @@ function bindEvents() {
     };
     state.localLlm = nextLocal;
     saveLocalLlmConfig(nextLocal);
+
+    const nextAsr =
+      asrProvider === "auto"
+        ? { provider: "auto", base_url: "", api_key: "" }
+        : {
+            provider: asrProvider,
+            base_url: asrBaseUrl,
+            api_key: asrKeyVal || state.localAsr.api_key || "",
+          };
+    state.localAsr = nextAsr;
+    saveLocalAsrConfig(nextAsr);
     localStorage.setItem("nh_tts_voice", voice);
 
     const payload = {
       llm_provider: provider,
       llm_base_url: base_url,
       llm_model: model,
+      asr_provider: asrProvider,
+      asr_base_url: asrProvider === "auto" ? "" : asrBaseUrl,
       tts_voice: voice,
       user_discipline: $("#setDiscipline").value,
     };
     if (keyVal && state.userSpace === "default") payload.llm_api_key = keyVal;
+    if (state.userSpace === "default") {
+      if (asrProvider === "auto") payload.asr_api_key = "";
+      else if (asrKeyVal) payload.asr_api_key = asrKeyVal;
+    }
 
     try {
       const res = await api("/api/settings", { method: "POST", body: JSON.stringify(payload) });
@@ -6521,6 +6812,7 @@ function bindEvents() {
       state.voice = voice;
       $("#voiceSelect").value = state.voice;
       updateKeyStatusText();
+      updateAsrKeyStatusText();
       updateApiInlineHint();
       $("#settingsFeedback").style.color = "var(--accent)";
       $("#settingsFeedback").textContent = "✓ 设置已私密保存至你的浏览器本地。";
