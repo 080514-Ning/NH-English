@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v32" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v33" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -573,6 +573,11 @@
                       <input type="checkbox" id="drillBlindStemToggle" checked />
                       <span>隐藏题干（点击显隐）</span>
                     </label>
+                    <div id="drillQPauseWrap" class="speed-group hidden" style="align-items:center;">
+                      <span class="label-muted" style="font-size:12px;">题间：</span>
+                      <button type="button" class="chip active" data-qpause="13" title="全国六级听力官方真题音频标准">13s 官标</button>
+                      <button type="button" class="chip" data-qpause="8" title="网页点选无需涂卡的紧凑节奏">8s 紧凑</button>
+                    </div>
                   </div>
                   <audio id="drillAudioPlayer" controls preload="auto" class="native-audio-bar hidden" style="margin-top:8px;"></audio>
                   <div class="hint-note hidden" id="drillAudioStatus" role="status" aria-live="polite" style="margin-top:6px;"></div>
@@ -1500,6 +1505,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261230v32"></script>
+  <script src="/static/app.js?v=20261230v33"></script>
 </body>
 </html>

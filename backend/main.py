@@ -289,6 +289,7 @@ class TtsPassagePayload(BaseModel):
     pause_ms: int = Field(default=340, ge=120, le=900)
     questions: list[str] = Field(default_factory=list)
     exam: str = Field(default="cet6")
+    question_pause_ms: int | None = Field(default=None, ge=2000, le=20000)
 
 
 class TtsDrillPayload(BaseModel):
@@ -298,6 +299,7 @@ class TtsDrillPayload(BaseModel):
     rate: float = Field(default=0.92, ge=0.65, le=1.4)
     include_questions: bool = True
     exam: str = Field(default="cet6")
+    question_pause_ms: int | None = Field(default=None, ge=2000, le=20000)
 
 
 class DrillImportToLibraryPayload(BaseModel):
@@ -822,6 +824,7 @@ async def api_tts_passage(payload: TtsPassagePayload) -> dict[str, Any]:
             pause_ms=payload.pause_ms,
             questions=payload.questions,
             exam=payload.exam,
+            question_pause_ms=payload.question_pause_ms,
         )
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"整篇音频合成暂时不可用：{exc}") from exc
@@ -838,6 +841,7 @@ async def api_tts_drill(payload: TtsDrillPayload) -> dict[str, Any]:
             rate=payload.rate,
             include_questions=payload.include_questions,
             exam=payload.exam,
+            question_pause_ms=payload.question_pause_ms,
         )
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"考场听力音频合成暂时不可用：{exc}") from exc

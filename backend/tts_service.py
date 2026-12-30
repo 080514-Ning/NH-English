@@ -402,6 +402,17 @@ def _pick_announcer_voice(base_voice: str, exam: str = "cet6") -> str:
     return "en-US-AriaNeural"
 
 
+def _resolve_question_pause_ms(exam: str = "cet6", question_pause_ms: int | None = None) -> int:
+    """
+    Resolve official per-question answer pause duration in milliseconds:
+    - CET-6 official standard: 13000 ms (13s, also supports compact 8000 ms preset)
+    - IELTS: authentic IELTS does not read questions aloud at end; if manually enabled, use light 5000 ms default.
+    """
+    if question_pause_ms is not None:
+        return max(2000, min(20000, int(question_pause_ms)))
+    return 13000 if (exam or "cet6").lower() == "cet6" else 5000
+
+
 async def synthesize_drill_listening(
     passage_text: str,
     questions: list[str] | None = None,
@@ -409,11 +420,12 @@ async def synthesize_drill_listening(
     rate: float = 0.92,
     include_questions: bool = True,
     exam: str = "cet6",
+    question_pause_ms: int | None = None,
 ) -> dict[str, Any]:
     """
     Synthesize & cache a full Exam Drill listening audio track.
     When include_questions=True (default for CET-6), appends the authentic announcer cue + each question
-    with realistic thinking pauses so candidates can practice true exam blind-stem listening!
+    with official thinking pauses (13s CET-6 official / 8s compact) so candidates practice authentic pacing.
     """
     raw = str(passage_text or "").strip()
     if not raw:
@@ -422,14 +434,16 @@ async def synthesize_drill_listening(
     q_list = [str(q or "").strip() for q in (questions or []) if str(q or "").strip()]
     use_qs = bool(include_questions and q_list)
     rate_norm = round(max(0.65, min(1.4, float(rate))), 2)
+    q_pause_ms = _resolve_question_pause_ms(exam=exam, question_pause_ms=question_pause_ms)
 
     sig_obj = {
         "v": TTS_ENGINE_VERSION,
-        "kind": "drill_v2_q10s",
+        "kind": "drill_v3_official",
         "voice": voice,
         "rate": rate_norm,
         "exam": exam,
         "include_questions": use_qs,
+        "q_pause_ms": q_pause_ms if use_qs else 0,
         "text": raw,
         "questions": q_list if use_qs else [],
     }
@@ -488,8 +502,8 @@ async def synthesize_drill_listening(
 
             lead_pause = _make_mp3_silence(1500)
             after_lead_pause = _make_mp3_silence(1200)
-            between_q_pause = _make_mp3_silence(10000)
-            after_last_q_pause = _make_mp3_silence(6000)
+            between_q_pause = _make_mp3_silence(q_pause_ms)
+            after_last_q_pause = _make_mp3_silence(q_pause_ms)
 
             merged.extend(lead_pause)
             cursor += measure_mp3_duration_sec(lead_pause)
@@ -547,6 +561,7 @@ async def synthesize_passage_bundle(
     pause_ms: int = 340,
     questions: list[str] | None = None,
     exam: str = "cet6",
+    question_pause_ms: int | None = None,
 ) -> dict[str, Any]:
     """
     Synthesize & permanently cache ONE unified full-passage MP3 plus exact per-sentence timestamps
@@ -559,9 +574,10 @@ async def synthesize_passage_bundle(
 
     q_list = [str(q or "").strip() for q in (questions or []) if str(q or "").strip()]
     rate_norm = round(max(0.65, min(1.4, float(rate))), 2)
-    payload_sig = json.dumps({"s": cleaned_sents, "q": q_list, "exam": exam}, ensure_ascii=False)
+    q_pause_ms = _resolve_question_pause_ms(exam=exam, question_pause_ms=question_pause_ms)
+    payload_sig = json.dumps({"s": cleaned_sents, "q": q_list, "exam": exam, "qp": q_pause_ms if q_list else 0}, ensure_ascii=False)
     bundle_key = "p_" + hashlib.sha256(
-        f"{TTS_ENGINE_VERSION}|bundle3_q10s|{voice}|{rate_norm:.2f}|{pause_ms}|{payload_sig}".encode("utf-8")
+        f"{TTS_ENGINE_VERSION}|bundle4_official|{voice}|{rate_norm:.2f}|{pause_ms}|{payload_sig}".encode("utf-8")
     ).hexdigest()[:22]
 
     mp3_path = AUDIO_CACHE_DIR / f"{bundle_key}.mp3"
@@ -635,8 +651,8 @@ async def synthesize_passage_bundle(
         if q_all_bytes:
             lead_pause = _make_mp3_silence(1500)
             after_lead = _make_mp3_silence(1200)
-            between_q = _make_mp3_silence(10000)
-            after_last_q = _make_mp3_silence(6000)
+            between_q = _make_mp3_silence(q_pause_ms)
+            after_last_q = _make_mp3_silence(q_pause_ms)
             merged.extend(lead_pause)
             cursor += measure_mp3_duration_sec(lead_pause)
 

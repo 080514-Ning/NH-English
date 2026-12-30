@@ -77,6 +77,7 @@ const state = {
   listenQAnswers: {},
   listenQSubmitted: false,
   listenBlindStemMode: true,
+  cet6QuestionPauseSec: Number(localStorage.getItem("nh_cet6_q_pause_sec")) === 8 ? 8 : 13,
   importedDrillPassageMap: {},
   showAllZh: false,
   expandedSentenceIdx: 0,
@@ -1193,10 +1194,17 @@ function formatAudioClock(sec) {
   return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
 }
 
+function shouldPassageAppendSpokenQuestions(p) {
+  if (!p || !Array.isArray(p.questions) || !p.questions.length) return false;
+  // Authentic IELTS listening prints stems on paper and does not read questions aloud at the end
+  return (p.category || "").toLowerCase() !== "ielts";
+}
+
 function getCurrentPassageAudioKey() {
   const p = state.currentPassage;
   if (!p) return "";
-  return `${p.id}|${state.voice}|${Number(state.rate || 1.0).toFixed(2)}`;
+  const qpTag = shouldPassageAppendSpokenQuestions(p) ? `|qp${state.cet6QuestionPauseSec}` : "|qp0";
+  return `${p.id}|${state.voice}|${Number(state.rate || 1.0).toFixed(2)}${qpTag}`;
 }
 
 function syncPassageAudioBar() {
@@ -1354,7 +1362,8 @@ async function ensurePassageAudioBundle({ autoplayFull = false, targetSentenceId
 
   stopAudio();
   const reqId = state.ttsReqId;
-  const pQuestions = Array.isArray(p.questions) ? p.questions.map((q) => q.q).filter(Boolean) : [];
+  const appendQs = shouldPassageAppendSpokenQuestions(p);
+  const pQuestions = appendQs ? p.questions.map((q) => q.q).filter(Boolean) : [];
   if (cacheBtn) {
     cacheBtn.disabled = true;
     cacheBtn.textContent = "⏳ 合成中…";
@@ -1380,6 +1389,7 @@ async function ensurePassageAudioBundle({ autoplayFull = false, targetSentenceId
         voice: state.voice,
         rate: state.rate,
         pause_ms: 340,
+        question_pause_ms: appendQs ? state.cet6QuestionPauseSec * 1000 : null,
       }),
       signal: controller.signal,
     });
@@ -1803,17 +1813,28 @@ function renderListenQuestions() {
   const scoreHtml = submitted
     ? `<span class="badge badge-accent" style="margin-left:8px;">✓ ${correctCnt} / ${qs.length}（${Math.round((correctCnt / qs.length) * 100)}%）</span>`
     : "";
+  const appendQs = shouldPassageAppendSpokenQuestions(p);
+  const qPauseHtml = appendQs
+    ? `<div class="speed-group" style="align-items:center;">
+         <span class="label-muted" style="font-size:12px;">题间：</span>
+         <button type="button" class="chip ${state.cet6QuestionPauseSec === 13 ? "active" : ""}" data-lq-pause="13" title="六级真题官方每题 13 秒作答停顿">13s 官标</button>
+         <button type="button" class="chip ${state.cet6QuestionPauseSec === 8 ? "active" : ""}" data-lq-pause="8" title="网页点选紧凑 8 秒停顿">8s 紧凑</button>
+       </div>`
+    : "";
 
   box.innerHTML = `
     <div class="listen-q-head">
-      <div style="display:flex;align-items:center;flex-wrap:wrap;">
+      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
         <strong>🎧 配套考题（${qs.length} 题）</strong>
         ${scoreHtml}
       </div>
-      <label class="checkbox-row" style="margin:0;font-size:12.5px;">
-        <input type="checkbox" id="listenBlindStemToggle" ${blind ? "checked" : ""} />
-        <span>隐藏题干</span>
-      </label>
+      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;">
+        ${qPauseHtml}
+        <label class="checkbox-row" style="margin:0;font-size:12.5px;">
+          <input type="checkbox" id="listenBlindStemToggle" ${blind ? "checked" : ""} />
+          <span>隐藏题干</span>
+        </label>
+      </div>
     </div>
     <div class="listen-q-list">
       ${qs
@@ -1909,9 +1930,24 @@ function renderListenQuestions() {
       renderListenQuestions();
     });
   }
+  $$("[data-lq-pause]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sec = Number(btn.dataset.lqPause) === 8 ? 8 : 13;
+      state.cet6QuestionPauseSec = sec;
+      localStorage.setItem("nh_cet6_q_pause_sec", String(sec));
+      syncPassageAudioBar();
+      renderListenQuestions();
+      showToast(sec === 13 ? "已切换为六级官方 13 秒题间停顿" : "已切换为 8 秒紧凑题间停顿");
+    });
+  });
   $$(".listen-q-play-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const qi = Number(btn.dataset.lqp);
+      if (!shouldPassageAppendSpokenQuestions(p)) {
+        const q = (p.questions || [])[qi];
+        if (q?.q) speakText(q.q);
+        return;
+      }
       const key = getCurrentPassageAudioKey();
       if (state.passageAudioCache[key]) {
         playPassageQuestionSegment(state.passageAudioCache[key], qi);
@@ -4245,11 +4281,16 @@ function renderDrillCatalog() {
   });
 }
 
+function getDrillQuestionPauseSec(item) {
+  if (!item) return state.cet6QuestionPauseSec || 13;
+  return item.exam === "cet6" ? (state.cet6QuestionPauseSec || 13) : 5;
+}
+
 function getDrillAudioCacheKey(item) {
   if (!item) return "";
   const dVoice = item.voice || (item.exam === "cet6" ? "en-US-AvaNeural" : "en-GB-LibbyNeural");
   const dRate = Number(state.drill.rate || (item.exam === "cet6" ? 0.92 : 1.0));
-  const incQ = state.drill.includeQuestions ? "q1" : "q0";
+  const incQ = state.drill.includeQuestions ? `q1_p${getDrillQuestionPauseSec(item)}` : "q0";
   return `${item.id}|${dVoice}|${dRate.toFixed(2)}|${incQ}`;
 }
 
@@ -4262,6 +4303,14 @@ function syncDrillSpeedUI(item) {
   const blindChk = $("#drillBlindStemToggle");
   if (readQChk) readQChk.checked = Boolean(state.drill.includeQuestions);
   if (blindChk) blindChk.checked = Boolean(state.drill.blindStemMode);
+  const qpWrap = $("#drillQPauseWrap");
+  if (qpWrap) {
+    const showQp = Boolean(item && item.exam === "cet6" && state.drill.includeQuestions);
+    qpWrap.classList.toggle("hidden", !showQp);
+    $$("#drillQPauseWrap [data-qpause]").forEach((c) => {
+      c.classList.toggle("active", Number(c.dataset.qpause) === state.cet6QuestionPauseSec);
+    });
+  }
 
   const dPlayer = $("#drillAudioPlayer");
   if (!dPlayer || !item) return;
@@ -4364,6 +4413,7 @@ async function playDrillAudio(targetQuestionIdx = null) {
         rate: dRate,
         include_questions: includeQ,
         exam: item.exam || "cet6",
+        question_pause_ms: includeQ ? getDrillQuestionPauseSec(item) * 1000 : null,
       }),
       signal: controller.signal,
     });
@@ -6873,6 +6923,16 @@ function bindEvents() {
       syncDrillSpeedUI(item);
     });
   }
+  $$("#drillQPauseWrap [data-qpause]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sec = Number(btn.dataset.qpause) === 8 ? 8 : 13;
+      state.cet6QuestionPauseSec = sec;
+      localStorage.setItem("nh_cet6_q_pause_sec", String(sec));
+      const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
+      syncDrillSpeedUI(item);
+      showToast(sec === 13 ? "已切换为六级官方 13 秒题间停顿" : "已切换为 8 秒紧凑题间停顿");
+    });
+  });
   if ($("#drillBlindStemToggle")) {
     $("#drillBlindStemToggle").addEventListener("change", (e) => {
       state.drill.blindStemMode = Boolean(e.target.checked);
