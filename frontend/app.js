@@ -4300,12 +4300,19 @@ function syncDrillSpeedUI(item) {
     c.classList.toggle("active", Math.abs(Number(c.dataset.drate) - rate) < 0.01);
   });
   const readQChk = $("#drillReadQuestionsToggle");
+  const readQWrap = $("#drillReadQuestionsWrap");
   const blindChk = $("#drillBlindStemToggle");
+  const isCet6 = Boolean(item && item.exam === "cet6");
+  if (!isCet6) {
+    // Authentic IELTS listening never reads questions aloud at the end
+    state.drill.includeQuestions = false;
+  }
+  if (readQWrap) readQWrap.classList.toggle("hidden", !isCet6);
   if (readQChk) readQChk.checked = Boolean(state.drill.includeQuestions);
   if (blindChk) blindChk.checked = Boolean(state.drill.blindStemMode);
   const qpWrap = $("#drillQPauseWrap");
   if (qpWrap) {
-    const showQp = Boolean(item && item.exam === "cet6" && state.drill.includeQuestions);
+    const showQp = Boolean(isCet6 && state.drill.includeQuestions);
     qpWrap.classList.toggle("hidden", !showQp);
     $$("#drillQPauseWrap [data-qpause]").forEach((c) => {
       c.classList.toggle("active", Number(c.dataset.qpause) === state.cet6QuestionPauseSec);
@@ -4335,10 +4342,12 @@ async function playDrillAudio(targetQuestionIdx = null) {
   const playBtn = $("#drillPlayAudioBtn");
   const dVoice = item.voice || (item.exam === "cet6" ? "en-US-AvaNeural" : "en-GB-LibbyNeural");
   const dRate = Number(state.drill.rate || (item.exam === "cet6" ? 0.92 : 1.0));
-  const includeQ = Boolean(state.drill.includeQuestions || targetQuestionIdx !== null);
-  if (targetQuestionIdx !== null && !state.drill.includeQuestions) {
-    state.drill.includeQuestions = true;
-    if ($("#drillReadQuestionsToggle")) $("#drillReadQuestionsToggle").checked = true;
+  const includeQ = Boolean(item.exam === "cet6" && state.drill.includeQuestions);
+  // If user clicks single-question listen on IELTS (or when spoken questions are off), speak just that question without mutating exam mode
+  if (targetQuestionIdx !== null && !includeQ) {
+    const q = (item.questions || [])[targetQuestionIdx];
+    if (q?.q) speakText(q.q, null, { voice: dVoice, rate: dRate });
+    return;
   }
   const cacheKey = getDrillAudioCacheKey(item);
   const qsText = (item.questions || []).map((q) => q.q).filter(Boolean);
@@ -4565,7 +4574,7 @@ async function importActiveDrillToLibrary() {
           ? `该套题已在你的精听库中（${qTag}），再点一次按钮即可直接前往精听！`
           : res.ai_enriched
             ? `✓ 已添加到精听库（${qTag}、整句中文释义与连读拆解），再点即可直达精听！`
-            : `✓ 已离线导入精听库（${qTag}；AI 暂未补全：${res.ai_warning || "可在 02 精读拆句点击一键 AI 解析全篇"}）`,
+            : `✓ 已添加到精听库（${qTag}，已自动补全基础译文与连读，再点即可前往精听）`,
         4800
       );
     }
@@ -4651,6 +4660,11 @@ function renderActiveDrill() {
       $("#saveDrillDoneBtn").textContent = "✓ 已完成并保存";
       $("#saveDrillDoneBtn").disabled = false;
     }
+  }
+  const submitDrillBtn = $("#drillSubmitBtn");
+  if (submitDrillBtn) {
+    submitDrillBtn.disabled = Boolean(state.drill.submitted);
+    submitDrillBtn.textContent = state.drill.submitted ? "✓ 已核验答案" : "✅ 核验答案";
   }
 
   const hlBar = $("#drillHighlightBar");
