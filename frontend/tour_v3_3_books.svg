@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" width="800" height="400">
+  <defs>
+    <filter id="sh33" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#24211c" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+  <rect width="800" height="400" rx="16" fill="#f5f1e8"/>
+
+  <!-- Left: Minimal Search + Personal Bookshelf -->
+  <rect x="24" y="24" width="414" height="352" rx="14" fill="#fcfaf4" stroke="#e3dac8" filter="url(#sh33)"/>
+  <text x="42" y="56" font-size="16" font-weight="700" fill="#24211c" font-family="sans-serif">📖 英文原著书馆 · 极简搜书与个人书架</text>
+
+  <!-- Minimal search bar -->
+  <rect x="42" y="72" width="218" height="32" rx="8" fill="#f5f1e8" stroke="#d8cfc0"/>
+  <text x="54" y="92" font-size="11.5" fill="#7a7265" font-family="sans-serif">Search title, author, genre…</text>
+  <rect x="266" y="72" width="54" height="32" rx="8" fill="#2c5b4f"/>
+  <text x="293" y="92" text-anchor="middle" font-size="11.5" font-weight="600" fill="#fff" font-family="sans-serif">搜索</text>
+  <rect x="326" y="72" width="94" height="32" rx="8" fill="#efe9dc" stroke="#d8cfc0"/>
+  <text x="373" y="92" text-anchor="middle" font-size="11" font-weight="600" fill="#24211c" font-family="sans-serif">＋ .epub/.txt</text>
+
+  <!-- Quick genre chips -->
+  <rect x="42" y="114" width="118" height="22" rx="11" fill="#f5f1e8" stroke="#e3dac8"/>
+  <text x="101" y="129" text-anchor="middle" font-size="10.5" fill="#5f584d" font-family="sans-serif">The Great Gatsby</text>
+  <rect x="166" y="114" width="112" height="22" rx="11" fill="#f5f1e8" stroke="#e3dac8"/>
+  <text x="222" y="129" text-anchor="middle" font-size="10.5" fill="#5f584d" font-family="sans-serif">Sherlock Holmes</text>
+  <rect x="284" y="114" width="136" height="22" rx="11" fill="#2c5b4f" fill-opacity="0.12" stroke="#2c5b4f" stroke-opacity="0.4"/>
+  <text x="352" y="129" text-anchor="middle" font-size="10.5" font-weight="600" fill="#2c5b4f" font-family="sans-serif">Standard Ebooks 全量</text>
+
+  <!-- Personal shelf cards -->
+  <text x="42" y="160" font-size="12.5" font-weight="700" fill="#24211c" font-family="sans-serif">我的书架（跨端同步阅读进度）</text>
+
+  <rect x="42" y="172" width="184" height="102" rx="10" fill="#f5f1e8" stroke="#2c5b4f"/>
+  <text x="54" y="195" font-size="13" font-weight="700" fill="#24211c" font-family="Georgia,serif">The Great Gatsby</text>
+  <text x="54" y="213" font-size="10.5" fill="#7a7265" font-family="sans-serif">F. Scott Fitzgerald</text>
+  <text x="54" y="234" font-size="10.5" fill="#2c5b4f" font-family="sans-serif">Ch.3 / 9 · 已读 38%</text>
+  <rect x="54" y="242" width="160" height="6" rx="3" fill="#e3dac8"/>
+  <rect x="54" y="242" width="62" height="6" rx="3" fill="#2c5b4f"/>
+  <text x="54" y="264" font-size="10.5" font-weight="600" fill="#2c5b4f" font-family="sans-serif">继续阅读 →</text>
+
+  <rect x="236" y="172" width="184" height="102" rx="10" fill="#f5f1e8" stroke="#e3dac8"/>
+  <text x="248" y="195" font-size="13" font-weight="700" fill="#24211c" font-family="Georgia,serif">Pride &amp; Prejudice</text>
+  <text x="248" y="213" font-size="10.5" fill="#7a7265" font-family="sans-serif">Jane Austen</text>
+  <text x="248" y="234" font-size="10.5" fill="#9a5b32" font-family="sans-serif">Ch.1 / 61 · 已读 12%</text>
+  <rect x="248" y="242" width="160" height="6" rx="3" fill="#e3dac8"/>
+  <rect x="248" y="242" width="24" height="6" rx="3" fill="#9a5b32"/>
+  <text x="248" y="264" font-size="10.5" font-weight="600" fill="#5f584d" font-family="sans-serif">继续阅读 →</text>
+
+  <!-- Lazy load & 10% prefetch callout -->
+  <rect x="42" y="288" width="378" height="72" rx="10" fill="#4c2e6f" fill-opacity="0.07" stroke="#4c2e6f" stroke-opacity="0.4"/>
+  <text x="56" y="311" font-size="12" font-weight="700" fill="#4c2e6f" font-family="sans-serif">⚡ 按章懒加载 + 末尾 10% 静默预拉</text>
+  <text x="56" y="331" font-size="11" fill="#5f584d" font-family="sans-serif">• 导入秒开（仅入库目录与第 1 章），零等待不占存储</text>
+  <text x="56" y="349" font-size="11" fill="#5f584d" font-family="sans-serif">• 读至本章进度 ≥ 90% 时后台静默预取下一章</text>
+
+  <!-- Right: Immersive Mobile / Dual-Mode Reader -->
+  <rect x="456" y="24" width="320" height="352" rx="14" fill="#2c5b4f" filter="url(#sh33)"/>
+  <rect x="474" y="40" width="154" height="24" rx="12" fill="rgba(255,255,255,0.16)"/>
+  <text x="551" y="56" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="sans-serif">📱 手机 / 电脑沉浸阅读</text>
+
+  <!-- Reader screen mockup -->
+  <rect x="494" y="76" width="244" height="226" rx="16" fill="#fcfaf4" stroke="#d8cfc0" stroke-width="1.5"/>
+  <text x="508" y="96" font-size="10" fill="#7a7265" font-family="sans-serif">← 返回      The Great Gatsby      Ch.3</text>
+  <line x1="508" y1="103" x2="724" y2="103" stroke="#e3dac8"/>
+  <text x="508" y="124" font-size="12" font-weight="700" fill="#24211c" font-family="Georgia,serif">Chapter III</text>
+  <text x="508" y="144" font-size="10.5" fill="#24211c" font-family="Georgia,serif">There was music from my</text>
+  <text x="508" y="160" font-size="10.5" fill="#24211c" font-family="Georgia,serif">neighbor's house through the</text>
+  <rect x="508" y="166" width="84" height="15" rx="3" fill="#2c5b4f" fill-opacity="0.18"/>
+  <text x="508" y="177" font-size="10.5" font-weight="700" fill="#2c5b4f" font-family="Georgia,serif">summer nights.</text>
+  <text x="596" y="177" font-size="10.5" fill="#24211c" font-family="Georgia,serif">In his blue</text>
+  <text x="508" y="194" font-size="10.5" fill="#24211c" font-family="Georgia,serif">gardens men and girls came...</text>
+
+  <!-- Mode switch pill inside reader -->
+  <rect x="508" y="212" width="216" height="32" rx="8" fill="#f5f1e8" stroke="#e3dac8"/>
+  <rect x="513" y="216" width="100" height="24" rx="6" fill="#2c5b4f"/>
+  <text x="563" y="232" text-anchor="middle" font-size="10.5" font-weight="600" fill="#fff" font-family="sans-serif">↕ 上下滑动</text>
+  <text x="668" y="232" text-anchor="middle" font-size="10.5" font-weight="600" fill="#5f584d" font-family="sans-serif">↔ 左右翻页</text>
+
+  <!-- Reader HUD bar -->
+  <rect x="508" y="254" width="216" height="34" rx="8" fill="#24211c"/>
+  <text x="536" y="275" text-anchor="middle" font-size="10" fill="#f5f1e8" font-family="sans-serif">☰ 目录</text>
+  <text x="588" y="275" text-anchor="middle" font-size="10" fill="#f5f1e8" font-family="sans-serif">Aa 字号</text>
+  <text x="642" y="275" text-anchor="middle" font-size="10" fill="#f5f1e8" font-family="sans-serif">◐ 纸/墨</text>
+  <text x="696" y="275" text-anchor="middle" font-size="10" fill="#f5f1e8" font-family="sans-serif">🔊 朗读</text>
+
+  <text x="476" y="328" font-size="11.5" fill="#f3f8f6" font-family="sans-serif">✓ 轻点中央呼出顶底控制栏，支持 4 套配色</text>
+  <text x="476" y="349" font-size="11.5" fill="#d3e6df" font-family="sans-serif">✓ 正文划词带书名与原句自动存入 SM-2 词卡</text>
+</svg>

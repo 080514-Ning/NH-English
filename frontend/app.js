@@ -200,6 +200,46 @@ function esc(str = "") {
     .replace(/"/g, "&quot;");
 }
 
+function splitBilingualTitle(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return { main: "", sub: "" };
+  const m = s.match(/^(.+?)\s*[（(]([^（）()]*[\u4e00-\u9fff][^（）()]*)[）)]\s*$/);
+  if (m) {
+    return { main: m[1].trim(), sub: m[2].trim() };
+  }
+  return { main: s, sub: "" };
+}
+
+function renderBilingualTitleHtml(raw) {
+  const { main, sub } = splitBilingualTitle(raw);
+  if (!sub) return `<span class="bi-title-main">${esc(main)}</span>`;
+  return `<span class="bi-title-main">${esc(main)}</span><span class="bi-title-sub">${esc(sub)}</span>`;
+}
+
+function setAudioStatus(msg = "") {
+  const el = $("#audioStatus");
+  if (!el) return;
+  const text = String(msg || "").trim();
+  el.textContent = text;
+  el.classList.toggle("hidden", !text);
+}
+
+function setDrillAudioStatus(msg = "") {
+  const el = $("#drillAudioStatus");
+  if (!el) return;
+  const text = String(msg || "").trim();
+  el.textContent = text;
+  el.classList.toggle("hidden", !text);
+}
+
+function setSpeakingAsrStatus(msg = "") {
+  const el = $("#speakingAsrStatus");
+  if (!el) return;
+  const text = String(msg || "").trim();
+  el.textContent = text;
+  el.classList.toggle("hidden", !text);
+}
+
 function showToast(msg, duration = 2600) {
   const t = $("#toast");
   t.textContent = msg;
@@ -443,43 +483,53 @@ function dismissWelcomeGuide() {
 
 const TOUR_SLIDES = [
   {
-    badge: "功能全景 · 1 / 4",
-    title: "🎧 日常精听精读 + AI 学术文献寻源",
-    img: "/static/tour_v2_1_daily.svg",
+    badge: "功能全景 · 1 / 5",
+    title: "🎧 日常精听精读 · 5 档分级与整篇缓存",
+    img: "/static/tour_v3_1_daily.svg",
     points: [
-      "<strong>43 篇分级书架</strong>：左上角 ◧ 内置 16 篇雅思 + 24 篇十年六级 + 3 篇学术，全部客观标注 Lv.1~4 难度。",
-      "<strong>盲听跟读 AI 热力图</strong>：免费英美真人语音、单击随时切换盲听/原文，录音即出绿/橙/红逐词发音纠偏。",
-      "<strong>不限学科查真论文</strong>：顶部「✦ AI 寻源」输入任意专业话题，自动查 Crossref / arXiv / OpenAlex 生成精读。",
+      "<strong>5 档梯度与双轨素材</strong>：左栏支持 Lv.1~5 客观分级与「🎧 听力 / 📖 阅读转精听」双轨筛选，搭配「✦ AI 寻源」联网查真论文。",
+      "<strong>整篇缓存秒跳 + 盲听考题</strong>：首次并行合成整篇拟人语音与时间戳，后续单句与配套考题题干秒跳播放，单击显隐盲听原文。",
+      "<strong>可选跟读 AI 简评</strong>：勾选「🎙 跟读 AI 简评」后逐句录音即出绿/橙/红逐词发音热力图与连读纠偏。",
     ],
   },
   {
-    badge: "功能全景 · 2 / 4",
+    badge: "功能全景 · 2 / 5",
     title: "📝 真题刷题考场 · 听读 / 写译 / 口语",
-    img: "/static/tour_v2_2_exam.svg",
+    img: "/static/tour_v3_2_exam.svg",
     points: [
-      "<strong>六级 / 雅思听读二分</strong>：内置按年份成套真题；右侧可按指定 Section 与难度生成「AI 高仿模拟卷」，卷面清晰标识。",
-      "<strong>电脑双栏自动隐目录</strong>：切入考场自动隐藏左侧书架，写译/听读采用左题右答双栏，不再来回上下翻滚。",
-      "<strong>全真雅思口语考官</strong>：支持 Part 1~3 与三段联考，英音提问 + 谷歌语音转写对话 + 四维成绩单。",
+      "<strong>六级 / 雅思双模式出题</strong>：支持联网检索公开真题（附出处链接）与 AI 高仿模拟卷，覆盖选词、段落匹配、仔细阅读与听力。",
+      "<strong>一键加入精听库（含题目）</strong>：刷完的听读套卷可一键收入日常精听库，完整保留原文、译文与配套考题二次精听。",
+      "<strong>写译历史改稿 + 雅思口语</strong>：写译支持基于历史提交直接改稿重批；口语提供 Part 1–3 全真考官对话与四维评分。",
     ],
   },
   {
-    badge: "功能全景 · 3 / 4",
-    title: "🗂 独立卡片复习 + 手机扫码离线刷卡",
-    img: "/static/tour_v2_3_cards.svg",
+    badge: "功能全景 · 3 / 5",
+    title: "📖 英文原著书馆 · 懒加载与双模式阅读",
+    img: "/static/tour_v3_3_books.svg",
     points: [
-      "<strong>全站随处划词分级查词</strong>：拖选<strong>单个单词</strong>优先查牛津风格双解词典；拖选短语/句子由 AI 结合原句精讲。",
-      "<strong>极简三档 SM-2 曲线</strong>：仅保留「困难 / 模糊 / 轻松」，按钮下方直接预告下次复习间隔，支持键盘 1/2/3 秒刷。",
-      "<strong>手机断网也能离线背词</strong>：点「📱 手机同步」微信扫码打开 /m 随身词卡，电脑关机/熄灯照常刷，回电脑一键合并。",
+      "<strong>极简搜书与个人书架</strong>：直连 Standard Ebooks / Open Access 公版英文名著，也支持上传本地 <code>.epub / .txt</code> 加入书架。",
+      "<strong>按章懒加载 + 末尾 10% 预拉</strong>：导入时仅入库目录与第 1 章，阅读至本章末尾 90% 时静默预取下一章，秒切无等待。",
+      "<strong>桌面与手机沉浸阅读</strong>：支持上下滑动 / 左右翻页一键切换，轻点屏幕中央呼出排版配色与目录抽屉，正文直接划词入卡。",
     ],
   },
   {
-    badge: "功能全景 · 4 / 4",
-    title: "🧭 顶栏导航 · 右上角 ? 帮助与 ⚙ 设置",
-    img: "/static/tour_v2_4_controls.svg",
+    badge: "功能全景 · 4 / 5",
+    title: "🗂 两段式防误触划词 + SM-2 跨端同步",
+    img: "/static/tour_v3_4_cards.svg",
     points: [
-      "<strong>开箱免配置免费 AI</strong>：云端已内置免费 Gemini 通道（每日 100 次），无需填密钥即可精批、寻题与口语对话。",
-      "<strong>高校校园网本地直连</strong>：右上角 ⚙ 可下载 26.6MB 免安装整合包，自动绕过代理直连天大等高校免费 API。",
-      "<strong>帮助与设置各归其位</strong>：点 ? 可随时重看本导览、能力地图与新手清单；点 ◐ 切深浅色，点 ⚙ 可换 4 套主题色或管理书房口令。",
+      "<strong>两段式防误触浮条</strong>：选词松手先弹零网络轻浮条（朗读 / 查词 / AI 分析 / 存卡），手机端贴底防遮挡，按需展开释义。",
+      "<strong>三档 SM-2 遗忘曲线</strong>：困难 / 模糊 / 轻松实时预告下次复习间隔，支持键盘 Space 翻面、R 朗读、1/2/3 极速刷卡。",
+      "<strong>全量书房口令同步</strong>：一个口令双向合并自建文章、原著进度、学习足迹与词卡，手机扫码支持全站直达与 <code>/m</code> 离线背词。",
+    ],
+  },
+  {
+    badge: "功能全景 · 5 / 5",
+    title: "🧭 顶栏 5 栏架构 · 足迹与本地免安装版",
+    img: "/static/tour_v3_5_controls.svg",
+    points: [
+      "<strong>顶栏 5 栏清爽分区</strong>：精听读 / 刷题 / 词卡 / 书馆 / AI 寻源一线排开，右上角「📜 足迹」集中回看读透文章与刷题重做。",
+      "<strong>多模型 + 独立语音转写通道</strong>：云端开箱可用免费 Gemini 通道；使用 DeepSeek 做主模型时，可在 ⚙ 单独配置免费语音转写 Key。",
+      "<strong>Windows 本地免安装版</strong>：在 ⚙ 内可下载免安装整合包，自动绕过代理直连高校校园网免费 API（如天大内网），数据完全留在本机。",
     ],
   },
 ];
@@ -890,7 +940,7 @@ function renderPassageList() {
                 <span class="mini-dot ${prog.review ? "done" : ""}"></span>
               </span>
             </div>
-            <div class="passage-item-title">${esc(p.title)}</div>
+            <div class="passage-item-title">${renderBilingualTitleHtml(p.title)}</div>
             <div class="passage-item-sub">${esc(p.subtitle)} · ${p.word_count}词 · 高阶词${dp.adv_word_ratio}%</div>
             ${previewHtml ? `<div class="vocab-preview-row">${previewHtml}</div>` : ""}
           </div>`;
@@ -935,43 +985,20 @@ function renderCurrentPassage() {
   const p = state.currentPassage;
   if (!p) return;
 
-  const dp = p.difficulty_profile || { rank: 3, cefr: "B2+", label: "Lv.3", desc: "", avg_sentence_len: 22, adv_word_ratio: 22, material_type: "reading", material_label: "📖 阅读转精听", material_note: "" };
-  const catMap = { ielts: "IELTS 雅思", cet6: "CET-6 六级", academic: "跨学科学术", custom: "自定义素材" };
-  const matClass = dp.material_type === "listening" ? "badge-listening" : "badge-reading-src";
-
   const mastered = Boolean(p.progress?.mastered);
-  $("#heroMeta").innerHTML = `
-    <span class="badge lv-badge lv-${dp.rank}">${renderLevelBars(dp.rank)} ${esc(dp.label)} (${esc(dp.cefr)})</span>
-    <span class="badge ${matClass}">${esc(dp.material_label || "📖 阅读转精听")}</span>
-    <span class="badge badge-accent">${catMap[p.category] || p.category}</span>
-    <span class="badge badge-warm">${esc(p.discipline_label || p.discipline)}</span>
-    <div style="margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-      <button type="button" class="btn btn-xs ${mastered ? "btn-saved" : "btn-subtle"}" id="heroMasteredBtn" title="由你决定是否已彻底读透本篇，并记录至学习足迹">
-        ${mastered ? "🏆 已读透（点击重温足迹）" : "🏆 标记已读透"}
+  $("#heroTitle").innerHTML = renderBilingualTitleHtml(p.title);
+  const actionsEl = $("#heroActions");
+  if (actionsEl) {
+    actionsEl.innerHTML = `
+      <button type="button" class="btn btn-xs ${mastered ? "btn-saved" : "btn-subtle"}" id="heroMasteredBtn" title="记录至学习足迹">
+        ${mastered ? "🏆 已读透" : "🏆 标记已读透"}
       </button>
       ${p.is_custom ? `<button class="btn btn-xs btn-subtle" id="deletePassageBtn">删除此篇</button>` : ""}
-    </div>
-  `;
-  syncDailyCompletionButtons();
-  $("#heroTitle").textContent = p.title;
-  $("#heroSubtitle").textContent = p.subtitle || "";
-
-  $("#difficultyStrip").innerHTML = `
-    <span class="diff-metric"><strong>词数：</strong>${p.word_count} 词</span>
-    <span class="diff-metric"><strong>平均句长：</strong>${dp.avg_sentence_len} 词/句</span>
-    <span class="diff-metric"><strong>高阶长词占比：</strong>${dp.adv_word_ratio}%</span>
-    <span class="diff-metric" style="color:var(--ink-muted);">· ${esc(dp.material_note || dp.desc)}</span>
-  `;
-
-  syncPassageAudioBar();
-
-  const srcBar = $("#sourceNoteBar");
-  if (p.source_note) {
-    srcBar.textContent = `📚 ${p.source_note}`;
-    srcBar.classList.remove("hidden");
-  } else {
-    srcBar.classList.add("hidden");
+    `;
   }
+  syncDailyCompletionButtons();
+  syncPassageAudioBar();
+  setAudioStatus("");
 
   if ($("#heroMasteredBtn")) {
     $("#heroMasteredBtn").addEventListener("click", () => {
@@ -1180,11 +1207,9 @@ function syncPassageAudioBar() {
   }
   const durStr = formatAudioClock(bundle.duration_sec);
   const qCnt = (bundle.question_segments || []).length;
-  if (badge) badge.textContent = qCnt ? `✓ 整篇 + ${qCnt} 道题干已缓存 · ${durStr}` : `✓ 整篇音频已缓存 · ${durStr}`;
+  if (badge) badge.textContent = qCnt ? `✓ 已缓存整篇 + ${qCnt} 题 · ${durStr}` : `✓ 已缓存整篇 · ${durStr}`;
   if (hint) {
-    hint.textContent = qCnt
-      ? `共 ${(bundle.segments || []).length} 句 + ${qCnt} 题精确时间戳 · 点任意单句或题干均可秒跳播`
-      : `共 ${(bundle.segments || []).length} 句精确时间戳 · 点任意「▶ 精听本句」秒跳播，不再重复请求`;
+    hint.textContent = `点单句秒跳`;
   }
   if (cacheBtn) {
     cacheBtn.textContent = `✓ 已缓存整篇 (${durStr})`;
@@ -1228,12 +1253,13 @@ function stopAudio() {
     } catch (_) {}
   }
   $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
+  setAudioStatus("");
+  setDrillAudioStatus("");
 }
 
 function speakWithBrowserFallback(text, highlightIdx = null, showNotice = true, overrideRate = null, overrideVoice = null) {
-  const statusEl = $("#audioStatus");
   if (!window.speechSynthesis) {
-    if (statusEl) statusEl.textContent = "当前浏览器不支持本机语音朗读";
+    setAudioStatus("当前浏览器不支持本机语音朗读");
     $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
     if (showNotice) showToast("语音服务暂时不可用且当前环境不支持本机朗读");
     return false;
@@ -1257,10 +1283,11 @@ function speakWithBrowserFallback(text, highlightIdx = null, showNotice = true, 
     if (matched) utter.voice = matched;
 
     utter.onend = () => {
-      if (statusEl) statusEl.textContent = "本机语音朗读结束";
+      setAudioStatus("");
       $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
     };
     utter.onerror = () => {
+      setAudioStatus("本机朗读出错");
       $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
     };
 
@@ -1269,7 +1296,7 @@ function speakWithBrowserFallback(text, highlightIdx = null, showNotice = true, 
       if (card) card.classList.add("playing");
     }
     const accentLabel = targetLang === "en-GB" ? "英音" : targetLang === "en-AU" ? "澳音" : "美音";
-    if (statusEl) statusEl.textContent = `本机兜底朗读中（${accentLabel} · ${utter.rate}x）`;
+    setAudioStatus(`本机兜底朗读中（${accentLabel} · ${utter.rate}x）`);
     window.speechSynthesis.speak(utter);
 
     if (showNotice && Date.now() - (state.ttsFallbackToastAt || 0) > 15000) {
@@ -1290,7 +1317,6 @@ async function ensurePassageAudioBundle({ autoplayFull = false, targetSentenceId
   const key = getCurrentPassageAudioKey();
   const existing = state.passageAudioCache[key];
   const pAudio = $("#passageAudio");
-  const statusEl = $("#audioStatus");
   const cacheBtn = $("#cacheFullAudioBtn");
 
   if (existing) {
@@ -1304,7 +1330,7 @@ async function ensurePassageAudioBundle({ autoplayFull = false, targetSentenceId
       state.activeSegmentStopAt = null;
       pAudio.currentTime = 0;
       pAudio.play().catch(() => {});
-      if (statusEl) statusEl.textContent = `正在播放整篇缓存音频（${state.rate}x · ${formatAudioClock(existing.duration_sec)}）`;
+      setAudioStatus(`播放中（${state.rate}x · ${formatAudioClock(existing.duration_sec)}）`);
     }
     return existing;
   }
@@ -1314,13 +1340,9 @@ async function ensurePassageAudioBundle({ autoplayFull = false, targetSentenceId
   const pQuestions = Array.isArray(p.questions) ? p.questions.map((q) => q.q).filter(Boolean) : [];
   if (cacheBtn) {
     cacheBtn.disabled = true;
-    cacheBtn.textContent = "⏳ 正在整篇并行合成…";
+    cacheBtn.textContent = "⏳ 合成中…";
   }
-  if (statusEl) {
-    statusEl.textContent = pQuestions.length
-      ? `正在并行合成整篇拟人语音 + 末尾 ${pQuestions.length} 道题目朗读（首次约 4~7 秒，之后永久缓存）…`
-      : "正在并行合成整篇拟人语音并生成单句时间戳（首次约 3~5 秒，之后永久缓存）…";
-  }
+  setAudioStatus(pQuestions.length ? `合成整篇音频 + ${pQuestions.length} 题中…` : "合成整篇音频中…");
 
   const controller = new AbortController();
   state.ttsAbortController = controller;
@@ -1367,14 +1389,10 @@ async function ensurePassageAudioBundle({ autoplayFull = false, targetSentenceId
       state.activeSegmentStopAt = null;
       pAudio.currentTime = 0;
       await pAudio.play();
-      if (statusEl) {
-        statusEl.textContent = `正在播放整篇拟人音频（${state.rate}x · ${formatAudioClock(bundle.duration_sec)}，已永久缓存）`;
-      }
+      setAudioStatus(`播放中（${state.rate}x · ${formatAudioClock(bundle.duration_sec)}）`);
     } else {
-      if (statusEl) {
-        statusEl.textContent = `✓ 整篇音频已生成并缓存（${formatAudioClock(bundle.duration_sec)}），现在可随时全文连播或单句秒跳！`;
-      }
-      showToast(`整篇音频已缓存（${formatAudioClock(bundle.duration_sec)}），单句精听可秒播`);
+      setAudioStatus("");
+      showToast(`整篇音频已缓存（${formatAudioClock(bundle.duration_sec)}），单句可秒跳`);
     }
     return bundle;
   } catch (err) {
@@ -1384,7 +1402,10 @@ async function ensurePassageAudioBundle({ autoplayFull = false, targetSentenceId
       cacheBtn.disabled = false;
       cacheBtn.textContent = "⚡ 缓存整篇音频";
     }
-    if (err && err.name === "AbortError" && !timedOut) return null;
+    if (err && err.name === "AbortError" && !timedOut) {
+      setAudioStatus("");
+      return null;
+    }
     const fallbackText =
       targetQuestionIdx !== null && p.questions?.[targetQuestionIdx]
         ? p.questions[targetQuestionIdx].q
@@ -1402,7 +1423,6 @@ async function ensurePassageAudioBundle({ autoplayFull = false, targetSentenceId
 
 function playPassageQuestionSegment(bundle, qi) {
   const pAudio = $("#passageAudio");
-  const statusEl = $("#audioStatus");
   const seg = (bundle?.question_segments || []).find((x) => x.qi === qi);
   if (!pAudio || !seg) {
     const q = state.currentPassage?.questions?.[qi];
@@ -1430,14 +1450,11 @@ function playPassageQuestionSegment(bundle, qi) {
     pAudio.addEventListener("loadedmetadata", startSeek, { once: true });
     pAudio.load();
   }
-  if (statusEl) {
-    statusEl.textContent = `秒播第 ${qi + 1} 题题干（${formatAudioClock(seg.start)}–${formatAudioClock(seg.end)} · ${state.rate}x）`;
-  }
+  setAudioStatus(`播放第 ${qi + 1} 题题干（${state.rate}x）`);
 }
 
 function playPassageSegment(bundle, idx) {
   const pAudio = $("#passageAudio");
-  const statusEl = $("#audioStatus");
   const seg = (bundle?.segments || [])[idx];
   if (!pAudio || !seg) return;
 
@@ -1472,9 +1489,7 @@ function playPassageSegment(bundle, idx) {
     pAudio.addEventListener("loadedmetadata", startSeek, { once: true });
     pAudio.load();
   }
-  if (statusEl) {
-    statusEl.textContent = `秒播第 ${idx + 1} 句（整篇缓存定位 ${formatAudioClock(seg.start)}–${formatAudioClock(seg.end)} · ${state.rate}x）`;
-  }
+  setAudioStatus(`播放第 ${idx + 1} 句（${state.rate}x）`);
 }
 
 async function speakText(text, highlightIdx = null, options = {}) {
@@ -1482,10 +1497,9 @@ async function speakText(text, highlightIdx = null, options = {}) {
   if (!cleanText) return;
   stopAudio();
   const reqId = state.ttsReqId;
-  const statusEl = $("#audioStatus");
   const voiceToUse = options.voice || state.voice;
   const rateToUse = options.rate || state.rate;
-  if (statusEl) statusEl.textContent = "正在加载拟人神经网络语音…";
+  setAudioStatus("合成语音中…");
   if (highlightIdx !== null) {
     const card = $(`#listen-card-${highlightIdx}`);
     if (card) card.classList.add("playing");
@@ -1542,10 +1556,10 @@ async function speakText(text, highlightIdx = null, options = {}) {
     await audio.play();
     if (reqId !== state.ttsReqId) return;
     const accentLabel = voiceToUse.includes("GB") ? "英音" : voiceToUse.includes("AU") ? "澳音" : "美音";
-    if (statusEl) statusEl.textContent = `正在播放（${accentLabel} · ${rateToUse}x）`;
+    setAudioStatus(`播放中（${accentLabel} · ${rateToUse}x）`);
     audio.onended = () => {
       if (reqId !== state.ttsReqId) return;
-      if (statusEl) statusEl.textContent = "播放结束（音频已缓存，再次点击即点即播）";
+      setAudioStatus("");
       $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
     };
     audio.onerror = () => {
@@ -1555,11 +1569,14 @@ async function speakText(text, highlightIdx = null, options = {}) {
   } catch (err) {
     clearTimeout(timeoutId);
     if (reqId !== state.ttsReqId) return;
-    if (err && err.name === "AbortError" && !timedOut) return;
+    if (err && err.name === "AbortError" && !timedOut) {
+      setAudioStatus("");
+      return;
+    }
     if (err && err.name === "NotAllowedError") {
       const ok = speakWithBrowserFallback(cleanText, highlightIdx, false, rateToUse, voiceToUse);
-      if (!ok && statusEl) {
-        statusEl.textContent = "请点击播放按钮收听语音（受移动端自动播放限制）";
+      if (!ok) {
+        setAudioStatus("请手动点击播放收听语音");
       }
       return;
     }
@@ -1606,14 +1623,14 @@ function renderListenPanel() {
       if (state.listenMode === "blind") {
         if (state.revealedListenSet.has(idx)) {
           bodyHtml = `
-            <div class="revealed-blind-box" data-toggle-blind="${idx}" title="再次点击恢复盲听">
+            <div class="revealed-blind-box" data-toggle-blind="${idx}" title="点击恢复盲听">
               <div class="en-sentence">${esc(s.text)}</div>
               ${s.zh ? `<div class="listen-zh-line"><strong>整句释义：</strong>${esc(s.zh)}</div>` : ""}
-              <div class="linking-cue"><strong>连读 / 断句提示：</strong>${esc(s.linking || "")}</div>
-              <div class="rehide-hint">↺ 再次单击此处即可收起，恢复盲听状态</div>
+              <div class="linking-cue"><strong>连读 / 断句：</strong>${esc(s.linking || "")}</div>
+              <div class="rehide-hint">↺ 点击恢复盲听</div>
             </div>`;
         } else {
-          bodyHtml = `<div class="blind-mask" data-toggle-blind="${idx}">🎧 盲听中（单击查看原文、整句释义与连读提示，再次单击恢复盲听）</div>`;
+          bodyHtml = `<div class="blind-mask" data-toggle-blind="${idx}">🎧 盲听中 · 点击显隐原文</div>`;
         }
       } else if (state.listenMode === "cloze") {
         bodyHtml = `<div class="en-sentence">${buildClozeHtml(s, idx)}</div>`;
@@ -1763,17 +1780,10 @@ function renderListenQuestions() {
 
   box.innerHTML = `
     <div class="listen-q-head">
-      <div>
-        <strong>🎧 配套考场题目（${qs.length} 题 · 音频末尾已朗读题干）</strong>
-        <span class="label-muted" style="margin-left:6px;">${
-          isCet6
-            ? "六级考场模式：默认仅留选项，点击盲听条可查看/收起题干与整句释义"
-            : "雅思卷面默认显示题干，也可开启盲听题干强化训练"
-        }</span>
-      </div>
+      <strong>🎧 配套考题（${qs.length} 题）</strong>
       <label class="checkbox-row" style="margin:0;font-size:12.5px;">
         <input type="checkbox" id="listenBlindStemToggle" ${blind ? "checked" : ""} />
-        <span>仅留选项 · 点击显题干</span>
+        <span>隐藏题干</span>
       </label>
     </div>
     <div class="listen-q-list">
@@ -1783,12 +1793,12 @@ function renderListenQuestions() {
           const answered = picked !== undefined;
           const revealed = !blind || state.listenRevealedQStems.has(qi) || answered;
           const stemHtml = revealed
-            ? `<div class="revealed-stem-box" data-lq-toggle="${qi}" title="${blind ? "再次点击收起题干" : ""}">
+            ? `<div class="revealed-stem-box" data-lq-toggle="${qi}" title="${blind ? "点击收起题干" : ""}">
                  <div class="drill-q-stem" style="margin-bottom:4px;">${esc(q.q)}</div>
                  ${q.q_zh ? `<div class="q-zh-line"><strong>题干释义：</strong>${esc(q.q_zh)}</div>` : ""}
-                 ${blind && !answered ? `<div class="rehide-hint">↺ 再次单击收起题干</div>` : ""}
+                 ${blind && !answered ? `<div class="rehide-hint">↺ 点击收起题干</div>` : ""}
                </div>`
-            : `<div class="blind-stem-mask" data-lq-toggle="${qi}">🎧 第 ${qi + 1} 题 · 题干盲听中（点击查看题干与中文释义，仅看下方选项作答）</div>`;
+            : `<div class="blind-stem-mask" data-lq-toggle="${qi}">🎧 第 ${qi + 1} 题 · 点击显隐题干</div>`;
 
           const optsHtml = (q.options || [])
             .map((opt, oi) => {
@@ -2189,7 +2199,6 @@ const HIGHLIGHT_CONTAINER_SELECTOR = [
   "#listenQuestionsBox",
   "#vocabGrid",
   "#heroTitle",
-  "#heroSubtitle",
   "#writingPromptText",
   "#writingHintText",
   "#sampleRewriteBox",
@@ -2895,7 +2904,7 @@ async function handleReadingSelection(evt = null) {
   const allowLocalVocab =
     !state.examStudioOpen &&
     !state.books.readingOpen &&
-    ["readingSheet", "listenSentenceList", "vocabGrid", "heroTitle", "heroSubtitle"].includes(allowedContainer.id);
+    ["readingSheet", "listenSentenceList", "vocabGrid", "heroTitle"].includes(allowedContainer.id);
 
   await openSelectionPopoverAt({
     text,
@@ -3911,27 +3920,17 @@ function syncDrillSourceModeUI() {
   $$("#drillSourceModeToggle .seg-btn").forEach((b) =>
     b.classList.toggle("active", b.dataset.smode === (isWeb ? "web_real" : "ai_mock"))
   );
-  if ($("#drillAgentModeHint")) {
-    $("#drillAgentModeHint").textContent = isWeb
-      ? "联网实时检索公开历年真题网页并整理收录入你的题库（保留真题原貌与出处链接，绝不编造；若暂未搜到完整公开原文可切到「AI 高仿模拟卷」）："
-      : "按真实考试分部结构与目标难度，由 AI 原创高仿真模拟练习套卷（卷面顶部带「AI 高仿模拟」徽章，与内置及联网真题清晰区分）：";
-  }
-  if ($("#drillCustomBoxLabel")) {
-    $("#drillCustomBoxLabel").textContent = isWeb
-      ? "或指定具体年份 / Section 联网检索真题并入库："
-      : "或精确指定你想练的具体 Section / 难度 / 话题方向由 AI 定制模拟卷：";
-  }
   if ($("#drillAgentGenBtn") && !$("#drillAgentGenBtn").disabled) {
     $("#drillAgentGenBtn").textContent = isWeb ? "🌐 搜真题入库" : "✨ 生成 AI 模拟卷";
   }
   if ($("#drillAgentTopicInput")) {
     $("#drillAgentTopicInput").placeholder = isWeb
       ? isIelts
-        ? "如：剑桥18 Test 1 Reading / 剑桥19 Test 2 Listening（自动联网搜真题入库）"
-        : "如：2024年12月六级听力 / 2024年6月六级阅读（自动联网搜真题入库）"
+        ? "如：剑桥18 Test 1 Reading / Listening"
+        : "如：2024年12月六级听力 / 阅读"
       : isIelts
-        ? "如：城市生态规划 / 深海探索（AI 生成高仿模拟卷，留空自动命题）"
-        : "如：人工智能伦理 / 绿色低碳交通（AI 生成高仿模拟卷，留空自动命题）";
+        ? "如：城市生态规划 / 深海探索（留空自动命题）"
+        : "如：人工智能伦理 / 绿色交通（留空自动命题）";
   }
 }
 
@@ -3948,13 +3947,13 @@ function syncExamSourceModeUI() {
     if (isWeb) {
       $("#examAgentTopicInput").placeholder =
         mode === "ielts_writing"
-          ? "输入真题出处如 剑桥18 Test 1 Task 2 / 2024雅思写作真题（自动联网收录）"
-          : "输入具体年份场次如 2024年12月六级 / 2023年6月六级（自动联网搜真题入库）";
+          ? "如：剑桥18 Test 1 Task 2"
+          : "如：2024年12月六级 / 2023年6月六级";
     } else {
       $("#examAgentTopicInput").placeholder =
         mode === "ielts_writing"
-          ? "输入想练话题如 AI ethics / Urban green spaces（AI 定制模拟题）"
-          : "输入想练话题如 数字文博 / 终身学习（AI 定制高仿模拟题，留空自动命题）";
+          ? "如：AI ethics / Urban green spaces"
+          : "如：数字文博 / 终身学习（留空自动命题）";
     }
   }
 }
@@ -3967,8 +3966,8 @@ function syncDrillExamUiMeta() {
   if ($("#drillCatalogHeading")) {
     const examTotal = state.drill.sets.filter((d) => d.exam === state.drill.examFilter).length;
     $("#drillCatalogHeading").textContent = isIelts
-      ? `🎓 雅思套卷目录（共 ${examTotal} 篇 · Part 1–4 & Passage 1–3）`
-      : `📘 六级套卷目录（共 ${examTotal} 篇 · 按年份与 Section 分组）`;
+      ? `🎓 雅思套卷（${examTotal} 篇）`
+      : `📘 六级套卷（${examTotal} 篇）`;
   }
   const secSel = $("#drillAgentSection");
   if (secSel) {
@@ -4167,7 +4166,7 @@ function renderDrillCatalog() {
                   </div>
                   <span class="drill-card-cta">开刷 →</span>
                 </div>
-                <div class="drill-card-title">${esc(d.title)}</div>
+                <div class="drill-card-title">${renderBilingualTitleHtml(d.title)}</div>
                 <div class="drill-card-foot">
                   <span>${
                     d.drill_type === "banked_cloze"
@@ -4209,16 +4208,7 @@ function syncDrillSpeedUI(item) {
   if (readQChk) readQChk.checked = Boolean(state.drill.includeQuestions);
   if (blindChk) blindChk.checked = Boolean(state.drill.blindStemMode);
 
-  const hint = $("#drillSpeedHint");
-  if (hint && item) {
-    if (item.exam === "cet6") {
-      hint.textContent = "六级标准 0.92x（≈135 WPM）· 真实考场仅印选项、音频末尾念题目";
-    } else {
-      hint.textContent = "雅思标准 1.0x（≈145 WPM）· 真实考场卷面直接显示题干边听边做";
-    }
-  }
   const dPlayer = $("#drillAudioPlayer");
-  const dStatus = $("#drillAudioStatus");
   if (!dPlayer || !item) return;
   const cacheKey = getDrillAudioCacheKey(item);
   const cached = state.drill.audioCache[cacheKey];
@@ -4227,20 +4217,10 @@ function syncDrillSpeedUI(item) {
     if (!dPlayer.src || !dPlayer.src.includes(cached.audio_url)) {
       dPlayer.src = cached.audio_url;
     }
-    const qCnt = (cached.question_segments || []).length;
-    if (dStatus) {
-      dStatus.textContent = qCnt
-        ? `✓ 音频已缓存（${formatAudioClock(cached.duration_sec)} · 含末尾 ${qCnt} 道题目朗读 · ${rate}x），支持拖条重听`
-        : `✓ 本套听力音频已缓存（${formatAudioClock(cached.duration_sec)} · ${rate}x），可直接拖动进度条反复精听`;
-    }
   } else {
     dPlayer.classList.add("hidden");
-    if (dStatus) {
-      dStatus.textContent = state.drill.includeQuestions
-        ? "双人对话自动分角色拟人配音 · 音频末尾自动朗读全部题目并留作答停顿，首次合成后永久缓存。"
-        : "双人对话自动分角色拟人配音 · 首次点击将并行整篇合成并永久缓存，建议先盲听作答。";
-    }
   }
+  setDrillAudioStatus("");
 }
 
 async function playDrillAudio(targetQuestionIdx = null) {
@@ -4248,7 +4228,6 @@ async function playDrillAudio(targetQuestionIdx = null) {
   if (!item || !item.passage_text) return;
 
   const dPlayer = $("#drillAudioPlayer");
-  const dStatus = $("#drillAudioStatus");
   const playBtn = $("#drillPlayAudioBtn");
   const dVoice = item.voice || (item.exam === "cet6" ? "en-US-AvaNeural" : "en-GB-LibbyNeural");
   const dRate = Number(state.drill.rate || (item.exam === "cet6" ? 0.92 : 1.0));
@@ -4283,9 +4262,7 @@ async function playDrillAudio(targetQuestionIdx = null) {
       dPlayer.addEventListener("loadedmetadata", go, { once: true });
       dPlayer.load();
     }
-    if (dStatus) {
-      dStatus.textContent = `秒播第 ${qi + 1} 题题干（${formatAudioClock(seg.start)}–${formatAudioClock(seg.end)} · ${dRate}x）`;
-    }
+    setDrillAudioStatus(`播放第 ${qi + 1} 题题干（${dRate}x）`);
   };
 
   const existing = state.drill.audioCache[cacheKey];
@@ -4301,9 +4278,7 @@ async function playDrillAudio(targetQuestionIdx = null) {
     }
     dPlayer.currentTime = 0;
     dPlayer.play().catch(() => {});
-    if (dStatus) {
-      dStatus.textContent = `正在播放已缓存原声（${formatAudioClock(existing.duration_sec)} · ${dRate}x）`;
-    }
+    setDrillAudioStatus(`播放中（${formatAudioClock(existing.duration_sec)} · ${dRate}x）`);
     return;
   }
 
@@ -4311,13 +4286,9 @@ async function playDrillAudio(targetQuestionIdx = null) {
   const reqId = state.ttsReqId;
   if (playBtn) {
     playBtn.disabled = true;
-    playBtn.textContent = "⏳ 正在并行合成整套原声…";
+    playBtn.textContent = "⏳ 合成中…";
   }
-  if (dStatus) {
-    dStatus.textContent = includeQ
-      ? "正在并行合成拟人原声 + 末尾考场题干朗读（首次约 5~10 秒，之后永久缓存不再等待）…"
-      : "正在分角色/分段并行合成高拟真考场原声（首次约 4~8 秒，之后永久缓存不再等待）…";
-  }
+  setDrillAudioStatus(includeQ ? "合成听力原声 + 题干中…" : "合成听力原声中…");
 
   const controller = new AbortController();
   state.ttsAbortController = controller;
@@ -4361,21 +4332,18 @@ async function playDrillAudio(targetQuestionIdx = null) {
     if (dPlayer) {
       dPlayer.classList.remove("hidden");
       dPlayer.src = data.audio_url;
+      dPlayer.onended = () => setDrillAudioStatus("");
       await dPlayer.play();
     }
-    const qCnt = (data.question_segments || []).length;
-    if (dStatus) {
-      dStatus.textContent = qCnt
-        ? `✓ 正在播放拟人原声（${formatAudioClock(data.duration_sec)} · 含末尾 ${qCnt} 道题干 · ${dRate}x · 已永久缓存）`
-        : `✓ 正在播放拟人原声（${formatAudioClock(data.duration_sec)} · ${dRate}x · 已永久缓存，支持拖动重听）`;
-    }
+    setDrillAudioStatus(`播放中（${formatAudioClock(data.duration_sec)} · ${dRate}x）`);
   } catch (err) {
     clearTimeout(timeoutId);
     if (reqId !== state.ttsReqId) return;
-    if (err && err.name === "AbortError" && !timedOut) return;
-    if (dStatus) {
-      dStatus.textContent = `云端拟人音频暂不可达（${err.message}），已切换本机语音兜底朗读`;
+    if (err && err.name === "AbortError" && !timedOut) {
+      setDrillAudioStatus("");
+      return;
     }
+    setDrillAudioStatus(`云端音频暂不可达（${err.message}），已切本机朗读`);
     speakWithBrowserFallback(item.passage_text, null, true, dRate, dVoice);
   } finally {
     if (state.ttsAbortController === controller) {
@@ -4383,7 +4351,7 @@ async function playDrillAudio(targetQuestionIdx = null) {
     }
     if (playBtn) {
       playBtn.disabled = false;
-      playBtn.textContent = "▶ 生成并播放本套听力原声";
+      playBtn.textContent = "▶ 播放听力原声";
     }
   }
 }
@@ -4549,17 +4517,18 @@ function renderActiveDrill() {
   if ($("#drillActiveMetaText")) {
     $("#drillActiveMetaText").textContent = `${(item.questions || []).length} 题 · 建议 ${item.suggested_minutes || 6} 分钟 · ${item.word_count || 0} 词`;
   }
-  $("#drillActiveTitle").textContent = item.title;
+  $("#drillActiveTitle").innerHTML = renderBilingualTitleHtml(item.title);
   const noteEl = $("#drillActiveNote");
   if (noteEl) {
     const linkHtml = stype === "web_real" ? buildSafeOriginLinkHtml(item.source_url) : "";
-    noteEl.innerHTML = `${esc(item.source_note || "")}${linkHtml}`;
+    noteEl.innerHTML = linkHtml;
+    noteEl.classList.toggle("hidden", !linkHtml);
   }
 
   const isListening = item.skill === "listening";
   const dtype = item.drill_type || "mcq";
   $("#drillAudioBox").classList.toggle("hidden", !isListening);
-  $("#drillToggleScriptBtn").textContent = state.drill.showScript ? "🙈 隐藏听力原文" : "👁 查看听力原文";
+  $("#drillToggleScriptBtn").textContent = state.drill.showScript ? "🙈 隐藏原文" : "👁 查看原文";
   if (isListening) syncDrillSpeedUI(item);
   syncDrillAddToLibraryBtn(item);
 
@@ -4581,15 +4550,13 @@ function renderActiveDrill() {
 
   const hlBar = $("#drillHighlightBar");
   if (hlBar) {
-    hlBar.classList.toggle("hidden", !showPassage);
+    const showHlHint = showPassage && Boolean(state.drill.submitted);
+    hlBar.classList.toggle("hidden", !showHlHint);
     hlBar.classList.toggle("post-submit", Boolean(state.drill.submitted));
-    if (state.drill.submitted) {
-      hlBar.innerHTML =
-        dtype === "banked_cloze"
-          ? `<span>✓ <strong>已交卷 · 划词已开放</strong>：正确答案已回填至原文，拖选任意单词（含回填答案词）或短语即可查词并记录入卡</span>`
-          : `<span>✓ <strong>已交卷 · 划词已开放</strong>：在下方原文、右侧选项与解析中拖选任意生词或搭配即可查词并记录入卡</span>`;
+    if (showHlHint) {
+      hlBar.innerHTML = `<span>✓ 已交卷 · 原文与解析可划词入卡</span>`;
     } else {
-      hlBar.innerHTML = `<span>⏳ 作答中暂不弹出划词（方便自由划读做题），<strong>交卷后自动开放</strong>原文与解析划词记录</span>`;
+      hlBar.innerHTML = "";
     }
   }
 
@@ -4612,7 +4579,7 @@ function renderActiveDrill() {
     const usedSet = new Set(Object.values(state.drill.answers).filter((v) => v !== undefined && v !== null));
     const bankHtml = `
       <div class="word-bank-box">
-        <div class="word-bank-title">🗂 候选词库（15 选 10 · 每个词最多选一次，已选自动置灰${state.drill.submitted ? " · 词条已开放划词查词" : ""}）</div>
+        <div class="word-bank-title">🗂 候选词库（15 选 10）</div>
         <div class="word-bank-grid">
           ${wordBank
             .map((w, wi) => {
@@ -4780,11 +4747,11 @@ function renderActiveDrill() {
           : "";
         const stemBlock = hideStem
           ? `<div class="blind-stem-mask" data-drill-stem-toggle="${qi}">
-               <span>🎧 第 ${qi + 1} 题 · 考场盲听题干（仅看选项作答 · 单击偷看题干）</span>
+               <span>🎧 第 ${qi + 1} 题 · 点击显隐题干</span>
              </div>`
-          : `<div class="${canRehide ? "revealed-stem-box" : ""}" ${canRehide ? `data-drill-stem-toggle="${qi}" title="再次点击收起题干"` : ""}>
+          : `<div class="${canRehide ? "revealed-stem-box" : ""}" ${canRehide ? `data-drill-stem-toggle="${qi}" title="点击收起题干"` : ""}>
                <div class="drill-q-stem">${esc(q.q)}</div>
-               ${canRehide ? `<div class="rehide-hint">↺ 再次单击收起题干</div>` : ""}
+               ${canRehide ? `<div class="rehide-hint">↺ 点击收起题干</div>` : ""}
              </div>`;
         return `
           <div class="drill-q-card">
@@ -4879,15 +4846,13 @@ function updateSpeakingBrowserSupport() {
   if (!el) return;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const hasMic = Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== "undefined");
-  if (SR) {
-    el.textContent = "✓ 支持实时语音识别（弱网/受限环境自动降级为录音转写模式）";
-    el.style.color = "var(--accent)";
-  } else if (hasMic) {
-    el.textContent = "🎙 已适配跨端录音转写模式（iOS Safari / 微信直接录音，说完自动转写）";
-    el.style.color = "var(--accent)";
+  if (SR || hasMic) {
+    el.textContent = "";
+    el.classList.add("hidden");
   } else {
-    el.textContent = "⚠ 当前环境不支持麦克风录音（请使用 HTTPS 站点或直接打字模拟对话）";
+    el.textContent = "⚠ 当前环境仅支持打字对话";
     el.style.color = "var(--warm)";
+    el.classList.remove("hidden");
   }
 }
 
@@ -4905,22 +4870,22 @@ function populateExamPrompts(selectId = null) {
 
   const lenSel = $("#examAgentLengthSelect");
   if (mode === "cet6_translation") {
-    $("#examPromptInputLabel").textContent = "六级翻译中文原文（可直接修改、粘贴真题，或用上方 AI 定制模拟题）";
+    $("#examPromptInputLabel").textContent = "六级翻译中文原文";
     $("#examAnswerLabel").textContent = "你的英文译文";
     lenSel.innerHTML = `
-      <option value="standard">标准篇幅 (~180字)</option>
-      <option value="extended">加长强化 (~240字)</option>
+      <option value="standard">标准 (~180字)</option>
+      <option value="extended">加长 (~240字)</option>
     `;
   } else if (mode === "cet6_writing") {
-    $("#examPromptInputLabel").textContent = "六级写作题目（可直接修改、粘贴真题，或用上方 AI 定制模拟题）";
-    $("#examAnswerLabel").textContent = "你的六级英文作文（建议 150+ 词）";
-    lenSel.innerHTML = `<option value="standard">标准六级 (150+词)</option>`;
+    $("#examPromptInputLabel").textContent = "六级写作题目";
+    $("#examAnswerLabel").textContent = "你的六级作文（建议 150+ 词）";
+    lenSel.innerHTML = `<option value="standard">标准 (150+词)</option>`;
   } else {
-    $("#examPromptInputLabel").textContent = "雅思写作题目（Task 1 / Task 2，支持粘贴真题或 AI 定制模拟题）";
-    $("#examAnswerLabel").textContent = "你的雅思英文作文（Task 2 建议 250+ 词，也可先交单段精批）";
+    $("#examPromptInputLabel").textContent = "雅思写作题目";
+    $("#examAnswerLabel").textContent = "你的雅思作文（Task 2 建议 250+ 词）";
     lenSel.innerHTML = `
-      <option value="standard">IELTS Task 2 议论文</option>
-      <option value="task1">IELTS Task 1 图表描述</option>
+      <option value="standard">Task 2 议论文</option>
+      <option value="task1">Task 1 图表</option>
     `;
   }
   syncExamSourceModeUI();
@@ -4979,7 +4944,11 @@ function applySelectedExamPrompt() {
     if ($("#examPromptWebRealBadge")) $("#examPromptWebRealBadge").classList.add("hidden");
     if ($("#examPromptMockBadge")) $("#examPromptMockBadge").classList.add("hidden");
     $("#examPromptInput").value = "";
-    $("#examPromptTip").textContent = "直接粘贴你正在练习的雅思写作题、六级写作题或六级中文翻译原文即可。";
+    const tipEl = $("#examPromptTip");
+    if (tipEl) {
+      tipEl.textContent = "";
+      tipEl.classList.add("hidden");
+    }
     $("#examPromptInput").focus();
     return;
   }
@@ -4995,9 +4964,10 @@ function applySelectedExamPrompt() {
   $("#examPromptInput").value = item.mode === "cet6_translation" ? item.source_zh : item.prompt;
   const tipEl = $("#examPromptTip");
   if (tipEl) {
-    const baseTip = item.tip ? `备考提示：${item.tip}` : "";
+    const baseTip = item.tip ? `${item.tip}` : "";
     const linkHtml = stype === "web_real" ? buildSafeOriginLinkHtml(item.source_url) : "";
     tipEl.innerHTML = `${esc(baseTip)}${linkHtml}`;
+    tipEl.classList.toggle("hidden", !baseTip && !linkHtml);
   }
 }
 
@@ -5302,7 +5272,7 @@ function renderExamHistoryArchive(recs) {
       if (!clearAnswer && focusEditor) {
         banner.classList.remove("hidden");
         const timeStr = (r.created_at || "").replace("T", " ").slice(0, 16);
-        $("#examReviseBannerText").textContent = `✏ 正在基于历史稿修改（${r.feedback?.score_badge || "已批"} · ${timeStr}）— 修改完直接点下方「提交考官级 AI 精批」即可重新评分`;
+        $("#examReviseBannerText").textContent = `✏ 修改历史稿（${r.feedback?.score_badge || "已批"} · ${timeStr}）`;
       } else {
         banner.classList.add("hidden");
       }
@@ -5501,7 +5471,7 @@ function stopSpeakingRecording() {
   $("#speakingInterimLine").classList.add("hidden");
   $("#speakingInterimLine").textContent = "";
   if (!sp.asrFallbackMode) {
-    $("#speakingAsrStatus").textContent = `录音已停止（本轮累计 ${Math.round(sp.recElapsedSec)} 秒），可直接修改文字或点击右侧「提交回答」。`;
+    setSpeakingAsrStatus("");
   }
 }
 
@@ -5531,9 +5501,7 @@ async function startSpeakingRecording() {
   $("#speakingMicBtn").classList.add("btn-recording");
   $("#speakingMicBtn").textContent = "⏹ 停止录音";
   $("#speakingRecTimer").classList.add("recording");
-  $("#speakingAsrStatus").textContent = SR
-    ? "🎙 正在通过浏览器语音引擎实时聆听英语…"
-    : "🎙 录音转写模式：请开始说英语，说完后点「停止录音」自动转写…";
+  setSpeakingAsrStatus(SR ? "🎙 正在聆听…" : "🎙 录音中，停止后自动转写…");
   $("#speakingInterimLine").classList.remove("hidden");
   $("#speakingInterimLine").textContent = SR ? "Listening…" : "Recording…";
 
@@ -5567,12 +5535,11 @@ async function startSpeakingRecording() {
         // Automatically transcribe via /api/asr when in fallback mode or if Web Speech yielded nothing
         if ((sp.asrFallbackMode || !sp.turnNativeGotText) && blob.size > 256) {
           if (!hasBackendAsrCapability()) {
-            $("#speakingAsrStatus").textContent =
-              "录音已保存（DeepSeek 为纯文本模型，暂不支持自动听录音转写）。请点下方输入框按 Win+H 语音输入，或在右上角 ⚙ 配置免费语音转写 Key。";
+            setSpeakingAsrStatus("⚠ 未配置语音转写通道（可按 Win+H 输入或在 ⚙ 配置免费转写 Key）");
             showToast("DeepSeek 暂不支持听录音转写，可点输入框按 Win+H 语音输入或在 ⚙ 配免费转写 Key", 4200);
             return;
           }
-          $("#speakingAsrStatus").textContent = "⏳ 正在将录音转写为英文文本…";
+          setSpeakingAsrStatus("⏳ 录音转写中…");
           try {
             const lang = $("#speakingAsrLang").value || "en-GB";
             const text = await uploadAudioForAsr(blob, sp.audioMimeType, sp.audioExt, lang);
@@ -5580,13 +5547,13 @@ async function startSpeakingRecording() {
               const box = $("#speakingAnswerInput");
               box.value = (box.value.trim() ? box.value.trim() + " " : "") + text;
               updateSpeakingWordCount();
-              $("#speakingAsrStatus").textContent = `✓ 录音转写完成（累计 ${Math.round(sp.recElapsedSec)} 秒），可核对后提交回答。`;
+              setSpeakingAsrStatus("");
               showToast("语音转写已填入回答框");
             } else {
-              $("#speakingAsrStatus").textContent = "录音已保存，但未识别到清晰英文，请靠近麦克风重试或直接输入。";
+              setSpeakingAsrStatus("未识别到清晰英文，请重试或直接输入");
             }
           } catch (err) {
-            $("#speakingAsrStatus").textContent = "⚠ 录音转写失败：" + err.message;
+            setSpeakingAsrStatus("⚠ 转写失败：" + err.message);
             showToast(err.message, 5000);
           }
         }
@@ -5615,13 +5582,13 @@ async function startSpeakingRecording() {
       sp.recognition = null;
     }
     if (!mediaReady) {
-      $("#speakingAsrStatus").textContent = `⚠ 语音识别不可用（${reasonLabel || "麦克风未就绪"}），请允许麦克风权限或直接打字回答`;
+      setSpeakingAsrStatus(`⚠ 语音不可用（${reasonLabel || "麦克风未就绪"}）`);
       showToast("当前浏览器未能启用语音识别，请允许麦克风权限或直接打字", 4500);
       stopSpeakingRecording();
       return;
     }
     sp.asrFallbackMode = true;
-    $("#speakingAsrStatus").textContent = "🎙 录音转写模式：请继续说英语，说完后点「停止录音」自动转写…";
+    setSpeakingAsrStatus("🎙 录音转写中，停止后自动识别…");
     $("#speakingInterimLine").textContent = "Recording (录音转写模式)…";
     showToast("当前环境已切换为录音转写模式", 2800);
   };
@@ -5672,7 +5639,7 @@ async function startSpeakingRecording() {
     rec.onerror = (ev) => {
       if (ev.error === "no-speech") return;
       if (ev.error === "not-allowed") {
-        $("#speakingAsrStatus").textContent = "⚠ 麦克风权限被拒绝，请在浏览器地址栏允许麦克风权限";
+        setSpeakingAsrStatus("⚠ 麦克风权限被拒绝");
         showToast("麦克风权限被拒绝，请允许麦克风后重试", 4500);
         stopSpeakingRecording();
         return;
@@ -6034,8 +6001,7 @@ function bindEvents() {
     pAudioEl.addEventListener("ended", () => {
       state.activeSegmentStopAt = null;
       $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
-      const statusEl = $("#audioStatus");
-      if (statusEl) statusEl.textContent = "整篇播放结束（已永久缓存，可随时拖动进度条或点任意单句秒播）";
+      setAudioStatus("");
     });
     pAudioEl.addEventListener("seeking", () => {
       // If user manually drags the native progress bar, cancel single-sentence auto-stop
@@ -6862,7 +6828,12 @@ function bindEvents() {
       if (state.activeSegmentStopAt !== null && dAudioPlayer.currentTime >= state.activeSegmentStopAt - 0.03) {
         dAudioPlayer.pause();
         state.activeSegmentStopAt = null;
+        setDrillAudioStatus("");
       }
+    });
+    dAudioPlayer.addEventListener("ended", () => {
+      state.activeSegmentStopAt = null;
+      setDrillAudioStatus("");
     });
   }
   if ($("#drillAddToLibraryBtn")) {
@@ -7603,7 +7574,7 @@ async function revisitCompletionRecord(rec, redo = false) {
         renderExamGradingResult(matchedRec.feedback);
         if ($("#examReviseBanner")) {
           $("#examReviseBanner").classList.remove("hidden");
-          $("#examReviseBannerText").textContent = `✏ 已从足迹恢复历史稿（${matchedRec.feedback?.score_badge || "已批"}）— 可直接修改并再次提交精批`;
+          $("#examReviseBannerText").textContent = `✏ 已恢复历史稿（${matchedRec.feedback?.score_badge || "已批"}）`;
         }
         $("#examAnswerInput")?.focus();
         showToast("已恢复原题、原稿与批改对照，可直接修改再提交！");

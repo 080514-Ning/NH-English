@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v28" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v29" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -60,8 +60,8 @@
               <span class="um-meta">查看 →</span>
             </button>
             <button type="button" class="um-row" id="openHelpTourBtn" role="menuitem">
-              <span>🖼 4 图功能全景导览</span>
-              <span class="um-meta">4 张图 →</span>
+              <span>🖼 5 图功能全景导览</span>
+              <span class="um-meta">5 张图 →</span>
             </button>
             <button type="button" class="um-row" id="openHelpStarterBtn" role="menuitem">
               <span>✨ 新手 3 步上手</span>
@@ -185,19 +185,12 @@
 
     <!-- Right Main Study Studio -->
     <main class="studio" id="studioMain">
-      <!-- Contextual One-Time Micro-Tip: Daily Reading -->
-      <div class="ctx-tip-banner hidden" id="tipBannerReading">
-        <span>💡 <strong>精听精读：</strong>点句可切换盲听与原文，拖选单词或短语即可查词、精讲并入卡。</span>
-        <button type="button" class="ctx-tip-close" data-dismiss-tip="reading" aria-label="关闭提示">✕</button>
-      </div>
-
-      <!-- Passage Header + Objective Difficulty Profile -->
+      <!-- Minimalist Passage Header: Bilingual Title + Right Actions -->
       <section class="passage-hero" id="passageHero">
-        <div class="hero-meta" id="heroMeta"></div>
-        <h2 class="hero-title" id="heroTitle">正在载入书房…</h2>
-        <p class="hero-subtitle" id="heroSubtitle"></p>
-        <div class="difficulty-strip" id="difficultyStrip"></div>
-        <div class="source-note-bar hidden" id="sourceNoteBar"></div>
+        <div class="hero-top-row">
+          <h2 class="hero-title" id="heroTitle">正在载入书房…</h2>
+          <div class="hero-actions" id="heroActions"></div>
+        </div>
       </section>
 
       <!-- 4-Step Calm Stepper -->
@@ -226,13 +219,10 @@
 
       <!-- STEP 1: Listen & Shadow -->
       <section class="step-panel" id="panel-listen">
-        <div class="skill-callout">
-          <strong>本步提升：</strong>听力连读弱读辨音、核心实词捕捉与口语语音节奏（直击六级/雅思听力漏听与口语中式语调）
-        </div>
         <div class="audio-toolbar card-surface">
           <div class="audio-row">
             <button class="btn btn-primary" id="playFullBtn">▶ 朗读全文</button>
-            <button class="btn btn-warm" id="cacheFullAudioBtn" title="一次性合成并永久缓存整篇音频，单句精听直接秒跳无需再请求">⚡ 缓存整篇音频</button>
+            <button class="btn btn-warm" id="cacheFullAudioBtn" title="整篇并行合成并缓存，单句秒跳">⚡ 缓存整篇音频</button>
             <button class="btn btn-subtle" id="stopAudioBtn">■ 停止</button>
             <select id="voiceSelect" class="select-compact" title="选择拟人英音/美音"></select>
             <div class="speed-group" id="speedGroup">
@@ -247,7 +237,7 @@
           <div id="passageAudioBar" class="passage-audio-bar hidden">
             <div class="passage-audio-meta">
               <span class="badge badge-accent" id="passageAudioBadge">✓ 整篇音频已缓存</span>
-              <span class="label-muted" id="passageAudioHint">点击任意句子「▶ 精听本句」将直接在下方整段音频中秒跳定位</span>
+              <span class="label-muted" id="passageAudioHint"></span>
             </div>
             <audio id="passageAudio" controls preload="auto" class="native-audio-bar"></audio>
           </div>
@@ -259,7 +249,11 @@
               <button class="seg-btn" data-mode="cloze">挖空听写</button>
               <button class="seg-btn" data-mode="script">原文 + 连读</button>
             </div>
-            <button class="btn btn-xs btn-subtle hidden" id="resetBlindBtn">↺ 全部恢复盲听</button>
+            <label class="checkbox-row shadow-ai-inline-toggle" title="跟读录音后启用 AI 发音与流畅度简评">
+              <input type="checkbox" id="shadowAiScoreToggle" checked />
+              <span>🎙 跟读 AI 简评</span>
+            </label>
+            <button class="btn btn-xs btn-subtle hidden" id="resetBlindBtn">↺ 恢复盲听</button>
             <button class="btn btn-xs btn-subtle hidden" id="checkClozeBtn">核对挖空</button>
             <div id="listenFontSliderWrap" class="font-slider-inline hidden" title="拖动调整精听原文与释义字号">
               <span class="font-slider-edge">A-</span>
@@ -268,22 +262,15 @@
               <span class="font-slider-val" data-font-size-val>17px</span>
             </div>
           </div>
-          <div class="shadow-ai-toggle-row">
-            <label class="checkbox-row" style="margin:0;">
-              <input type="checkbox" id="shadowAiScoreToggle" checked />
-              <span>🎙 跟读录音后启用 <strong>AI 发音与流畅度简评</strong>（逐词高亮 + 重点纠音与连读流畅性）</span>
-            </label>
-          </div>
           <audio id="globalAudio" class="hidden"></audio>
-          <div class="audio-status" id="audioStatus">拟人神经网络发音 · 首次点击「朗读全文 / 缓存整篇音频」自动整篇缓存，后续单句秒播</div>
+          <div class="audio-status hidden" id="audioStatus" role="status" aria-live="polite"></div>
         </div>
 
         <div id="listenSentenceList" class="sentence-stack"></div>
         <div id="listenQuestionsBox" class="listen-questions-box hidden"></div>
         <div id="listenHighlightTray" class="session-highlight-tray hidden" data-hl-tray="daily_listen"></div>
 
-        <div class="step-footer">
-          <span class="footer-tip">提示：盲听模式下，点一下看原文、再点一下即可收起恢复盲听；展开原文后同样支持划词查词与入卡。</span>
+        <div class="step-footer step-footer-end">
           <div class="step-footer-actions">
             <button type="button" class="btn btn-subtle completion-save-btn" id="saveListenDoneBtn">✓ 已完成并保存</button>
             <button class="btn btn-primary" id="finishListenBtn">完成精听，进入 02 精读拆句 →</button>
@@ -293,11 +280,7 @@
 
       <!-- STEP 2: Read & Deconstruct -->
       <section class="step-panel hidden" id="panel-read">
-        <div class="skill-callout">
-          <strong>本步提升：</strong>英文长难句“一眼抓主干”阅读速度 + 精准学术词汇搭配积累（<strong>支持用鼠标或手指在正文中自由划选任意好词/好句直接入卡</strong>）
-        </div>
-        <div class="read-hint-bar">
-          <span>单击句子展开主干与语法剖析；<strong>划选正文任意单词或短语</strong>即可呼出悬浮栏一键入卡。</span>
+        <div class="read-hint-bar read-hint-bar-min">
           <div class="read-tools-right">
             <div class="font-slider-inline" title="拖动调整阅读文章字体大小">
               <span class="font-slider-edge">A-</span>
@@ -315,7 +298,6 @@
 
         <div class="section-divider">
           <h3>本篇精选词汇与学术表达</h3>
-          <span class="label-muted">也可直接在上方正文划选任意你欣赏的表达入卡</span>
         </div>
         <div class="vocab-grid" id="vocabGrid"></div>
 
@@ -330,31 +312,28 @@
 
       <!-- STEP 3: Refine & Output -->
       <section class="step-panel hidden" id="panel-write">
-        <div class="skill-callout">
-          <strong>本步提升：</strong>消除中式英语（Chinglish）、把“认识的词”升级为“写得出/说得出”的雅思 7.5+ 与学术论文表达
-        </div>
         <div class="card-surface write-prompt-card">
-          <div class="prompt-badge">微输出任务 · 2~3 句即可</div>
+          <div class="prompt-badge">微输出 · 2~3 句</div>
           <p class="prompt-text" id="writingPromptText"></p>
           <p class="prompt-hint" id="writingHintText"></p>
           <div class="sample-toggle-wrap">
-            <button class="btn btn-xs btn-subtle" id="toggleSampleBtn">查看母语级参考示范（建议先自己写）</button>
+            <button class="btn btn-xs btn-subtle" id="toggleSampleBtn">查看参考示范</button>
             <div class="sample-box hidden" id="sampleRewriteBox"></div>
           </div>
         </div>
 
         <div class="card-surface editor-card">
           <div class="editor-head">
-            <span>你的英文输出（微写作或口语复述转写）</span>
+            <span>你的英文输出</span>
             <div class="editor-tools">
-              <button class="btn btn-xs btn-subtle" id="dictateBtn" title="使用浏览器语音输入口语复述">🎙 口语转写</button>
+              <button class="btn btn-xs btn-subtle" id="dictateBtn" title="语音输入口语复述">🎙 口语转写</button>
               <span class="word-counter" id="wordCounter">0 词</span>
             </div>
           </div>
           <textarea
             id="writingInput"
             rows="6"
-            placeholder="Write 2–3 clear sentences in English here. Focus on expressing your own thought cleanly; AI will help diagnose Chinglish and refine it into IELTS 7.5+ & Academic levels..."
+            placeholder="Write 2–3 clear sentences in English…"
           ></textarea>
           <div class="editor-actions">
             <span class="label-muted" id="apiHintInline"></span>
@@ -452,20 +431,12 @@
 
       <!-- DEDICATED VIEW: IELTS & CET-6 Exam & Practice Drill Studio -->
       <section class="exam-studio-view hidden" id="examStudioView">
-        <div class="ctx-tip-banner hidden" id="tipBannerExam">
-          <span>💡 <strong>真题考场：</strong>作答后交卷即可查看答案与解析，原文也支持划词入卡。</span>
-          <button type="button" class="ctx-tip-close" data-dismiss-tip="exam" aria-label="关闭提示">✕</button>
-        </div>
-        <div class="exam-studio-head">
-          <div>
-            <span class="badge badge-warm">专项刷题模块 · 六级 / 雅思</span>
-            <h2 class="hero-title" style="margin-top:6px;">六级 &amp; 雅思真题刷题考场</h2>
-            <p class="hero-subtitle">按年份与套卷有序刷听读选择题（自动判分与原句解析），一键刷写译精批与雅思全真模拟口语。</p>
-          </div>
-          <button class="btn btn-subtle" id="backToReadingStudioBtn">← 返回日常精听精读</button>
+        <div class="exam-studio-head exam-studio-head-min">
+          <h2 class="hero-title">六级 &amp; 雅思真题刷题考场</h2>
+          <button class="btn btn-subtle" id="backToReadingStudioBtn">← 返回精听精读</button>
         </div>
 
-        <div class="segmented full-width exam-mode-bar exam-mode-5" id="examModeSwitch" style="margin: 16px 0;">
+        <div class="segmented full-width exam-mode-bar exam-mode-5" id="examModeSwitch" style="margin: 12px 0 16px;">
           <button class="seg-btn active" data-emode="exam_drill">🎧 听读刷题</button>
           <button class="seg-btn" data-emode="ielts_writing">雅思写作</button>
           <button class="seg-btn" data-emode="cet6_writing">六级写作</button>
@@ -482,14 +453,14 @@
                 <span class="deb-icon">📘</span>
                 <div>
                   <div class="deb-title">大学英语六级（CET-6）</div>
-                  <div class="deb-sub">按年份成套编排 · 听力 Section A/B/C &amp; 阅读 短文选词 / 段落匹配 / 仔细阅读</div>
+                  <div class="deb-sub">听力 Sec A–C · 阅读 选词 / 匹配 / 仔细阅读</div>
                 </div>
               </button>
               <button type="button" class="drill-exam-bigtab" data-dexam="ielts">
                 <span class="deb-icon">🎓</span>
                 <div>
                   <div class="deb-title">雅思学术类（IELTS）</div>
-                  <div class="deb-sub">剑桥四阶听力 Part 1–4（含日常对话/师生讨论/学术讲座）&amp; 阅读 Passage 1–3</div>
+                  <div class="deb-sub">听力 Part 1–4 · 阅读 Passage 1–3</div>
                 </div>
               </button>
             </div>
@@ -498,7 +469,7 @@
               <!-- Left Column: Grouped Sets Catalog for Chosen Exam -->
               <div class="card-surface split-col">
                 <div class="drill-filter-row" style="margin-bottom:12px;">
-                  <strong id="drillCatalogHeading" style="font-size:15px;">📘 六级套卷目录（按年份与 Section 分组）</strong>
+                  <strong id="drillCatalogHeading" style="font-size:15px;">📘 六级套卷</strong>
                   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                     <div class="segmented" id="drillSkillFilter">
                       <button class="seg-btn active" data-dskill="all">全部</button>
@@ -520,31 +491,27 @@
               <!-- Right Column: Dual-Mode Exam Sourcing (Web Real Past Papers + AI Custom Mock) -->
               <div class="card-surface split-col">
                 <div class="agent-bar-head-row">
-                  <div class="agent-bar-title" id="drillAgentTitle">🌐 联网搜真题 / ✨ AI 高仿模拟</div>
-                  <button type="button" class="btn btn-xs btn-subtle" id="refreshDrillChipsBtn">↻ 换一批推荐</button>
+                  <div class="agent-bar-title" id="drillAgentTitle">🌐 联网真题 / ✨ AI 模拟</div>
+                  <button type="button" class="btn btn-xs btn-subtle" id="refreshDrillChipsBtn">↻ 换一批</button>
                 </div>
-                <div class="segmented source-mode-toggle" id="drillSourceModeToggle" style="margin:8px 0 10px;">
-                  <button type="button" class="seg-btn active" data-smode="web_real">🌐 联网搜真题（入库）</button>
-                  <button type="button" class="seg-btn" data-smode="ai_mock">✨ AI 高仿模拟卷</button>
+                <div class="segmented source-mode-toggle" id="drillSourceModeToggle" style="margin:8px 0 12px;">
+                  <button type="button" class="seg-btn active" data-smode="web_real">🌐 联网搜真题</button>
+                  <button type="button" class="seg-btn" data-smode="ai_mock">✨ AI 高仿模拟</button>
                 </div>
-                <p class="hint-note" id="drillAgentModeHint" style="margin:0 0 12px;">
-                  联网实时检索公开历年真题网页并整理入你的题库（保留真题原貌与出处链接，绝不编造；若搜不到可一键切到「AI 高仿模拟卷」）：
-                </p>
-                <div class="quick-topic-chips" id="drillAgentQuickChips" style="margin-bottom:14px;"></div>
+                <div class="quick-topic-chips" id="drillAgentQuickChips" style="margin-bottom:12px;"></div>
 
                 <div class="drill-custom-gen-box">
-                  <div class="label-muted" id="drillCustomBoxLabel" style="font-weight:600;margin-bottom:8px;">或指定具体年份 / Section 联网检索入库：</div>
                   <div class="agent-bar-controls" style="margin-bottom:8px;">
                     <select id="drillAgentSection" class="select-compact" style="flex:1;min-width:170px;"></select>
                     <select id="drillAgentLevel" class="select-compact" title="目标难度">
-                      <option value="1">Lv.1 基础入门</option>
-                      <option value="2">Lv.2 考场标准</option>
-                      <option value="3" selected>Lv.3 进阶较难</option>
-                      <option value="4">Lv.4 高分攻坚</option>
+                      <option value="1">Lv.1 基础</option>
+                      <option value="2">Lv.2 标准</option>
+                      <option value="3" selected>Lv.3 进阶</option>
+                      <option value="4">Lv.4 攻坚</option>
                     </select>
                   </div>
                   <div class="agent-bar-controls">
-                    <input id="drillAgentTopicInput" class="input-field" placeholder="如：2024年12月六级听力 / 2023年6月六级阅读（联网检索并收录入库）" />
+                    <input id="drillAgentTopicInput" class="input-field" placeholder="如：2024年12月六级听力 / 阅读" />
                     <button class="btn btn-primary" id="drillAgentGenBtn">🌐 搜真题入库</button>
                   </div>
                 </div>
@@ -557,59 +524,58 @@
           <div id="activeDrillStage" class="hidden">
             <div class="card-surface drill-active-topbar">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-xs btn-subtle" id="drillBackToHubBtn">← 返回套卷目录</button>
+                <button type="button" class="btn btn-xs btn-subtle" id="drillBackToHubBtn">← 返回目录</button>
                 <span class="badge badge-web-real hidden" id="drillActiveWebRealBadge">🌐 联网真题</span>
-                <span class="badge badge-ai-mock hidden" id="drillActiveMockBadge">AI 高仿模拟</span>
+                <span class="badge badge-ai-mock hidden" id="drillActiveMockBadge">AI 模拟</span>
                 <span class="badge badge-accent" id="drillActiveBadge"></span>
                 <span class="badge lv-badge" id="drillActiveLevelBadge"></span>
                 <span class="label-muted" id="drillActiveMetaText"></span>
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <div id="drillScorePill" class="hidden"></div>
-                <button type="button" class="btn btn-xs btn-warm" id="drillAddToLibraryBtn" title="将本篇原文（含整句译文与听力题目）一键收入日常精听精读库">＋ 一键添加到精听库</button>
-                <button type="button" class="btn btn-xs btn-subtle" id="drillNextSetBtn" title="顺刷当前考试下一篇">下一篇 →</button>
+                <button type="button" class="btn btn-xs btn-warm" id="drillAddToLibraryBtn" title="加入日常精听精读库（含题目）">＋ 一键添加到精听库</button>
+                <button type="button" class="btn btn-xs btn-subtle" id="drillNextSetBtn" title="顺刷下一篇">下一篇 →</button>
               </div>
             </div>
-            <div style="margin:-6px 0 12px 2px;">
-              <strong id="drillActiveTitle" style="font-family:var(--serif);font-size:18px;"></strong>
+            <div style="margin:-4px 0 12px 2px;">
+              <strong id="drillActiveTitle" class="drill-active-title"></strong>
             </div>
 
             <div class="desktop-split-grid drill-stage-split">
               <!-- Left Pane: Audio / Reading Passage -->
               <div class="card-surface split-pane">
-                <div class="hint-note" id="drillActiveNote" style="margin-bottom:10px;"></div>
+                <div class="hint-note hidden" id="drillActiveNote" style="margin-bottom:10px;"></div>
                 <div id="drillAudioBox" class="drill-audio-box hidden">
                   <div class="audio-row">
-                    <button class="btn btn-primary" id="drillPlayAudioBtn">▶ 生成并播放本套听力原声</button>
+                    <button class="btn btn-primary" id="drillPlayAudioBtn">▶ 播放听力原声</button>
                     <button class="btn btn-subtle" id="drillStopAudioBtn">■ 停止</button>
-                    <button class="btn btn-xs btn-subtle" id="drillToggleScriptBtn">👁 查看听力原文</button>
+                    <button class="btn btn-xs btn-subtle" id="drillToggleScriptBtn">👁 查看原文</button>
                   </div>
                   <div class="drill-speed-row">
-                    <span class="label-muted">听力语速：</span>
+                    <span class="label-muted">语速：</span>
                     <div class="speed-group" id="drillSpeedGroup">
-                      <button type="button" class="chip" data-drate="0.85">0.85x 慢速</button>
-                      <button type="button" class="chip" data-drate="0.92">0.92x 六级标准</button>
-                      <button type="button" class="chip active" data-drate="1.0">1.0x 雅思标准</button>
-                      <button type="button" class="chip" data-drate="1.1">1.1x 加速</button>
+                      <button type="button" class="chip" data-drate="0.85">0.85x</button>
+                      <button type="button" class="chip" data-drate="0.92">0.92x 六级</button>
+                      <button type="button" class="chip active" data-drate="1.0">1.0x 雅思</button>
+                      <button type="button" class="chip" data-drate="1.1">1.1x</button>
                     </div>
-                    <span class="drill-speed-hint" id="drillSpeedHint"></span>
                   </div>
                   <div class="drill-exam-toggles" id="drillExamAudioOptions">
                     <label class="checkbox-row" style="margin:0;">
                       <input type="checkbox" id="drillReadQuestionsToggle" checked />
-                      <span>音频末尾朗读题目（模拟六级真题节奏）</span>
+                      <span>末尾朗读题干</span>
                     </label>
                     <label class="checkbox-row" style="margin:0;">
                       <input type="checkbox" id="drillBlindStemToggle" checked />
-                      <span>考场模式：仅留选项，题干点击显示</span>
+                      <span>隐藏题干（点击显隐）</span>
                     </label>
                   </div>
                   <audio id="drillAudioPlayer" controls preload="auto" class="native-audio-bar hidden" style="margin-top:8px;"></audio>
-                  <div class="hint-note" id="drillAudioStatus" style="margin-top:6px;">双人对话自动分角色拟人配音 · 首次整篇并行合成并永久缓存，建议先盲听作答。</div>
+                  <div class="hint-note hidden" id="drillAudioStatus" role="status" aria-live="polite" style="margin-top:6px;"></div>
                 </div>
                 <div id="drillPaneTools" class="drill-pane-tools hidden">
                   <div id="drillHighlightBar" class="hl-hint-bar hidden" style="margin-bottom:0;flex:1;"></div>
-                  <div class="font-slider-inline" title="拖动调整阅读原文与题目解析字体大小">
+                  <div class="font-slider-inline" title="拖动调整阅读字号">
                     <span class="font-slider-edge">A-</span>
                     <input type="range" class="font-size-slider" data-font-slider min="14" max="24" step="1" value="17" aria-label="调整考场文章字体大小" />
                     <span class="font-slider-edge font-slider-edge-lg">A+</span>
@@ -627,7 +593,7 @@
                   <button class="btn btn-subtle" id="drillResetBtn">↺ 清空重做</button>
                   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                     <button type="button" class="btn btn-warm completion-save-btn hidden" id="saveDrillDoneBtn">✓ 已完成并保存</button>
-                    <button class="btn btn-primary" id="drillSubmitBtn">✅ 交卷自动判分与解析</button>
+                    <button class="btn btn-primary" id="drillSubmitBtn">✅ 交卷判分</button>
                   </div>
                 </div>
               </div>
@@ -642,15 +608,15 @@
             <div class="card-surface split-pane">
               <div class="agent-prompt-bar">
                 <div class="agent-bar-head-row">
-                  <div class="agent-bar-title" id="examAgentTitle">🌐 联网搜真题 / ✨ AI 定制模拟</div>
+                  <div class="agent-bar-title" id="examAgentTitle">🌐 联网真题 / ✨ AI 模拟</div>
                   <button type="button" class="btn btn-xs btn-subtle" id="refreshExamChipsBtn">↻ 换一批</button>
                 </div>
                 <div class="segmented source-mode-toggle" id="examSourceModeToggle" style="margin:6px 0 8px;">
-                  <button type="button" class="seg-btn active" data-smode="web_real">🌐 联网搜真题（入库）</button>
-                  <button type="button" class="seg-btn" data-smode="ai_mock">✨ AI 定制模拟题</button>
+                  <button type="button" class="seg-btn active" data-smode="web_real">🌐 联网搜真题</button>
+                  <button type="button" class="seg-btn" data-smode="ai_mock">✨ AI 模拟题</button>
                 </div>
                 <div class="agent-bar-controls">
-                  <input id="examAgentTopicInput" class="input-field" placeholder="输入真题年份如 2024年12月六级 / 剑桥18（自动联网搜真题入库）" />
+                  <input id="examAgentTopicInput" class="input-field" placeholder="如：2024年12月六级 / 剑桥18" />
                   <select id="examAgentLengthSelect" class="select-compact"></select>
                   <button class="btn btn-primary" id="examAgentGenBtn">🌐 搜真题入库</button>
                 </div>
@@ -658,39 +624,39 @@
               </div>
 
               <div class="exam-prompt-toolbar" style="margin-top: 12px;">
-                <label for="examPromptSelect" class="label-muted" style="font-weight:600;">已有题库：</label>
+                <label for="examPromptSelect" class="label-muted" style="font-weight:600;">题库：</label>
                 <select id="examPromptSelect" class="input-field" style="flex:1;"></select>
               </div>
 
               <div class="field" style="margin-top:12px;margin-bottom:0;">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
-                  <label id="examPromptInputLabel" style="margin:0;">题目 / 原文（可直接修改或粘贴任意真题）</label>
+                  <label id="examPromptInputLabel" style="margin:0;">题目 / 原文</label>
                   <span class="badge badge-web-real hidden" id="examPromptWebRealBadge">🌐 联网真题</span>
-                  <span class="badge badge-ai-mock hidden" id="examPromptMockBadge">AI 高仿模拟</span>
+                  <span class="badge badge-ai-mock hidden" id="examPromptMockBadge">AI 模拟</span>
                 </div>
-                <textarea id="examPromptInput" class="input-field" rows="8" placeholder="粘贴任意雅思写作题目、六级写作题目，或六级翻译中文段落…"></textarea>
-                <p class="hint-note" id="examPromptTip"></p>
+                <textarea id="examPromptInput" class="input-field" rows="8" placeholder="粘贴或修改题目 / 原文…"></textarea>
+                <p class="hint-note hidden" id="examPromptTip"></p>
               </div>
             </div>
 
             <!-- Right Column: Answer Editor + Examiner Grading Result -->
             <div class="card-surface editor-card split-pane">
               <div id="examReviseBanner" class="revise-banner hidden">
-                <span id="examReviseBannerText">✏ 正在基于历史稿修改，改完可直接提交再次 AI 精批</span>
+                <span id="examReviseBannerText">✏ 正在修改历史稿</span>
                 <button type="button" class="btn btn-xs btn-subtle" id="exitReviseBannerBtn">✕ 退出修改</button>
               </div>
               <div class="editor-head">
-                <span id="examAnswerLabel">你的英文作文 / 译文</span>
+                <span id="examAnswerLabel">你的英文作答</span>
                 <span class="word-counter" id="examWordCounter">0 词</span>
               </div>
               <textarea
                 id="examAnswerInput"
                 rows="13"
-                placeholder="对照左侧题干或中文原文直接作答，提交后 AI 将按雅思官方四维或六级 15 分制逐项打分、揪出中式表达并给出双档高分改写…"
+                placeholder="在此输入英文作文或译文…"
               ></textarea>
               <div class="editor-actions">
                 <span class="label-muted" id="examApiHint"></span>
-                <button class="btn btn-primary" id="submitExamGradeBtn">提交考官级 AI 精批</button>
+                <button class="btn btn-primary" id="submitExamGradeBtn">提交 AI 精批</button>
               </div>
             </div>
           </div>
@@ -701,28 +667,28 @@
         <!-- Panel B: IELTS Speaking Mock Examiner (Web Speech API + Neural TTS + LLM Examiner) -->
         <div id="speakingStudioPanel" class="hidden">
           <div class="card-surface speaking-setup-card">
-            <div class="agent-bar-title">🎙 雅思全真口语模拟考官（谷歌语音识别 + 神经网络英音考官 + 官方四维评分）</div>
+            <div class="agent-bar-title">🎙 雅思口语模拟考官</div>
             <div class="speaking-config-grid">
               <div class="field" style="margin:0;">
                 <label>模拟模式</label>
                 <select id="speakingPartSelect" class="input-field">
-                  <option value="part1">Part 1 · 日常高频问答（约 4 轮）</option>
-                  <option value="part2">Part 2 · Cue Card 话题卡独白（1分钟准备 + 2分钟陈述）</option>
-                  <option value="part3">Part 3 · 深度思辨追问（约 4 轮）</option>
-                  <option value="full">全真三段联考（Part 1 → Part 2 → Part 3）</option>
+                  <option value="part1">Part 1 · 日常问答</option>
+                  <option value="part2">Part 2 · Cue Card 话题卡</option>
+                  <option value="part3">Part 3 · 深度追问</option>
+                  <option value="full">全真三段联考 (P1→P3)</option>
                 </select>
               </div>
               <div class="field" style="margin:0;">
-                <label>语音识别口音（Chrome / Edge 谷歌语音引擎）</label>
+                <label>识别口音</label>
                 <select id="speakingAsrLang" class="input-field">
-                  <option value="en-GB">English (UK 英音识别)</option>
-                  <option value="en-US">English (US 美音识别)</option>
+                  <option value="en-GB">English (UK 英音)</option>
+                  <option value="en-US">English (US 美音)</option>
                 </select>
               </div>
               <div class="field" style="margin:0; grid-column: 1 / -1;">
-                <label>可选：指定练习话题或当季新题（留空则由考官按官方高频题库抽题）</label>
+                <label>指定话题（可选）</label>
                 <div class="agent-bar-controls">
-                  <input id="speakingTopicInput" class="input-field" placeholder="例如：Work &amp; Study / 2025年9-12月口语新题 / Describe a book you recently read / AI and Future Jobs" />
+                  <input id="speakingTopicInput" class="input-field" placeholder="如：Work &amp; Study / Describe a book you read（留空随机抽题）" />
                   <button class="btn btn-primary" id="startSpeakingBtn">🎙 开启模拟考场</button>
                 </div>
               </div>
@@ -730,13 +696,13 @@
             <div class="speaking-toggles-row">
               <label class="checkbox-row" style="margin:0;">
                 <input type="checkbox" id="speakingAutoVoice" checked />
-                <span>考官提问后自动英音朗读</span>
+                <span>考官自动朗读</span>
               </label>
               <label class="checkbox-row" style="margin:0;">
                 <input type="checkbox" id="speakingBlindMode" />
-                <span>考场盲听（默认隐藏考官文字，单击气泡可显字）</span>
+                <span>考官盲听</span>
               </label>
-              <span class="label-muted" id="speakingBrowserSupport"></span>
+              <span class="label-muted hidden" id="speakingBrowserSupport"></span>
             </div>
           </div>
 
@@ -748,8 +714,8 @@
                 <strong id="speakingTopicTitle" style="margin-left:8px;font-family:var(--serif);"></strong>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button class="btn btn-xs btn-subtle" id="toggleSpeakingVocabBtn">💡 考前急救表达</button>
-                <button class="btn btn-xs btn-warm" id="finishSpeakingBtn">📊 结束并生成四维成绩单</button>
+                <button class="btn btn-xs btn-subtle" id="toggleSpeakingVocabBtn">💡 急救表达</button>
+                <button class="btn btn-xs btn-warm" id="finishSpeakingBtn">📊 结束评分</button>
               </div>
             </div>
 
@@ -758,15 +724,15 @@
             <!-- Part 2 Cue Card & 60s Prep Timer -->
             <div id="speakingCueCardBox" class="card-surface cue-card-box hidden" style="margin-top:12px;">
               <div class="cue-card-head">
-                <span class="badge badge-warm">Part 2 · Cue Card 话题卡</span>
+                <span class="badge badge-warm">Part 2 · Cue Card</span>
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span class="timer-pill" id="prepTimerDisplay">准备计时 01:00</span>
-                  <button class="btn btn-xs btn-subtle" id="startPrepTimerBtn">⏱ 开始 1 分钟准备</button>
+                  <span class="timer-pill" id="prepTimerDisplay">准备 01:00</span>
+                  <button class="btn btn-xs btn-subtle" id="startPrepTimerBtn">⏱ 开始 1 分钟</button>
                 </div>
               </div>
               <div class="cue-card-prompt" id="cueCardPrompt"></div>
               <ul class="cue-card-bullets" id="cueCardBullets"></ul>
-              <textarea id="cueCardNotes" class="input-field" rows="2" placeholder="考场草稿纸：记下 3~5 个关键词提纲（不会提交给考官）…" style="margin-top:10px;"></textarea>
+              <textarea id="cueCardNotes" class="input-field" rows="2" placeholder="草稿关键词（仅自看）…" style="margin-top:10px;"></textarea>
             </div>
 
             <!-- Examiner & Candidate Dialogue Feed -->
@@ -777,9 +743,9 @@
             <div class="card-surface speaking-console" id="speakingRecorderBox">
               <div class="speaking-rec-head">
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                  <button class="btn btn-primary" id="speakingMicBtn">🎙 点击开口作答</button>
+                  <button class="btn btn-primary" id="speakingMicBtn">🎙 开口作答</button>
                   <span class="timer-pill" id="speakingRecTimer">00:00</span>
-                  <span class="label-muted" id="speakingAsrStatus">点击左侧按钮直接说英语，实时转写（也可手动微调或直接输入）</span>
+                  <span class="label-muted hidden" id="speakingAsrStatus" role="status" aria-live="polite"></span>
                 </div>
                 <span class="word-counter" id="speakingTurnWords">0 词</span>
               </div>
@@ -788,11 +754,11 @@
                 id="speakingAnswerInput"
                 rows="4"
                 class="input-field"
-                placeholder="你的英文口语识别结果会实时显示在这里；说完可点「发送给考官」进入动态追问，或先微调个别识别误差词…"
+                placeholder="识别文本将显示在此，可直接修改或输入…"
                 style="margin-top:10px;"
               ></textarea>
               <div id="speakingSelfAudioWrap" class="hidden" style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span class="label-muted">本轮录音回放（自查重音与连读）：</span>
+                <span class="label-muted">录音回放：</span>
                 <audio id="speakingSelfAudio" controls style="height:32px;"></audio>
               </div>
               <div class="editor-actions" style="margin-top:10px;">
@@ -1226,19 +1192,23 @@
           </div>
           <div class="guide-item">
             <h4>04 卡片复习 → 语境化长期留存</h4>
-            <p><strong>对应提分：</strong>背完就忘、写作时想不起高级词。只复习你亲手在精读划词和写作批改中挑出的高价值表达，带原句语境按 <strong>SM-2 遗忘曲线</strong> 调度，部署到 Render 后在手机网页随时随地都能流畅使用全套功能。</p>
+            <p><strong>对应提分：</strong>背完就忘、写作时想不起高级词。只复习你亲手在精读划词、原著阅读和写作批改中挑出的高价值表达，带原句语境按 <strong>SM-2 遗忘曲线</strong> 调度，支持手机端 <code>/m</code> 离线刷卡与书房口令跨端双向同步。</p>
+          </div>
+          <div class="guide-item">
+            <h4>📖 英文原著书馆 → 沉浸长篇阅读与语感内化</h4>
+            <p><strong>对应提分：</strong>突破长篇英文阅读耐心与地道语感瓶颈。支持检索 Standard Ebooks / Open Access 公版名著或上传本地 <code>.epub / .txt</code>，按章懒加载与末尾 10% 静默预拉；手机与电脑均支持上下滑动 / 左右翻页双模式，正文直接无缝划词入 SM-2 词卡。</p>
           </div>
         </section>
 
         <section class="help-panel hidden" id="helpPanelTour" role="tabpanel" aria-labelledby="helpTabTour">
           <div class="tour-head">
             <div>
-              <span class="badge badge-accent" id="tourStepBadge">功能全景 · 1 / 4</span>
-              <h3 class="tour-title" id="tourTitle">🎧 日常精听精读 + AI 学术文献寻源</h3>
+              <span class="badge badge-accent" id="tourStepBadge">功能全景 · 1 / 5</span>
+              <h3 class="tour-title" id="tourTitle">🎧 日常精听精读 · 5 档分级与整篇缓存</h3>
             </div>
           </div>
           <div class="tour-visual-wrap">
-            <img id="tourImg" src="/static/tour_v2_1_daily.svg" alt="NH English 功能导览示意图" />
+            <img id="tourImg" src="/static/tour_v3_1_daily.svg" alt="NH English 功能导览示意图" />
           </div>
           <ul class="tour-points" id="tourPoints"></ul>
           <div class="tour-foot">
@@ -1248,10 +1218,11 @@
               <span class="tour-dot" data-tidx="1"></span>
               <span class="tour-dot" data-tidx="2"></span>
               <span class="tour-dot" data-tidx="3"></span>
+              <span class="tour-dot" data-tidx="4"></span>
             </div>
             <div style="display:flex;gap:8px;">
               <button type="button" class="btn btn-subtle hidden" id="tourPrevBtn">上一张</button>
-              <button type="button" class="btn btn-primary" id="tourNextBtn">下一张 (2/4) →</button>
+              <button type="button" class="btn btn-primary" id="tourNextBtn">下一张 (2/5) →</button>
             </div>
           </div>
         </section>
@@ -1525,6 +1496,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261230v28"></script>
+  <script src="/static/app.js?v=20261230v29"></script>
 </body>
 </html>
