@@ -1828,7 +1828,10 @@ def serve_index():
     index_path = FRONTEND_DIR / "index.html"
     if not index_path.exists():
         raise HTTPException(status_code=404, detail="Frontend not built yet")
-    return FileResponse(str(index_path))
+    return FileResponse(
+        str(index_path),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 
 @app.get("/m")
@@ -1836,7 +1839,10 @@ def serve_mobile_cards():
     mobile_path = FRONTEND_DIR / "mobile-cards.html"
     if not mobile_path.exists():
         raise HTTPException(status_code=404, detail="Mobile flashcard page not built yet")
-    return FileResponse(str(mobile_path))
+    return FileResponse(
+        str(mobile_path),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 
 if __name__ == "__main__":

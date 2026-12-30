@@ -75,6 +75,7 @@ const state = {
   activeSegmentStopAt: null,
   listenRevealedQStems: new Set(),
   listenQAnswers: {},
+  listenQSubmitted: false,
   listenBlindStemMode: true,
   importedDrillPassageMap: {},
   showAllZh: false,
@@ -988,6 +989,7 @@ async function selectPassage(passageId) {
   state.revealedListenSet = new Set();
   state.listenRevealedQStems = new Set();
   state.listenQAnswers = {};
+  state.listenQSubmitted = false;
   state.listenBlindStemMode = (state.currentPassage.category || "") === "cet6";
   state.lastGrading = null;
   state.recordings = {};
@@ -1790,12 +1792,24 @@ function renderListenQuestions() {
     return;
   }
   box.classList.remove("hidden");
-  const isCet6 = (p.category || "") === "cet6";
   const blind = state.listenBlindStemMode;
+  const submitted = Boolean(state.listenQSubmitted);
+  let correctCnt = 0;
+  if (submitted) {
+    qs.forEach((q, qi) => {
+      if (state.listenQAnswers[qi] === q.answer) correctCnt += 1;
+    });
+  }
+  const scoreHtml = submitted
+    ? `<span class="badge badge-accent" style="margin-left:8px;">✓ ${correctCnt} / ${qs.length}（${Math.round((correctCnt / qs.length) * 100)}%）</span>`
+    : "";
 
   box.innerHTML = `
     <div class="listen-q-head">
-      <strong>🎧 配套考题（${qs.length} 题）</strong>
+      <div style="display:flex;align-items:center;flex-wrap:wrap;">
+        <strong>🎧 配套考题（${qs.length} 题）</strong>
+        ${scoreHtml}
+      </div>
       <label class="checkbox-row" style="margin:0;font-size:12.5px;">
         <input type="checkbox" id="listenBlindStemToggle" ${blind ? "checked" : ""} />
         <span>隐藏题干</span>
@@ -1805,28 +1819,29 @@ function renderListenQuestions() {
       ${qs
         .map((q, qi) => {
           const picked = state.listenQAnswers[qi];
-          const answered = picked !== undefined;
-          const revealed = !blind || state.listenRevealedQStems.has(qi) || answered;
+          const revealed = !blind || state.listenRevealedQStems.has(qi) || submitted;
           const stemHtml = revealed
-            ? `<div class="revealed-stem-box" data-lq-toggle="${qi}" title="${blind ? "点击收起题干" : ""}">
+            ? `<div class="revealed-stem-box" data-lq-toggle="${qi}" title="${blind && !submitted ? "点击收起题干" : ""}">
                  <div class="drill-q-stem" style="margin-bottom:4px;">${esc(q.q)}</div>
                  ${q.q_zh ? `<div class="q-zh-line"><strong>题干释义：</strong>${esc(q.q_zh)}</div>` : ""}
-                 ${blind && !answered ? `<div class="rehide-hint">↺ 点击收起题干</div>` : ""}
+                 ${blind && !submitted ? `<div class="rehide-hint">↺ 点击收起题干</div>` : ""}
                </div>`
             : `<div class="blind-stem-mask" data-lq-toggle="${qi}">🎧 第 ${qi + 1} 题 · 点击显隐题干</div>`;
 
           const optsHtml = (q.options || [])
             .map((opt, oi) => {
               let cls = "";
-              if (answered) {
+              if (submitted) {
                 if (oi === q.answer) cls = "correct";
                 else if (picked === oi && oi !== q.answer) cls = "wrong";
+                return `<div class="drill-opt-btn drill-opt-submitted ${cls}"><span class="drill-opt-text">${esc(opt)}</span></div>`;
               }
+              if (picked === oi) cls = "selected";
               return `<button type="button" class="drill-opt-btn ${cls}" data-lqi="${qi}" data-loi="${oi}">${esc(opt)}</button>`;
             })
             .join("");
 
-          const expHtml = answered
+          const expHtml = submitted
             ? `<div class="drill-explain-box"><strong>${picked === q.answer ? "✓ 回答正确" : "✗ 正确答案：" + esc((q.options || [])[q.answer] || "")}</strong>${q.explanation ? `<br/>${esc(q.explanation)}` : ""}</div>`
             : "";
 
@@ -1842,6 +1857,10 @@ function renderListenQuestions() {
             </div>`;
         })
         .join("")}
+    </div>
+    <div class="editor-actions" style="margin-top:14px;">
+      <button type="button" class="btn btn-subtle" id="listenQResetBtn">↺ 清空重做</button>
+      <button type="button" class="btn btn-primary" id="listenQVerifyBtn" ${submitted ? "disabled" : ""}>${submitted ? "✓ 已核验答案" : "✅ 核验答案"}</button>
     </div>`;
 
   const tgl = $("#listenBlindStemToggle");
@@ -1854,7 +1873,7 @@ function renderListenQuestions() {
   $$("[data-lq-toggle]").forEach((el) => {
     el.addEventListener("click", () => {
       if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
-      if (!state.listenBlindStemMode) return;
+      if (!state.listenBlindStemMode || state.listenQSubmitted) return;
       const qi = Number(el.dataset.lqToggle);
       if (state.listenRevealedQStems.has(qi)) state.listenRevealedQStems.delete(qi);
       else state.listenRevealedQStems.add(qi);
@@ -1863,12 +1882,33 @@ function renderListenQuestions() {
   });
   $$("[data-lqi]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (state.listenQSubmitted) return;
       const qi = Number(btn.dataset.lqi);
       const oi = Number(btn.dataset.loi);
       state.listenQAnswers[qi] = oi;
       renderListenQuestions();
     });
   });
+  if ($("#listenQResetBtn")) {
+    $("#listenQResetBtn").addEventListener("click", () => {
+      state.listenQAnswers = {};
+      state.listenQSubmitted = false;
+      state.listenRevealedQStems = new Set();
+      renderListenQuestions();
+      showToast("已清空作答，可重新选择");
+    });
+  }
+  if ($("#listenQVerifyBtn")) {
+    $("#listenQVerifyBtn").addEventListener("click", () => {
+      const answeredCount = Object.keys(state.listenQAnswers).length;
+      if (answeredCount < qs.length) {
+        showToast(`还有 ${qs.length - answeredCount} 题未选择，请全部作答后再核验`);
+        return;
+      }
+      state.listenQSubmitted = true;
+      renderListenQuestions();
+    });
+  }
   $$(".listen-q-play-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const qi = Number(btn.dataset.lqp);
@@ -6881,7 +6921,7 @@ function bindEvents() {
     const total = qs.length;
     const answered = Object.keys(state.drill.answers).length;
     if (answered < total) {
-      showToast(`还有 ${total - answered} 题未选择，请全部作答后再交卷！`);
+      showToast(`还有 ${total - answered} 题未选择，请全部作答后再核验`);
       return;
     }
     state.drill.submitted = true;
