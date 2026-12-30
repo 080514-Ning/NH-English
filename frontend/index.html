@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v26" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v27" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -812,18 +812,9 @@
 
       <!-- DEDICATED VIEW: Minimalist English Original Books Library (4th Nav Tab) -->
       <section class="books-studio-view hidden" id="booksStudioView">
-        <div class="ctx-tip-banner hidden" id="tipBannerBooks">
-          <span>💡 <strong>原著书馆：</strong>搜书与正文均走免 Key 开源书源，按章懒加载、读至后 10% 静默预拉下一章；正文划词直入 SM-2 卡片库。</span>
-          <button type="button" class="ctx-tip-close" data-dismiss-tip="books" aria-label="关闭提示">✕</button>
-        </div>
-
-        <!-- Minimalist Search & Upload Card (Exam-Search Style, Zero Store Clutter) -->
         <div class="card-surface books-search-card">
           <div class="books-head-row">
-            <div>
-              <h2 class="books-title">📖 书馆 · 英文原著在线阅读</h2>
-              <p class="books-sub">免 Key 开源书源 · 按章按需加载 · 0 AI 额度 · 划词带原句语境直入词卡</p>
-            </div>
+            <h2 class="books-title">📖 书馆</h2>
           </div>
 
           <div class="books-search-bar">
@@ -832,20 +823,21 @@
               class="input-field books-search-input"
               type="search"
               autocomplete="off"
-              placeholder="输入英文原著书名或作者，如 The Little Prince / Orwell / Pride and Prejudice…"
+              placeholder="Search title or author (e.g. Sherlock Holmes, Hamlet, Jane Austen)…"
             />
-            <button type="button" class="btn btn-primary" id="bookSearchBtn">🔍 搜书</button>
-            <button type="button" class="btn btn-subtle" id="bookUploadBtn" title="仅使用标准库本地按章解析，支持 .epub / .txt">＋ 上传 .epub/.txt</button>
+            <button type="button" class="btn btn-primary" id="bookSearchBtn">搜索</button>
+            <button type="button" class="btn btn-subtle" id="bookUploadBtn" title="Upload local .epub or .txt">＋ .epub / .txt</button>
             <input type="file" id="bookUploadInput" accept=".epub,.txt" class="hidden" />
           </div>
 
-          <div class="quick-topic-chips books-quick-chips" id="bookQuickChips" aria-label="精选分级英文原著快捷词">
-            <button type="button" class="chip" data-book-query="The Little Prince">The Little Prince · B1</button>
-            <button type="button" class="chip" data-book-query="Animal Farm">Animal Farm · B1+</button>
-            <button type="button" class="chip" data-book-query="Alice's Adventures in Wonderland">Alice in Wonderland · B1</button>
-            <button type="button" class="chip" data-book-query="The Great Gatsby">The Great Gatsby · B2</button>
-            <button type="button" class="chip" data-book-query="Sherlock Holmes">Sherlock Holmes · B2</button>
-            <button type="button" class="chip" data-book-query="Pride and Prejudice">Pride and Prejudice · B2+</button>
+          <div class="quick-topic-chips books-quick-chips" id="bookQuickChips" aria-label="Featured English books">
+            <button type="button" class="chip" data-book-query="The Little Prince">The Little Prince · Fable</button>
+            <button type="button" class="chip" data-book-query="Animal Farm">Animal Farm · Satire</button>
+            <button type="button" class="chip" data-book-query="Alice's Adventures in Wonderland">Alice in Wonderland · Fantasy</button>
+            <button type="button" class="chip" data-book-query="The Great Gatsby">The Great Gatsby · Fiction</button>
+            <button type="button" class="chip" data-book-query="Sherlock Holmes">Sherlock Holmes · Mystery</button>
+            <button type="button" class="chip" data-book-query="Pride and Prejudice">Pride and Prejudice · Romance</button>
+            <button type="button" class="chip" data-book-query="Hamlet">Hamlet · Drama</button>
           </div>
 
           <div id="bookSearchStatus" class="hint-note hidden" style="margin-top:10px;"></div>
@@ -857,18 +849,14 @@
           <div class="books-shelf-head">
             <div style="display:flex;align-items:center;gap:8px;">
               <h3 class="books-shelf-title">我的书架</h3>
-              <span class="label-muted" id="booksShelfCount">0 本</span>
+              <span class="label-muted" id="booksShelfCount">0</span>
             </div>
-            <span class="label-muted hide-xs">进度随书房口令自动跨端同步</span>
           </div>
 
           <div id="booksEmptyState" class="card-surface books-empty-state">
             <div class="books-empty-mark">📖</div>
-            <div class="books-empty-title">书架还是空的</div>
-            <p class="books-empty-desc">
-              点选上方任意分级名著快捷词，或搜索/上传你自己的 <code>.epub</code> / <code>.txt</code> 原著即可开始沉浸阅读。<br />
-              导入时只拉取目录与第 1 章，读至每章后 10% 时后台自动预拉下一章。
-            </p>
+            <div class="books-empty-title">书架为空</div>
+            <p class="books-empty-desc">搜索英文原著，或上传本地 <code>.epub</code> / <code>.txt</code></p>
           </div>
 
           <div id="booksShelfGrid" class="books-shelf-grid hidden"></div>
@@ -879,8 +867,9 @@
 
   <!-- FULLSCREEN IMMERSIVE BOOK READER (Desktop & Mobile Precision Layout) -->
   <section class="book-reader-view hidden" id="bookReaderView" data-mode="scroll" aria-label="原著沉浸阅读器">
-    <!-- Subtle Ambient Status Header (always quiet, non-intrusive) -->
+    <!-- Subtle Ambient Status Header with Always-Visible Back Button -->
     <div class="book-ambient-top" id="bookAmbientTop">
+      <button type="button" class="book-ambient-back" id="bookAmbientBackBtn" title="退出阅读，返回书架" aria-label="返回书架">← 返回</button>
       <span class="book-ambient-title" id="bookAmbientTitle"></span>
       <span class="book-ambient-ch" id="bookAmbientChapter"></span>
     </div>
@@ -1536,6 +1525,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261230v26"></script>
+  <script src="/static/app.js?v=20261230v27"></script>
 </body>
 </html>

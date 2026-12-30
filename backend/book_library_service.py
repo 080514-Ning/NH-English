@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import html
 import io
 import posixpath
 import re
@@ -20,103 +19,116 @@ from .config import DATA_DIR
 BOOKS_RAW_DIR = DATA_DIR / "books_raw"
 BOOKS_RAW_DIR.mkdir(parents=True, exist_ok=True)
 
-USER_AGENT = "NH-English/1.5 (Educational English Reading Studio)"
+USER_AGENT = "NH-English/3.0 (Educational English Reading Studio)"
 
-# Curated starter classics with verified keyless, range-capable or chapter-native public-domain sources.
+# Curated verified public-domain English classics with clean English genre tags.
 CURATED_OPEN_BOOKS: list[dict[str, Any]] = [
     {
         "candidate_id": "ia:TheLittlePrince-English",
         "title": "The Little Prince",
         "author": "Antoine de Saint-Exupery",
-        "level_badge": "B1 · 温情寓言",
+        "genre": "Fable",
         "source_type": "remote_epub",
         "source_id": "ia:TheLittlePrince-English",
         "source_url": "https://archive.org/download/TheLittlePrince-English/littleprince.epub",
-        "source_label": "Internet Archive · EPUB",
         "aliases": ["little prince", "the little prince", "小王子", "saint-exupery", "exupery"],
     },
     {
         "candidate_id": "ia:AnimalFarmByGeorgeOrwell",
         "title": "Animal Farm",
         "author": "George Orwell",
-        "level_badge": "B1+ · 讽刺寓言",
+        "genre": "Satire",
         "source_type": "remote_epub",
         "source_id": "ia:AnimalFarmByGeorgeOrwell",
         "source_url": "https://archive.org/download/AnimalFarmByGeorgeOrwell/Animal%20Farm%20by%20George%20Orwell.epub",
-        "source_label": "Internet Archive · EPUB",
         "aliases": ["animal farm", "动物农场", "george orwell", "orwell"],
-    },
-    {
-        "candidate_id": "se:f-scott-fitzgerald_the-great-gatsby",
-        "title": "The Great Gatsby",
-        "author": "F. Scott Fitzgerald",
-        "level_badge": "B2 · 爵士经典",
-        "source_type": "standard_ebooks",
-        "source_id": "se:f-scott-fitzgerald_the-great-gatsby",
-        "source_url": "https://raw.githubusercontent.com/standardebooks/f-scott-fitzgerald_the-great-gatsby/master/src/epub/",
-        "fallback_url": "https://www.gutenberg.org/ebooks/64317.epub.noimages",
-        "source_label": "Standard Ebooks · 按章直连",
-        "aliases": ["great gatsby", "the great gatsby", "了不起的盖茨比", "fitzgerald"],
-    },
-    {
-        "candidate_id": "se:jane-austen_pride-and-prejudice",
-        "title": "Pride and Prejudice",
-        "author": "Jane Austen",
-        "level_badge": "B2+ · 经典文学",
-        "source_type": "standard_ebooks",
-        "source_id": "se:jane-austen_pride-and-prejudice",
-        "source_url": "https://raw.githubusercontent.com/standardebooks/jane-austen_pride-and-prejudice/master/src/epub/",
-        "fallback_url": "https://www.gutenberg.org/ebooks/1342.epub.noimages",
-        "source_label": "Standard Ebooks · 按章直连",
-        "aliases": ["pride and prejudice", "傲慢与偏见", "jane austen", "austen"],
-    },
-    {
-        "candidate_id": "se:arthur-conan-doyle_the-adventures-of-sherlock-holmes",
-        "title": "The Adventures of Sherlock Holmes",
-        "author": "Arthur Conan Doyle",
-        "level_badge": "B2 · 悬疑推理",
-        "source_type": "standard_ebooks",
-        "source_id": "se:arthur-conan-doyle_the-adventures-of-sherlock-holmes",
-        "source_url": "https://raw.githubusercontent.com/standardebooks/arthur-conan-doyle_the-adventures-of-sherlock-holmes/master/src/epub/",
-        "fallback_url": "https://www.gutenberg.org/ebooks/1661.epub.noimages",
-        "source_label": "Standard Ebooks · 按章直连",
-        "aliases": ["sherlock holmes", "the adventures of sherlock holmes", "福尔摩斯", "conan doyle", "doyle"],
     },
     {
         "candidate_id": "se:lewis-carroll_alices-adventures-in-wonderland",
         "title": "Alice's Adventures in Wonderland",
         "author": "Lewis Carroll",
-        "level_badge": "B1 · 奇幻入门",
+        "genre": "Fantasy",
         "source_type": "standard_ebooks",
         "source_id": "se:lewis-carroll_alices-adventures-in-wonderland",
         "source_url": "https://raw.githubusercontent.com/standardebooks/lewis-carroll_alices-adventures-in-wonderland/master/src/epub/",
         "fallback_url": "https://www.gutenberg.org/ebooks/11.epub.noimages",
-        "source_label": "Standard Ebooks · 按章直连",
         "aliases": ["alice in wonderland", "alice's adventures in wonderland", "爱丽丝梦游仙境", "lewis carroll"],
+    },
+    {
+        "candidate_id": "se:f-scott-fitzgerald_the-great-gatsby",
+        "title": "The Great Gatsby",
+        "author": "F. Scott Fitzgerald",
+        "genre": "Fiction",
+        "source_type": "standard_ebooks",
+        "source_id": "se:f-scott-fitzgerald_the-great-gatsby",
+        "source_url": "https://raw.githubusercontent.com/standardebooks/f-scott-fitzgerald_the-great-gatsby/master/src/epub/",
+        "fallback_url": "https://www.gutenberg.org/ebooks/64317.epub.noimages",
+        "aliases": ["great gatsby", "the great gatsby", "了不起的盖茨比", "fitzgerald"],
+    },
+    {
+        "candidate_id": "se:arthur-conan-doyle_the-adventures-of-sherlock-holmes",
+        "title": "The Adventures of Sherlock Holmes",
+        "author": "Arthur Conan Doyle",
+        "genre": "Mystery",
+        "source_type": "standard_ebooks",
+        "source_id": "se:arthur-conan-doyle_the-adventures-of-sherlock-holmes",
+        "source_url": "https://raw.githubusercontent.com/standardebooks/arthur-conan-doyle_the-adventures-of-sherlock-holmes/master/src/epub/",
+        "fallback_url": "https://www.gutenberg.org/ebooks/1661.epub.noimages",
+        "aliases": ["sherlock holmes", "the adventures of sherlock holmes", "福尔摩斯", "conan doyle", "doyle"],
+    },
+    {
+        "candidate_id": "se:jane-austen_pride-and-prejudice",
+        "title": "Pride and Prejudice",
+        "author": "Jane Austen",
+        "genre": "Romance",
+        "source_type": "standard_ebooks",
+        "source_id": "se:jane-austen_pride-and-prejudice",
+        "source_url": "https://raw.githubusercontent.com/standardebooks/jane-austen_pride-and-prejudice/master/src/epub/",
+        "fallback_url": "https://www.gutenberg.org/ebooks/1342.epub.noimages",
+        "aliases": ["pride and prejudice", "傲慢与偏见", "jane austen", "austen"],
+    },
+    {
+        "candidate_id": "pg:1524",
+        "title": "Hamlet",
+        "author": "William Shakespeare",
+        "genre": "Drama",
+        "source_type": "remote_epub",
+        "source_id": "pg:1524",
+        "source_url": "https://www.gutenberg.org/ebooks/1524.epub.noimages",
+        "aliases": ["hamlet", "哈姆雷特", "shakespeare", "william shakespeare"],
     },
     {
         "candidate_id": "se:oscar-wilde_the-picture-of-dorian-gray",
         "title": "The Picture of Dorian Gray",
         "author": "Oscar Wilde",
-        "level_badge": "B2+ · 唯美哥特",
+        "genre": "Gothic",
         "source_type": "standard_ebooks",
         "source_id": "se:oscar-wilde_the-picture-of-dorian-gray",
         "source_url": "https://raw.githubusercontent.com/standardebooks/oscar-wilde_the-picture-of-dorian-gray/master/src/epub/",
         "fallback_url": "https://www.gutenberg.org/ebooks/174.epub.noimages",
-        "source_label": "Standard Ebooks · 按章直连",
         "aliases": ["dorian gray", "the picture of dorian gray", "道林格雷", "oscar wilde"],
     },
     {
         "candidate_id": "se:mary-shelley_frankenstein",
         "title": "Frankenstein",
         "author": "Mary Shelley",
-        "level_badge": "C1 · 经典科幻",
+        "genre": "Sci-Fi",
         "source_type": "standard_ebooks",
         "source_id": "se:mary-shelley_frankenstein",
         "source_url": "https://raw.githubusercontent.com/standardebooks/mary-shelley_frankenstein/master/src/epub/",
         "fallback_url": "https://www.gutenberg.org/ebooks/84.epub.noimages",
-        "source_label": "Standard Ebooks · 按章直连",
         "aliases": ["frankenstein", "弗兰肯斯坦", "mary shelley"],
+    },
+    {
+        "candidate_id": "se:agatha-christie_the-mysterious-affair-at-styles",
+        "title": "The Mysterious Affair at Styles",
+        "author": "Agatha Christie",
+        "genre": "Mystery",
+        "source_type": "standard_ebooks",
+        "source_id": "se:agatha-christie_the-mysterious-affair-at-styles",
+        "source_url": "https://raw.githubusercontent.com/standardebooks/agatha-christie_the-mysterious-affair-at-styles/master/src/epub/",
+        "fallback_url": "https://www.gutenberg.org/ebooks/863.epub.noimages",
+        "aliases": ["agatha christie", "mysterious affair at styles", "poirot", "阿加莎"],
     },
 ]
 
@@ -129,6 +141,79 @@ _SKIP_TITLE_RE = re.compile(
     r"^(title\s*page|imprint|colophon|uncopyright|copyright|cover|table of contents|contents|list of illustrations|endnotes|half\s*title|transcriber.?s notes?)$",
     re.IGNORECASE,
 )
+
+_NON_ENGLISH_TITLE_RE = re.compile(
+    r"\((?:french|german|spanish|italian|dutch|finnish|portuguese|russian|chinese|japanese|greek|latin|swedish|polish|esperanto)\)",
+    re.IGNORECASE,
+)
+
+_STOPWORDS = {"the", "of", "and", "in", "to", "a", "an", "by", "on", "for", "at", "from", "with"}
+
+_GENRE_RULES: list[tuple[str, tuple[str, ...]]] = [
+    ("Mystery", ("mystery", "detective", "crime", "murder", "sherlock", "holmes", "poirot", "thriller", "suspense", "whodunit")),
+    ("Drama", ("drama", "tragedy", "comedy", "plays", "play", "theater", "theatre", "shakespeare", "macbeth", "othello", "hamlet", "romeo", "tempest")),
+    ("Sci-Fi", ("science fiction", "sci-fi", "space", "mars", "time machine", "frankenstein", "utopia", "dystopia", "robots", "alien")),
+    ("Fantasy", ("fantasy", "magic", "wizard", "fairy", "wonderland", "dragon", "myth", "enchanted")),
+    ("Gothic", ("gothic", "horror", "vampire", "ghost", "dracula", "haunted", "macabre", "jekyll", "dorian gray")),
+    ("Romance", ("romance", "love stories", "courtship", "marriage", "austen", "bronte", "pride and prejudice", "jane eyre", "wuthering")),
+    ("Adventure", ("adventure", "pirate", "sea stories", "voyage", "expedition", "treasure", "wild", "odyssey", "frontier")),
+    ("Satire", ("satire", "satirical", "allegory", "political fiction", "animal farm", "gulliver")),
+    ("Fable", ("fable", "fables", "parable", "little prince")),
+    ("Poetry", ("poetry", "poems", "sonnets", "verse")),
+    ("Philosophy", ("philosophy", "ethics", "stoic", "meditations", "essays", "political science")),
+    ("History", ("history", "historical", "war", "empire", "ancient", "civilization")),
+    ("Biography", ("biography", "autobiography", "memoir", "letters", "diary")),
+    ("Fiction", ("fiction", "novel", "short stories", "novels")),
+]
+
+
+def infer_english_genre(title: str = "", author: str = "", subjects: list[str] | None = None) -> str:
+    hay = " ".join([title or "", author or "", *(subjects or [])]).lower()
+    for genre, keywords in _GENRE_RULES:
+        if any(kw in hay for kw in keywords):
+            return genre
+    return "Classic"
+
+
+def _tokenize_query(q: str) -> list[str]:
+    raw_tokens = re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]+", q.lower())
+    core = [t for t in raw_tokens if t not in _STOPWORDS and (len(t) >= 2 or "\u4e00" <= t[0] <= "\u9fff")]
+    return core or raw_tokens
+
+
+def _strict_relevance_score(query: str, title: str, author: str) -> int:
+    """Return > 0 ONLY when candidate title/author genuinely matches the query (rejects noisy OR hits)."""
+    q_clean = re.sub(r"\s+", " ", query.strip().lower())
+    t_low = (title or "").lower()
+    a_low = (author or "").lower()
+    combined = f"{t_low} {a_low}"
+
+    if not q_clean:
+        return 1
+    if q_clean in t_low:
+        return 100
+    if q_clean in a_low:
+        return 90
+
+    tokens = _tokenize_query(q_clean)
+    if not tokens:
+        return 0
+
+    matched_title = sum(1 for tok in tokens if re.search(rf"\b{re.escape(tok)}", t_low))
+    matched_all = sum(1 for tok in tokens if re.search(rf"\b{re.escape(tok)}", combined))
+
+    if len(tokens) == 1:
+        return 60 if matched_all == 1 else 0
+    if len(tokens) == 2:
+        # Both core tokens must appear in title+author (prevents "Harry Potter" -> "Harry A. Lewis")
+        if matched_all < 2:
+            return 0
+        return 80 if matched_title == 2 else 65
+    # 3+ tokens: require >= 75% core tokens matched
+    needed = max(2, (len(tokens) * 3 + 3) // 4)
+    if matched_all < needed:
+        return 0
+    return 75 if matched_title >= needed else 60
 
 
 class _ChapterHTMLParser(HTMLParser):
@@ -145,7 +230,6 @@ class _ChapterHTMLParser(HTMLParser):
         self.first_heading: str = ""
         self.paragraphs: list[str] = []
         self._buf: list[str] = []
-        self._in_block = False
         self._in_body = False
         self._saw_body = False
 
@@ -157,7 +241,6 @@ class _ChapterHTMLParser(HTMLParser):
         text = re.sub(r"\s+", " ", raw).strip()
         if not text:
             return
-        # Drop pure decorative markers or isolated page numbers
         if re.fullmatch(r"[\*\-\_\~\=\.\s\divxlcdmIVXLCDM]{1,8}", text) and len(text) <= 5:
             return
         self.paragraphs.append(text)
@@ -182,12 +265,7 @@ class _ChapterHTMLParser(HTMLParser):
             self._buf.append(" ")
             return
         if t in self.BLOCK_TAGS:
-            if t == "div":
-                # Only flush on div boundary; keep nested <p> intact
-                self._flush()
-            else:
-                self._flush()
-                self._in_block = True
+            self._flush()
 
     def handle_endtag(self, tag: str) -> None:
         t = tag.lower()
@@ -209,7 +287,6 @@ class _ChapterHTMLParser(HTMLParser):
             return
         if t in self.BLOCK_TAGS:
             self._flush()
-            self._in_block = False
 
     def handle_data(self, data: str) -> None:
         if self.skip_depth > 0:
@@ -228,7 +305,6 @@ def parse_xhtml_chapter(raw_html: str) -> tuple[str, list[str]]:
     parser.close()
     parser._flush()
     paras = [p for p in parser.paragraphs if len(p) >= 2]
-    # Deduplicate heading if it was repeated as the very first paragraph
     heading = parser.first_heading.strip()
     if heading and paras and paras[0].strip().lower() == heading.lower():
         paras = paras[1:]
@@ -251,7 +327,6 @@ class HttpRangeFile(io.RawIOBase):
         )
         head = self._client.head(url)
         if head.status_code >= 400:
-            # Some servers disallow HEAD; probe with 1-byte Range GET
             probe = self._client.get(url, headers={"Range": "bytes=0-0"})
             if probe.status_code not in (200, 206):
                 raise RuntimeError(f"无法访问远端书籍文件 (HTTP {probe.status_code})")
@@ -305,7 +380,6 @@ class HttpRangeFile(io.RawIOBase):
             self._cache[block_idx] = data
             return data
         if resp.status_code == 200:
-            # Server ignored Range header; fall back cleanly to in-memory buffer
             self._full_bytes = resp.content
             self._size = len(self._full_bytes)
             self.supports_range = False
@@ -329,7 +403,6 @@ class HttpRangeFile(io.RawIOBase):
         to_read = (self._size - self._pos) if size < 0 else min(size, self._size - self._pos)
         if to_read <= 0:
             return b""
-        # If reading a contiguous large range (> 1 block), do a single exact Range request
         if to_read > self.chunk_size:
             start = self._pos
             end = self._pos + to_read - 1
@@ -382,7 +455,7 @@ def _parse_opf_metadata_and_toc(
     root = ET.fromstring(opf_bytes)
     title = ""
     author = ""
-    manifest: dict[str, tuple[str, str]] = {}  # id -> (href, media_type)
+    manifest: dict[str, tuple[str, str]] = {}
     spine_ids: list[str] = []
     ncx_href = ""
     nav_href = ""
@@ -416,7 +489,6 @@ def _parse_opf_metadata_and_toc(
             return posixpath.normpath(clean).lstrip("/")
         return posixpath.normpath(posixpath.join(opf_dir, clean)).lstrip("/")
 
-    # Map normalized file path -> human chapter title from EPUB3 nav.xhtml or EPUB2 toc.ncx
     href_titles: dict[str, str] = {}
     if nav_href:
         try:
@@ -431,7 +503,11 @@ def _parse_opf_metadata_and_toc(
                         a_text = re.sub(r"\s+", " ", "".join(a.itertext())).strip()
                         if a_href and a_text:
                             base_href = a_href.split("#", 1)[0]
-                            full = posixpath.normpath(posixpath.join(nav_dir, base_href)).lstrip("/") if nav_dir else base_href.lstrip("/")
+                            full = (
+                                posixpath.normpath(posixpath.join(nav_dir, base_href)).lstrip("/")
+                                if nav_dir
+                                else base_href.lstrip("/")
+                            )
                             href_titles.setdefault(full, a_text)
         except Exception:
             pass
@@ -455,7 +531,11 @@ def _parse_opf_metadata_and_toc(
                                 src = urllib.parse.unquote(child.attrib.get("src", ""))
                         if label and src:
                             base_src = src.split("#", 1)[0]
-                            full = posixpath.normpath(posixpath.join(ncx_dir, base_src)).lstrip("/") if ncx_dir else base_src.lstrip("/")
+                            full = (
+                                posixpath.normpath(posixpath.join(ncx_dir, base_src)).lstrip("/")
+                                if ncx_dir
+                                else base_src.lstrip("/")
+                            )
                             href_titles.setdefault(full, label)
         except Exception:
             pass
@@ -486,7 +566,6 @@ def _parse_opf_metadata_and_toc(
             }
         )
 
-    # Fallback: if aggressive frontmatter filter dropped everything, keep all HTML spine items
     if not toc:
         for idref in spine_ids:
             entry = manifest.get(idref)
@@ -511,7 +590,6 @@ def _parse_opf_metadata_and_toc(
 
 
 def _read_epub_index_and_first_chapter(zf: zipfile.ZipFile) -> dict[str, Any]:
-    """Read ONLY container.xml, OPF, TOC, and Chapter 1 from a ZipFile (local or HTTP Range backed)."""
     names = set(zf.namelist())
 
     def _safe_read(path: str) -> bytes | None:
@@ -552,7 +630,6 @@ def _read_epub_index_and_first_chapter(zf: zipfile.ZipFile) -> dict[str, Any]:
     if not toc:
         raise ValueError("未在 EPUB 中识别到可阅读的正文章节。")
 
-    # Load ONLY the first meaningful chapter (skipping empty cover/blank HTML if encountered at index 0)
     first_chapter: dict[str, Any] | None = None
     skip_head = 0
     for idx in range(min(4, len(toc))):
@@ -623,18 +700,17 @@ def _read_single_epub_chapter(zf: zipfile.ZipFile, ref: str, fallback_title: str
     }
 
 
-# ==================== Standard Ebooks Direct Per-Chapter Fetcher ====================
+# ==================== Per-Chapter Online Fetchers ====================
 
 
 def _fetch_standard_ebooks_index_and_ch1_sync(base_url: str, fallback_epub_url: str = "") -> dict[str, Any]:
-    """Fetch ONLY content.opf, toc.xhtml, and Chapter 1 XHTML directly from Standard Ebooks GitHub raw."""
     base = base_url.rstrip("/") + "/"
     with httpx.Client(timeout=18.0, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
         opf_resp = client.get(base + "content.opf")
         if opf_resp.status_code != 200:
             if fallback_epub_url:
                 return _fetch_remote_epub_index_and_ch1_sync(fallback_epub_url)
-            raise RuntimeError(f"无法读取 Standard Ebooks 目录清单 (HTTP {opf_resp.status_code})")
+            raise RuntimeError(f"无法读取目录清单 (HTTP {opf_resp.status_code})")
 
         def _fetch_member(rel_path: str) -> bytes | None:
             r = client.get(base + rel_path.lstrip("/"))
@@ -646,7 +722,6 @@ def _fetch_standard_ebooks_index_and_ch1_sync(base_url: str, fallback_epub_url: 
                 return _fetch_remote_epub_index_and_ch1_sync(fallback_epub_url)
             raise RuntimeError("未解析到有效章节目录")
 
-        # Fetch ONLY chapter 1 (skipping blank frontmatter if any)
         first_chapter = None
         skip_head = 0
         for idx in range(min(3, len(toc))):
@@ -724,7 +799,7 @@ def _fetch_remote_epub_chapter_sync(epub_url: str, ref: str, fallback_title: str
         rf.close()
 
 
-# ==================== TXT Chapter Indexer & Byte-Slice Lazy Reader ====================
+# ==================== TXT Chapter Indexer & Lazy Reader ====================
 
 _TXT_HEADING_RE = re.compile(
     r"^(?:CHAPTER|Chapter|BOOK|Book|PART|Part|LETTER|Letter|PROLOGUE|Prologue|EPILOGUE|Epilogue|SECTION|Section|ADVENTURE|Adventure|STAVE|Stave|ACT|Act)\b[^\n]{0,80}$"
@@ -744,7 +819,6 @@ def _decode_txt_bytes(raw: bytes) -> str:
 
 
 def _strip_gutenberg_boilerplate(text: str) -> tuple[str, int]:
-    """Return (cleaned_text, base_offset) stripping Project Gutenberg header/footer if present."""
     start_m = re.search(r"\*\*\*\s*START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\*\*\*", text, re.IGNORECASE)
     end_m = re.search(r"\*\*\*\s*END OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\*\*\*", text, re.IGNORECASE)
     s = start_m.end() if start_m else 0
@@ -759,7 +833,6 @@ def _text_to_paragraphs(chunk: str) -> list[str]:
     blocks = re.split(r"\n\s*\n+", normalized)
     paras: list[str] = []
     for b in blocks:
-        # Join hard-wrapped 72-column lines inside a single paragraph
         cleaned = re.sub(r"\s*\n\s*", " ", b).strip()
         cleaned = re.sub(r"\s{2,}", " ", cleaned)
         if len(cleaned) >= 2:
@@ -768,14 +841,12 @@ def _text_to_paragraphs(chunk: str) -> list[str]:
 
 
 def _index_txt_content(full_text: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Build lightweight character-offset TOC and extract ONLY Chapter 1 paragraphs."""
     body, base_off = _strip_gutenberg_boilerplate(full_text)
     body_len = len(body)
     if body_len < 20:
         raise ValueError("TXT 文件正文内容为空或过短。")
 
     matches = list(_TXT_HEADING_RE.finditer(body))
-    # Filter out Table-of-Contents bursts where headings are < 220 chars apart
     chapter_starts: list[tuple[int, str]] = []
     for idx, m in enumerate(matches):
         next_pos = matches[idx + 1].start() if idx + 1 < len(matches) else body_len
@@ -786,7 +857,6 @@ def _index_txt_content(full_text: str) -> tuple[list[dict[str, Any]], dict[str, 
 
     toc: list[dict[str, Any]] = []
     if len(chapter_starts) >= 2:
-        # Include meaningful prologue before first chapter if > 500 chars
         if chapter_starts[0][0] > 500:
             pre_chunk = body[: chapter_starts[0][0]].strip()
             if len(pre_chunk.split()) >= 80:
@@ -807,7 +877,6 @@ def _index_txt_content(full_text: str) -> tuple[list[dict[str, Any]], dict[str, 
                 }
             )
     else:
-        # Clean chunking by ~10,000 chars (~1,700 words) on paragraph breaks
         target_chars = 10000
         cursor = 0
         part_num = 1
@@ -829,7 +898,6 @@ def _index_txt_content(full_text: str) -> tuple[list[dict[str, Any]], dict[str, 
             cursor = end_pos
             part_num += 1
 
-    # Extract ONLY Chapter 1
     first_ch = _extract_txt_chapter_from_str(full_text, toc[0]["ref"], toc[0]["title"], 0)
     return toc, first_ch
 
@@ -850,32 +918,125 @@ def _extract_txt_chapter_from_str(full_text: str, ref: str, title: str, chapter_
     }
 
 
-# ==================== Public Keyless Search (Curated + PG OPDS + Open Library) ====================
+# ==================== Official Authoritative Search (Open Library + Filtered Public Catalog) ====================
 
 
 def _search_curated(query: str) -> list[dict[str, Any]]:
     q = query.strip().lower()
     if not q:
-        return [dict(b) for b in CURATED_OPEN_BOOKS[:6]]
+        out = []
+        for b in CURATED_OPEN_BOOKS[:6]:
+            item = {k: v for k, v in b.items() if k != "aliases"}
+            item["level_badge"] = item["genre"]
+            out.append(item)
+        return out
     hits: list[dict[str, Any]] = []
     for b in CURATED_OPEN_BOOKS:
-        hay = " ".join([b["title"], b["author"], *b.get("aliases", [])]).lower()
-        if q in hay or any(tok in hay for tok in q.split() if len(tok) >= 3):
-            # Prefer exact phrase or title match at top
-            score = 2 if q in b["title"].lower() or q in " ".join(b.get("aliases", [])).lower() else 1
-            item = {k: v for k, v in b.items() if k != "aliases"}
-            item["_score"] = score
-            hits.append(item)
+        alias_hit = any(q == al or q in al or al in q for al in b.get("aliases", []))
+        rel = _strict_relevance_score(q, b["title"], b["author"])
+        if not alias_hit and rel <= 0:
+            continue
+        item = {k: v for k, v in b.items() if k != "aliases"}
+        item["level_badge"] = item["genre"]
+        item["_score"] = max(rel, 95 if alias_hit else 0)
+        hits.append(item)
     hits.sort(key=lambda x: -x["_score"])
     for h in hits:
         h.pop("_score", None)
     return hits
 
 
-async def _search_gutenberg_opds(query: str, limit: int = 8) -> list[dict[str, Any]]:
-    url = "https://www.gutenberg.org/ebooks/search.opds/"
+async def _query_open_library_official(query: str, limit: int = 10) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """
+    Query Open Library's official catalog:
+    - Returns strictly matched public-domain readable books (with clean English genres)
+    - Detects copyrighted modern works (e.g. Harry Potter by J. K. Rowling) so we report honestly instead of returning unrelated filler
+    """
+    url = "https://openlibrary.org/search.json"
     try:
         async with httpx.AsyncClient(timeout=9.0, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
+            resp = await client.get(
+                url,
+                params={
+                    "q": query,
+                    "limit": str(limit),
+                    "fields": "title,author_name,ia,ebook_access,subject,language,first_publish_year",
+                },
+            )
+            if resp.status_code != 200:
+                return [], None
+            docs = resp.json().get("docs") or []
+    except Exception:
+        return [], None
+
+    public_hits: list[dict[str, Any]] = []
+    copyright_notice: dict[str, Any] | None = None
+    canonical_authors: set[str] = set()
+
+    for idx, d in enumerate(docs):
+        title = str(d.get("title") or "").strip()
+        authors = [str(a).strip() for a in (d.get("author_name") or []) if str(a).strip()]
+        author = authors[0] if authors else ""
+        if not title or _NON_ENGLISH_TITLE_RE.search(title):
+            continue
+        langs = d.get("language") or []
+        if langs and "eng" not in langs:
+            continue
+
+        rel = _strict_relevance_score(query, title, author)
+        if rel <= 0:
+            continue
+
+        subjects = [str(s) for s in (d.get("subject") or [])[:12]]
+        genre = infer_english_genre(title, author, subjects)
+        access = str(d.get("ebook_access") or "").lower()
+        year = d.get("first_publish_year")
+        ia_list = d.get("ia") or []
+
+        if idx < 3 and author:
+            canonical_authors.add(author.lower())
+
+        if access == "public" and ia_list:
+            # Skip obvious fanfiction when the top canonical match is a copyrighted work by a different author
+            if copyright_notice and author and author.lower() not in canonical_authors:
+                continue
+            ident = str(ia_list[0]).strip()
+            public_hits.append(
+                {
+                    "candidate_id": f"ia_meta:{ident}",
+                    "title": title,
+                    "author": author or "Classic Author",
+                    "genre": genre,
+                    "level_badge": genre,
+                    "source_type": "ia_metadata",
+                    "source_id": f"ia:{ident}",
+                    "source_url": f"https://archive.org/metadata/{ident}",
+                    "_score": rel,
+                }
+            )
+        elif not copyright_notice and idx < 3 and access in ("borrowable", "printdisabled", "no_ebook", ""):
+            # Record top canonical copyrighted work (typically post-1929 modern books)
+            if (isinstance(year, int) and year >= 1930) or access in ("borrowable", "printdisabled"):
+                copyright_notice = {
+                    "title": title,
+                    "author": author or "",
+                    "year": year or "",
+                    "genre": genre,
+                    "message": (
+                        f"《{title}》"
+                        + (f"（{author}" + (f", {year}" if year else "") + "）" if author else "")
+                        + " 属现代版权保护作品，公开免费书库不提供正版全文；可上传你的个人 .epub / .txt 阅读。"
+                    ),
+                }
+
+    return public_hits, copyright_notice
+
+
+async def _search_public_epub_catalog(query: str, limit: int = 8) -> list[dict[str, Any]]:
+    """Query public-domain EPUB catalog with strict title/author relevance & English-only filtering."""
+    url = "https://www.gutenberg.org/ebooks/search.opds/"
+    try:
+        async with httpx.AsyncClient(timeout=8.5, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
             resp = await client.get(url, params={"query": query})
             if resp.status_code != 200:
                 return []
@@ -894,89 +1055,54 @@ async def _search_gutenberg_opds(query: str, limit: int = 8) -> list[dict[str, A
         title = re.sub(r"\s+", " ", (entry.findtext("a:title", "", ns) or "")).strip()
         if not title or title.lower() == "no records found.":
             continue
-        # Extract author from <content> or <author>
+        if _NON_ENGLISH_TITLE_RE.search(title):
+            continue
+
         author = re.sub(r"\s+", " ", (entry.findtext("a:author/a:name", "", ns) or "")).strip()
         if not author:
-            content = (entry.findtext("a:content", "", ns) or "").strip()
-            if content and len(content) < 80:
+            content = re.sub(r"\s+", " ", (entry.findtext("a:content", "", ns) or "")).strip()
+            # Never treat "339 downloads" or long blurbs as an author name
+            if (
+                content
+                and len(content) <= 72
+                and not re.search(r"\bdownloads?\b|\bsubject headings\b|\bresults?\b", content, re.IGNORECASE)
+            ):
                 author = content
+
+        rel = _strict_relevance_score(query, title, author)
+        if rel <= 0:
+            continue
+
+        genre = infer_english_genre(title, author)
         results.append(
             {
                 "candidate_id": f"pg:{pg_id}",
                 "title": title,
-                "author": author or "Public Domain",
-                "level_badge": "原著 · Gutenberg",
+                "author": author or "Classic Author",
+                "genre": genre,
+                "level_badge": genre,
                 "source_type": "remote_epub",
                 "source_id": f"pg:{pg_id}",
                 "source_url": f"https://www.gutenberg.org/ebooks/{pg_id}.epub.noimages",
-                "source_label": f"Project Gutenberg #{pg_id}",
+                "_score": rel,
             }
         )
-        if len(results) >= limit:
+        if len(results) >= limit * 2:
             break
-    return results
+    results.sort(key=lambda x: -x["_score"])
+    return results[:limit]
 
 
-async def _search_open_library_ia(query: str, limit: int = 4) -> list[dict[str, Any]]:
-    """Fallback Open Library search for readable public-domain Internet Archive EPUBs."""
-    url = "https://openlibrary.org/search.json"
-    try:
-        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
-            resp = await client.get(
-                url,
-                params={
-                    "q": query,
-                    "language": "eng",
-                    "has_fulltext": "true",
-                    "limit": str(limit * 2),
-                    "fields": "title,author_name,ia,ebook_access",
-                },
-            )
-            if resp.status_code != 200:
-                return []
-            docs = resp.json().get("docs") or []
-    except Exception:
-        return []
-
-    results: list[dict[str, Any]] = []
-    for d in docs:
-        if d.get("ebook_access") != "public":
-            continue
-        ia_list = d.get("ia") or []
-        if not ia_list:
-            continue
-        ident = str(ia_list[0]).strip()
-        title = str(d.get("title") or "").strip()
-        authors = d.get("author_name") or []
-        author = str(authors[0]) if authors else "Open Library"
-        if not title or not ident:
-            continue
-        results.append(
-            {
-                "candidate_id": f"ia_meta:{ident}",
-                "title": title,
-                "author": author,
-                "level_badge": "原著 · Open Library",
-                "source_type": "ia_metadata",
-                "source_id": f"ia:{ident}",
-                "source_url": f"https://archive.org/metadata/{ident}",
-                "source_label": "Open Library / IA",
-            }
-        )
-        if len(results) >= limit:
-            break
-    return results
-
-
-async def search_open_books(query: str, limit: int = 8) -> list[dict[str, Any]]:
+async def search_open_books(query: str, limit: int = 8) -> dict[str, Any]:
+    """Return {'results': [...], 'copyright_notice': {...} | None} using official Open Library verification + strict relevance."""
     q = (query or "").strip()
     if not q:
-        return _search_curated("")[:limit]
+        return {"results": _search_curated("")[:limit], "copyright_notice": None}
 
     curated = _search_curated(q)
-    pg_task = asyncio.create_task(_search_gutenberg_opds(q, limit=limit))
-    ol_task = asyncio.create_task(_search_open_library_ia(q, limit=4))
-    pg_res, ol_res = await asyncio.gather(pg_task, ol_task)
+    ol_task = asyncio.create_task(_query_open_library_official(q, limit=10))
+    pg_task = asyncio.create_task(_search_public_epub_catalog(q, limit=limit))
+    (ol_hits, copyright_notice), pg_hits = await asyncio.gather(ol_task, pg_task)
 
     merged: list[dict[str, Any]] = []
     seen_titles: set[str] = set()
@@ -984,16 +1110,28 @@ async def search_open_books(query: str, limit: int = 8) -> list[dict[str, Any]]:
     def _norm(t: str) -> str:
         return re.sub(r"[^a-z0-9]+", "", t.lower())
 
-    for bucket in (curated, pg_res, ol_res):
+    for bucket in (curated, pg_hits, ol_hits):
         for item in bucket:
             key = _norm(item.get("title", ""))
             if not key or key in seen_titles:
                 continue
+            # If top official Open Library hit is a copyrighted modern work, drop mismatched fanfic/noise
+            if copyright_notice and not curated:
+                c_author = (copyright_notice.get("author") or "").lower()
+                i_author = (item.get("author") or "").lower()
+                if c_author and i_author and c_author.split()[-1] not in i_author:
+                    continue
             seen_titles.add(key)
-            merged.append(item)
+            clean_item = {k: v for k, v in item.items() if not k.startswith("_")}
+            merged.append(clean_item)
             if len(merged) >= limit:
-                return merged
-    return merged
+                break
+        if len(merged) >= limit:
+            break
+
+    # Only surface copyright notice when there are no exact curated/public matches for that copyrighted title
+    final_notice = copyright_notice if (copyright_notice and not merged) else None
+    return {"results": merged, "copyright_notice": final_notice}
 
 
 # ==================== Online Import & Lazy Chapter Resolution ====================
@@ -1010,7 +1148,7 @@ def _resolve_ia_epub_url_sync(metadata_url: str) -> str:
         if epubs:
             encoded = urllib.parse.quote(epubs[0])
             return f"https://archive.org/download/{ident}/{encoded}"
-        raise ValueError("该 Open Library 条目暂未提供可直接按章解析的公开 EPUB 文件，请尝试同名 Gutenberg 版本或本地上传。")
+        raise ValueError("该版本暂未提供可按章解析的 EPUB 文件，请尝试其他版本或本地上传 .epub / .txt。")
 
 
 async def import_online_book_index_and_ch1(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1020,7 +1158,6 @@ async def import_online_book_index_and_ch1(payload: dict[str, Any]) -> dict[str,
     fallback_url = str(payload.get("fallback_url") or "").strip()
     source_id = str(payload.get("source_id") or "").strip()
 
-    # Check curated map if candidate_id matches
     cand_id = str(payload.get("candidate_id") or source_id or "").strip()
     for cb in CURATED_OPEN_BOOKS:
         if cb["candidate_id"] == cand_id:
@@ -1032,8 +1169,8 @@ async def import_online_book_index_and_ch1(payload: dict[str, Any]) -> dict[str,
                 payload["title"] = cb["title"]
             if not payload.get("author"):
                 payload["author"] = cb["author"]
-            if not payload.get("level_badge"):
-                payload["level_badge"] = cb["level_badge"]
+            if not payload.get("level_badge") and not payload.get("genre"):
+                payload["level_badge"] = cb["genre"]
             break
 
     if not source_url:
@@ -1054,12 +1191,12 @@ async def import_online_book_index_and_ch1(payload: dict[str, Any]) -> dict[str,
 
     title = str(payload.get("title") or parsed.get("title") or "Untitled Book").strip()
     author = str(payload.get("author") or parsed.get("author") or "Unknown Author").strip()
-    level_badge = str(payload.get("level_badge") or "英文原著").strip()
+    genre = str(payload.get("genre") or payload.get("level_badge") or infer_english_genre(title, author)).strip()
 
     return {
         "title": title,
         "author": author,
-        "level_badge": level_badge,
+        "level_badge": genre,
         "source_type": parsed.get("source_type", source_type),
         "source_id": source_id or hashlib.md5(source_url.encode("utf-8")).hexdigest()[:12],
         "source_url": parsed.get("source_url", source_url),
@@ -1074,11 +1211,10 @@ async def import_uploaded_book_index_and_ch1(
     file_bytes: bytes,
     book_id: str,
 ) -> dict[str, Any]:
-    """Save uploaded .epub or .txt locally and extract ONLY metadata + TOC + Chapter 1."""
     clean_name = Path(filename or "uploaded_book.txt").name
     ext = Path(clean_name).suffix.lower()
     if ext not in (".epub", ".txt"):
-        raise ValueError("目前仅支持上传 .epub 或 .txt 格式的英文原著文件。")
+        raise ValueError("仅支持上传 .epub 或 .txt 文件。")
     if len(file_bytes) < 32:
         raise ValueError("上传文件为空或内容过短。")
     if len(file_bytes) > 40 * 1024 * 1024:
@@ -1102,10 +1238,12 @@ async def import_uploaded_book_index_and_ch1(
             stored_path.unlink(missing_ok=True)
             raise ValueError(f"EPUB 解析失败：{exc}") from exc
 
+        t = parsed.get("title") or stem_title
+        a = parsed.get("author") or "Local EPUB"
         return {
-            "title": parsed.get("title") or stem_title,
-            "author": parsed.get("author") or "本地 EPUB",
-            "level_badge": "EPUB",
+            "title": t,
+            "author": a,
+            "level_badge": infer_english_genre(t, a),
             "source_type": "upload_epub",
             "source_id": f"upload_epub:{file_hash}",
             "source_url": "",
@@ -1114,7 +1252,6 @@ async def import_uploaded_book_index_and_ch1(
             "first_chapter": parsed["first_chapter"],
         }
 
-    # .txt
     try:
         full_text = await asyncio.to_thread(_decode_txt_bytes, file_bytes)
         toc, first_ch = await asyncio.to_thread(_index_txt_content, full_text)
@@ -1124,8 +1261,8 @@ async def import_uploaded_book_index_and_ch1(
 
     return {
         "title": stem_title,
-        "author": "本地 TXT",
-        "level_badge": "TXT",
+        "author": "Local TXT",
+        "level_badge": infer_english_genre(stem_title, ""),
         "source_type": "upload_txt",
         "source_id": f"upload_txt:{file_hash}",
         "source_url": "",
@@ -1136,7 +1273,6 @@ async def import_uploaded_book_index_and_ch1(
 
 
 async def load_chapter_on_demand(book: dict[str, Any], chapter_index: int) -> dict[str, Any]:
-    """Lazily fetch/extract a single chapter using the book's source_type and toc[chapter_index].ref."""
     toc = book.get("toc") or []
     if chapter_index < 0 or chapter_index >= len(toc):
         raise IndexError(f"章节索引越界：{chapter_index} (共 {len(toc)} 章)")
@@ -1161,7 +1297,7 @@ async def load_chapter_on_demand(book: dict[str, Any], chapter_index: int) -> di
     if source_type == "upload_epub":
         fpath = BOOKS_RAW_DIR / local_file
         if not local_file or not fpath.exists():
-            raise FileNotFoundError("该本地上传的 EPUB 原文件不在当前设备（可在本机重新上传或阅读在线原著）。")
+            raise FileNotFoundError("该本地上传的 EPUB 原文件不在当前设备。")
 
         def _read_local() -> dict[str, Any]:
             with zipfile.ZipFile(fpath, "r") as zf:
@@ -1172,7 +1308,7 @@ async def load_chapter_on_demand(book: dict[str, Any], chapter_index: int) -> di
     if source_type == "upload_txt":
         fpath = BOOKS_RAW_DIR / local_file
         if not local_file or not fpath.exists():
-            raise FileNotFoundError("该本地上传的 TXT 原文件不在当前设备（可在本机重新上传或阅读在线原著）。")
+            raise FileNotFoundError("该本地上传的 TXT 原文件不在当前设备。")
 
         def _read_txt_slice() -> dict[str, Any]:
             full_text = _decode_txt_bytes(fpath.read_bytes())

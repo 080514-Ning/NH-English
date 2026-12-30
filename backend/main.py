@@ -254,6 +254,7 @@ class BookOnlineImportPayload(BaseModel):
     candidate_id: str = ""
     title: str = ""
     author: str = ""
+    genre: str = ""
     level_badge: str = ""
     source_type: str = "remote_epub"
     source_id: str = ""
@@ -1593,9 +1594,13 @@ async def api_books_search(
     q: str = Query(default="", max_length=160),
     limit: int = Query(default=8, ge=1, le=15),
 ) -> dict[str, Any]:
-    """Keyless, zero-AI-quota English book search via Curated Standard Ebooks + Project Gutenberg OPDS + Open Library."""
-    items = await book_svc.search_open_books(q, limit=limit)
-    return {"query": q, "results": items}
+    """Official Open Library verified search + strictly filtered public-domain catalog."""
+    res = await book_svc.search_open_books(q, limit=limit)
+    return {
+        "query": q,
+        "results": res.get("results") or [],
+        "copyright_notice": res.get("copyright_notice"),
+    }
 
 
 @app.get("/api/books")

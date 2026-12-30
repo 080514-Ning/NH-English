@@ -7675,7 +7675,7 @@ function renderBooksShelf() {
   const countEl = $("#booksShelfCount");
   const emptyEl = $("#booksEmptyState");
   const gridEl = $("#booksShelfGrid");
-  if (countEl) countEl.textContent = `${list.length} 本`;
+  if (countEl) countEl.textContent = `${list.length}`;
   if (!emptyEl || !gridEl) return;
 
   if (!list.length) {
@@ -7693,8 +7693,7 @@ function renderBooksShelf() {
       const total = Math.max(1, Number(b.total_chapters) || 1);
       const pct = Math.max(0, Math.min(100, Math.round((Number(b.overall_progress) || 0) * 100)));
       const started = b.current_chapter > 0 || b.current_progress > 0.02;
-      const cachedCount = (b.cached_chapters || []).length;
-      const badgeText = b.level_badge || (b.source_type?.startsWith("upload_") ? "本地导入" : "英文原著");
+      const badgeText = b.level_badge || "Classic";
       return `
         <article class="book-shelf-card" data-book-card="${esc(b.id)}">
           <div>
@@ -7706,14 +7705,14 @@ function renderBooksShelf() {
           </div>
           <div>
             <div class="book-shelf-prog-meta">
-              <span>读到第 ${chNum} / ${total} 章 · 已缓存 ${cachedCount} 章</span>
+              <span>Ch. ${chNum} / ${total}</span>
               <span>${pct}%</span>
             </div>
             <div class="book-prog-track"><div class="book-prog-fill" style="width:${pct}%;"></div></div>
           </div>
           <div class="book-shelf-actions">
             <button type="button" class="btn btn-primary btn-sm" data-open-book="${esc(b.id)}">${started ? "继续阅读 →" : "开始阅读 →"}</button>
-            <button type="button" class="book-del-btn" data-delete-book="${esc(b.id)}" title="从书架移除" aria-label="删除书籍">🗑</button>
+            <button type="button" class="book-del-btn" data-delete-book="${esc(b.id)}" title="移除" aria-label="删除书籍">🗑</button>
           </div>
         </article>
       `;
@@ -7727,26 +7726,52 @@ async function searchOpenBooks(query) {
   const boxEl = $("#bookSearchResults");
   const btn = $("#bookSearchBtn");
   if (!q) {
-    showToast("请输入英文原著书名或作者，或点选下方快捷书名");
+    showToast("请输入书名或作者");
     return;
   }
 
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "检索中…";
+    btn.textContent = "…";
   }
   if (statusEl) {
     statusEl.classList.remove("hidden");
-    statusEl.textContent = `正在免 Key 检索开源书库（Standard Ebooks / Project Gutenberg / Open Library）：“${q}”…`;
+    statusEl.textContent = `Searching "${q}"…`;
   }
 
   try {
     const res = await api(`/api/books/search?q=${encodeURIComponent(q)}&limit=8`);
     const items = res.results || [];
+    const notice = res.copyright_notice || null;
     state.books.searchResults = items;
+
+    if (!items.length && notice) {
+      if (statusEl) statusEl.classList.add("hidden");
+      if (boxEl) {
+        boxEl.classList.remove("hidden");
+        boxEl.innerHTML = `
+          <div class="book-search-res-head">
+            <span>Copyright Notice</span>
+            <button type="button" class="btn btn-xs btn-subtle" id="bookCloseSearchResBtn">✕</button>
+          </div>
+          <div class="book-copyright-card">
+            <div class="book-search-meta">
+              <div class="book-search-title">${esc(notice.title || q)}</div>
+              <div class="book-search-sub">
+                <span>${esc(notice.author || "")}${notice.year ? ` (${esc(String(notice.year))})` : ""}</span>
+                ${notice.genre ? `<span class="badge badge-subtle">${esc(notice.genre)}</span>` : ""}
+              </div>
+              <div class="book-copyright-desc">${esc(notice.message || "该书受版权保护，公开书库不提供免费全文；可上传个人 .epub / .txt 阅读。")}</div>
+            </div>
+            <button type="button" class="btn btn-subtle btn-xs" id="bookNoticeUploadBtn">＋ .epub / .txt</button>
+          </div>`;
+      }
+      return;
+    }
+
     if (!items.length) {
       if (statusEl) {
-        statusEl.textContent = `未找到“${q}”的公开英文公版书源，请尝试英文原名或直接上传本地 .epub / .txt。`;
+        statusEl.textContent = `No public-domain English match for "${q}". Try uploading a local .epub / .txt.`;
       }
       if (boxEl) {
         boxEl.classList.add("hidden");
@@ -7759,12 +7784,12 @@ async function searchOpenBooks(query) {
   } catch (err) {
     if (statusEl) {
       statusEl.classList.remove("hidden");
-      statusEl.textContent = `搜书失败：${err.message}`;
+      statusEl.textContent = `搜索失败：${err.message}`;
     }
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = "🔍 搜书";
+      btn.textContent = "搜索";
     }
   }
 }
@@ -7775,8 +7800,8 @@ function renderBookSearchResults(items) {
   boxEl.classList.remove("hidden");
   boxEl.innerHTML =
     `<div class="book-search-res-head">
-      <span>找到 ${items.length} 本开源英文原著（导入仅拉目录与第 1 章，0 AI 额度）</span>
-      <button type="button" class="btn btn-xs btn-subtle" id="bookCloseSearchResBtn">✕ 收起</button>
+      <span>${items.length} results</span>
+      <button type="button" class="btn btn-xs btn-subtle" id="bookCloseSearchResBtn">✕</button>
     </div>` +
     items
       .map(
@@ -7785,12 +7810,11 @@ function renderBookSearchResults(items) {
         <div class="book-search-meta">
           <div class="book-search-title">${esc(item.title)}</div>
           <div class="book-search-sub">
-            <span>${esc(item.author || "Public Domain")}</span>
-            <span class="badge badge-subtle">${esc(item.level_badge || "英文原著")}</span>
-            <span class="label-muted">${esc(item.source_label || "")}</span>
+            <span>${esc(item.author || "Classic Author")}</span>
+            <span class="badge badge-subtle">${esc(item.genre || item.level_badge || "Classic")}</span>
           </div>
         </div>
-        <button type="button" class="btn btn-primary btn-xs" data-import-book-idx="${idx}">＋ 导入并阅读</button>
+        <button type="button" class="btn btn-primary btn-xs" data-import-book-idx="${idx}">＋ 阅读</button>
       </div>`
       )
       .join("");
@@ -7802,7 +7826,7 @@ async function importOnlineBookCandidate(idx, triggerBtn = null) {
   const origText = triggerBtn ? triggerBtn.textContent : "";
   if (triggerBtn) {
     triggerBtn.disabled = true;
-    triggerBtn.textContent = "拉取目录与第 1 章…";
+    triggerBtn.textContent = "加载中…";
   }
   try {
     const res = await api("/api/books/import-online", {
@@ -7811,7 +7835,8 @@ async function importOnlineBookCandidate(idx, triggerBtn = null) {
         candidate_id: item.candidate_id || "",
         title: item.title || "",
         author: item.author || "",
-        level_badge: item.level_badge || "",
+        genre: item.genre || item.level_badge || "",
+        level_badge: item.genre || item.level_badge || "",
         source_type: item.source_type || "remote_epub",
         source_id: item.source_id || "",
         source_url: item.source_url || "",
@@ -8486,6 +8511,10 @@ function bindBookLibraryEvents() {
       $("#bookSearchResults")?.classList.add("hidden");
       return;
     }
+    if (e.target.closest("#bookNoticeUploadBtn")) {
+      $("#bookUploadInput")?.click();
+      return;
+    }
     const impBtn = e.target.closest("[data-import-book-idx]");
     if (impBtn) {
       importOnlineBookCandidate(Number(impBtn.dataset.importBookIdx), impBtn);
@@ -8606,7 +8635,8 @@ function bindBookLibraryEvents() {
     }
   });
 
-  // Top & Bottom HUD controls
+  // Top & Bottom HUD controls + Always-visible ambient back button
+  $("#bookAmbientBackBtn")?.addEventListener("click", () => closeBookReader(true));
   $("#bookBackBtn")?.addEventListener("click", () => closeBookReader(true));
   $("#bookReadAloudBtn")?.addEventListener("click", () => toggleBookReadAloud());
   $("#bookOpenTocBtn")?.addEventListener("click", () => setBookTocDrawerOpen(true));
