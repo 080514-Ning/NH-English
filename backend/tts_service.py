@@ -425,7 +425,7 @@ async def synthesize_drill_listening(
 
     sig_obj = {
         "v": TTS_ENGINE_VERSION,
-        "kind": "drill_v1",
+        "kind": "drill_v2_q10s",
         "voice": voice,
         "rate": rate_norm,
         "exam": exam,
@@ -486,9 +486,10 @@ async def synthesize_drill_listening(
             ]
             q_chunks = await asyncio.gather(*q_tasks)
 
-            lead_pause = _make_mp3_silence(1100)
-            after_lead_pause = _make_mp3_silence(650)
-            between_q_pause = _make_mp3_silence(2400)
+            lead_pause = _make_mp3_silence(1500)
+            after_lead_pause = _make_mp3_silence(1200)
+            between_q_pause = _make_mp3_silence(10000)
+            after_last_q_pause = _make_mp3_silence(6000)
 
             merged.extend(lead_pause)
             cursor += measure_mp3_duration_sec(lead_pause)
@@ -514,6 +515,10 @@ async def synthesize_drill_listening(
                 )
                 merged.extend(qb)
                 cursor += q_dur
+
+            if question_segments and after_last_q_pause:
+                merged.extend(after_last_q_pause)
+                cursor += measure_mp3_duration_sec(after_last_q_pause)
 
         audio_bytes = bytes(merged)
         tmp_mp3 = AUDIO_CACHE_DIR / f"{cache_key}.tmp.mp3"
@@ -556,7 +561,7 @@ async def synthesize_passage_bundle(
     rate_norm = round(max(0.65, min(1.4, float(rate))), 2)
     payload_sig = json.dumps({"s": cleaned_sents, "q": q_list, "exam": exam}, ensure_ascii=False)
     bundle_key = "p_" + hashlib.sha256(
-        f"{TTS_ENGINE_VERSION}|bundle2|{voice}|{rate_norm:.2f}|{pause_ms}|{payload_sig}".encode("utf-8")
+        f"{TTS_ENGINE_VERSION}|bundle3_q10s|{voice}|{rate_norm:.2f}|{pause_ms}|{payload_sig}".encode("utf-8")
     ).hexdigest()[:22]
 
     mp3_path = AUDIO_CACHE_DIR / f"{bundle_key}.mp3"
@@ -628,9 +633,10 @@ async def synthesize_passage_bundle(
         passage_end_sec = round(cursor, 3)
         question_segments: list[dict[str, Any]] = []
         if q_all_bytes:
-            lead_pause = _make_mp3_silence(1050)
-            after_lead = _make_mp3_silence(600)
-            between_q = _make_mp3_silence(2200)
+            lead_pause = _make_mp3_silence(1500)
+            after_lead = _make_mp3_silence(1200)
+            between_q = _make_mp3_silence(10000)
+            after_last_q = _make_mp3_silence(6000)
             merged.extend(lead_pause)
             cursor += measure_mp3_duration_sec(lead_pause)
 
@@ -654,6 +660,10 @@ async def synthesize_passage_bundle(
                 )
                 merged.extend(qb)
                 cursor += q_dur
+
+            if question_segments and after_last_q:
+                merged.extend(after_last_q)
+                cursor += measure_mp3_duration_sec(after_last_q)
 
         audio_bytes = bytes(merged)
         if len(audio_bytes) <= 256:
