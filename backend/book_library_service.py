@@ -1093,16 +1093,183 @@ async def _search_public_epub_catalog(query: str, limit: int = 8) -> list[dict[s
     return results[:limit]
 
 
+_GENRE_QUERY_WORDS = {
+    "mystery", "detective", "crime", "thriller", "drama", "tragedy", "comedy", "plays",
+    "sci-fi", "science fiction", "fantasy", "gothic", "horror", "romance", "adventure",
+    "satire", "fable", "poetry", "philosophy", "history", "biography", "psychology",
+    "economics", "fiction", "classic", "short fiction", "essays",
+}
+
+
+def _is_genre_browse_query(q: str) -> bool:
+    return q.strip().lower() in _GENRE_QUERY_WORDS
+
+
+async def _search_standard_ebooks_catalog(query: str, limit: int = 8) -> list[dict[str, Any]]:
+    """Priority Source 1: Official Standard Ebooks full catalog (1,100+ human-edited English books, per-chapter fetch)."""
+    url = "https://standardebooks.org/ebooks"
+    try:
+        async with httpx.AsyncClient(timeout=9.0, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
+            resp = await client.get(url, params={"query": query, "per-page": str(max(12, limit))})
+            if resp.status_code != 200:
+                return []
+            root = ET.fromstring(resp.content)
+    except Exception:
+        return []
+
+    is_genre_q = _is_genre_browse_query(query)
+    books_li = [el for el in root.iter() if el.tag.endswith("li") and el.attrib.get("typeof") == "schema:Book"]
+    results: list[dict[str, Any]] = []
+
+    for li in books_li:
+        li_cls = set((li.attrib.get("class") or "").lower().split())
+        if "not-pd" in li_cls or "in-progress" in li_cls:
+            continue
+        about = (li.attrib.get("about") or "").strip()
+        if not about.startswith("/ebooks/"):
+            continue
+        slug = about[len("/ebooks/") :].strip("/")
+        if not slug:
+            continue
+        title = ""
+        authors: list[str] = []
+        for el in li.iter():
+            prop = el.attrib.get("property", "")
+            if prop == "schema:name" and not title:
+                title = re.sub(r"\s+", " ", "".join(el.itertext())).strip()
+            elif prop == "schema:author":
+                au = re.sub(r"\s+", " ", "".join(el.itertext())).strip()
+                if au and au not in authors:
+                    authors.append(au)
+        if not title:
+            continue
+        author = ", ".join(authors) if authors else "Classic Author"
+        rel = 75 if is_genre_q else _strict_relevance_score(query, title, author)
+        if rel <= 0:
+            continue
+
+        repo = slug.replace("/", "_")
+        genre = infer_english_genre(title, author, [query] if is_genre_q else None)
+        results.append(
+            {
+                "candidate_id": f"se:{repo}",
+                "title": title,
+                "author": author,
+                "genre": genre,
+                "level_badge": genre,
+                "source_type": "standard_ebooks",
+                "source_id": f"se:{repo}",
+                "source_url": f"https://raw.githubusercontent.com/standardebooks/{repo}/master/src/epub/",
+                "_score": rel + 15,  # Prefer human-proofread Standard Ebooks editions
+            }
+        )
+        if len(results) >= limit:
+            break
+
+    results.sort(key=lambda x: -x["_score"])
+    return results
+
+
+async def _search_open_access_modern_books(query: str, limit: int = 6) -> list[dict[str, Any]]:
+    """Priority Source 2: Keyless Open Access modern academic & nonfiction EPUB collections (OAPEN/DOAB/MIT Press/Open Access)."""
+    url = "https://archive.org/advancedsearch.php"
+    q_clean = re.sub(r'["\\()]+', " ", query).strip()
+    if not q_clean:
+        return []
+    is_genre_q = _is_genre_browse_query(query)
+    ia_query = (
+        f'({q_clean}) AND collection:(oapen OR doab OR open_access OR mitpress OR standardebooks) '
+        f'AND format:"EPUB" AND language:(eng OR English) AND NOT access-restricted-item:true'
+    )
+    try:
+        async with httpx.AsyncClient(timeout=9.0, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
+            resp = await client.get(
+                url,
+                params={
+                    "q": ia_query,
+                    "fl[]": ["identifier", "title", "creator", "year", "subject"],
+                    "sort[]": "downloads desc",
+                    "rows": str(max(8, limit * 2)),
+                    "output": "json",
+                },
+            )
+            if resp.status_code != 200:
+                return []
+            docs = (resp.json().get("response") or {}).get("docs") or []
+    except Exception:
+        return []
+
+    results: list[dict[str, Any]] = []
+    for d in docs:
+        ident = str(d.get("identifier") or "").strip()
+        raw_title = d.get("title")
+        title = str(raw_title[0] if isinstance(raw_title, list) else raw_title or "").strip()
+        if not ident or not title or _NON_ENGLISH_TITLE_RE.search(title):
+            continue
+        raw_creator = d.get("creator")
+        if isinstance(raw_creator, list):
+            author = str(raw_creator[0]).strip() if raw_creator else ""
+        else:
+            author = str(raw_creator or "").strip()
+        # Clean overly verbose metadata strings from creator
+        author = re.sub(r",?\s*\d{4}-(?:\d{4})?,?\s*(?:author|ed\.?|editor)?$", "", author, flags=re.IGNORECASE).strip()
+        if len(author) > 64:
+            author = author[:64].rsplit(" ", 1)[0].strip()
+
+        raw_subj = d.get("subject")
+        subjects = [str(s) for s in (raw_subj if isinstance(raw_subj, list) else ([raw_subj] if raw_subj else []))][:10]
+
+        rel = _strict_relevance_score(query, title, author)
+        if rel <= 0:
+            # Allow topic match against subjects for academic/nonfiction queries (e.g. "artificial intelligence", "psychology")
+            subj_hay = " ".join(subjects).lower()
+            tokens = _tokenize_query(query)
+            if (is_genre_q or len(tokens) >= 2) and tokens and all(t in subj_hay or t in title.lower() for t in tokens):
+                rel = 58
+            else:
+                continue
+
+        genre = infer_english_genre(title, author, subjects + ([query] if is_genre_q else []))
+        results.append(
+            {
+                "candidate_id": f"ia_meta:{ident}",
+                "title": title,
+                "author": author or "Open Access",
+                "genre": genre,
+                "level_badge": genre,
+                "source_type": "ia_metadata",
+                "source_id": f"ia:{ident}",
+                "source_url": f"https://archive.org/metadata/{ident}",
+                "_score": rel,
+            }
+        )
+        if len(results) >= limit:
+            break
+
+    results.sort(key=lambda x: -x["_score"])
+    return results
+
+
 async def search_open_books(query: str, limit: int = 8) -> dict[str, Any]:
-    """Return {'results': [...], 'copyright_notice': {...} | None} using official Open Library verification + strict relevance."""
+    """
+    Priority search pipeline (zero AI quota, keyless):
+      1. Curated verified classics + Standard Ebooks full catalog (1,100+ human-edited books, per-chapter fetch)
+      2. Open Access modern academic/nonfiction EPUB collections (OAPEN/DOAB/MIT Press/Open Access)
+      3. Official Open Library verification (detects copyrighted modern titles cleanly) + strict English public catalog fallback
+    """
     q = (query or "").strip()
     if not q:
         return {"results": _search_curated("")[:limit], "copyright_notice": None}
 
     curated = _search_curated(q)
-    ol_task = asyncio.create_task(_query_open_library_official(q, limit=10))
-    pg_task = asyncio.create_task(_search_public_epub_catalog(q, limit=limit))
-    (ol_hits, copyright_notice), pg_hits = await asyncio.gather(ol_task, pg_task)
+    se_task = asyncio.create_task(_search_standard_ebooks_catalog(q, limit=limit))
+    oa_task = asyncio.create_task(_search_open_access_modern_books(q, limit=6))
+    ol_task = asyncio.create_task(_query_open_library_official(q, limit=8))
+    pg_task = asyncio.create_task(_search_public_epub_catalog(q, limit=6))
+
+    se_hits, oa_hits, (ol_hits, copyright_notice), pg_hits = await asyncio.gather(
+        se_task, oa_task, ol_task, pg_task
+    )
 
     merged: list[dict[str, Any]] = []
     seen_titles: set[str] = set()
@@ -1110,13 +1277,13 @@ async def search_open_books(query: str, limit: int = 8) -> dict[str, Any]:
     def _norm(t: str) -> str:
         return re.sub(r"[^a-z0-9]+", "", t.lower())
 
-    for bucket in (curated, pg_hits, ol_hits):
+    is_genre_q = _is_genre_browse_query(q)
+    for bucket in (curated, se_hits, oa_hits, pg_hits, ol_hits):
         for item in bucket:
             key = _norm(item.get("title", ""))
             if not key or key in seen_titles:
                 continue
-            # If top official Open Library hit is a copyrighted modern work, drop mismatched fanfic/noise
-            if copyright_notice and not curated:
+            if copyright_notice and not curated and not is_genre_q:
                 c_author = (copyright_notice.get("author") or "").lower()
                 i_author = (item.get("author") or "").lower()
                 if c_author and i_author and c_author.split()[-1] not in i_author:
@@ -1129,8 +1296,7 @@ async def search_open_books(query: str, limit: int = 8) -> dict[str, Any]:
         if len(merged) >= limit:
             break
 
-    # Only surface copyright notice when there are no exact curated/public matches for that copyrighted title
-    final_notice = copyright_notice if (copyright_notice and not merged) else None
+    final_notice = copyright_notice if (copyright_notice and not merged and not is_genre_q) else None
     return {"results": merged, "copyright_notice": final_notice}
 
 

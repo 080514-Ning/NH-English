@@ -7920,7 +7920,7 @@ async function uploadLocalBookFile(file) {
 async function deleteShelfBook(bookId) {
   const target = (state.books.list || []).find((b) => b.id === bookId);
   const label = target ? `《${target.title}》` : "这本书";
-  if (!window.confirm(`确定将 ${label} 从个人书架移除吗？（已存入的 SM-2 词卡会保留）`)) return;
+  if (!window.confirm(`确定将 ${label} 从书架移除吗？（本书划词存入的所有 SM-2 复习卡片将完整保留）`)) return;
   try {
     await api(`/api/books/${encodeURIComponent(bookId)}`, { method: "DELETE" });
     for (const k of Array.from(state.books.chapterCache.keys())) {
