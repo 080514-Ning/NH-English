@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v37" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v38" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -103,8 +103,8 @@
               <span class="um-meta" id="umCompletionMeta">0 条 →</span>
             </button>
             <button type="button" class="um-row" id="openSpaceBtn">
-              <span>👤 个人书房口令</span>
-              <span class="um-meta" id="spaceBtnLabel">本地书房</span>
+              <span>👤 我的书房号</span>
+              <span class="um-meta" id="spaceBtnLabel">nh_...</span>
             </button>
             <button type="button" class="um-row" id="openMobileSyncFromMenuBtn">
               <span>📱 跨端全量同步 &amp; 扫码</span>
@@ -1267,26 +1267,29 @@
     </div>
   </div>
 
-  <!-- MODAL 5: Personal User Space (Multi-User Login / Sync Code) -->
+  <!-- MODAL 5: Personal User Space (Unified Unique Space ID & Cross-Device Login) -->
   <div class="modal-backdrop hidden" id="spaceModal">
     <div class="modal-card modal-sm">
       <div class="modal-head">
-        <h3>👤 个人书房口令（多人隔离 / 跨端登录）</h3>
+        <h3>👤 我的书房号（独立隔离 &amp; 跨端同步）</h3>
         <button class="icon-btn close-modal" data-close="spaceModal">✕</button>
       </div>
       <div class="modal-body">
         <p class="hint-note" style="margin-top:0;margin-bottom:12px;">
-          每位扫码访客都拥有独立隔离的书房空间，互不干扰。输入一个你记得住的专属口令（如昵称 + 数字），在手机与电脑输入<strong>同一口令</strong>即可同步你的卡片、进度与自建文章。
+          每位用户默认拥有一个<strong>唯一随机书房号</strong>（本地与云端统一此号），用于隔离个人词卡、进度、足迹与自建文章。你可以将当前书房改名为好记的专属号（保留全部数据），或输入另一台设备的书房号直接切换登录。
         </p>
         <div class="field">
-          <label>当前书房口令</label>
-          <input id="spaceCodeInput" class="input-field" placeholder="例如：ning2026（字母/数字/汉字，建议 4 位以上）" />
+          <label>我的书房号</label>
+          <input id="spaceCodeInput" class="input-field" placeholder="例如：nh_k7m3p9 或自定义字母/数字/汉字（至少 2 位）" />
         </div>
-        <div class="modal-footer space-between">
-          <button class="btn btn-subtle" id="randomSpaceBtn">随机生成独立口令</button>
+        <div class="modal-footer space-between" style="flex-wrap:wrap;gap:8px;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-subtle" id="spaceOpenSyncBtn">📱 手机扫码同步</button>
-            <button class="btn btn-primary" id="switchSpaceBtn">切换 / 登录该书房</button>
+            <button type="button" class="btn btn-subtle" id="randomSpaceBtn">🎲 随机生成</button>
+            <button type="button" class="btn btn-subtle" id="spaceOpenSyncBtn">📱 扫码同步</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-subtle" id="renameSpaceBtn" title="保留当前全部学习数据，仅更改本机书房号">✏ 改名当前书房</button>
+            <button type="button" class="btn btn-primary" id="switchSpaceBtn" title="切换至另一个已有书房号">↪ 切换 / 登录</button>
           </div>
         </div>
       </div>
@@ -1346,24 +1349,24 @@
   <div class="modal-backdrop hidden" id="mobileSyncModal">
     <div class="modal-card modal-lg">
       <div class="modal-head">
-        <h3>📱 跨端全量同步 · 书房口令双向合并</h3>
+        <h3>📱 跨端全量同步 · 同书房号双向合并</h3>
         <button class="icon-btn close-modal" data-close="mobileSyncModal">✕</button>
       </div>
       <div class="modal-body">
         <div class="sync-benefits-banner">
-          <div><strong>零额外账号 · 一个口令全量双向合并：</strong></div>
+          <div><strong>零额外账号 · 一个书房号全量双向合并：</strong></div>
           <p style="margin:4px 0 0;font-size:12.5px;line-height:1.6;">
-            ① 统一合并你的<strong>自建/考场导入文章、学习进度、完成足迹与 SM-2 词卡</strong>，手机与电脑随时无缝接续；<br/>
+            ① 统一合并你的<strong>自建/考场导入文章、原著书架、学习进度、完成足迹与 SM-2 词卡</strong>，手机与电脑随时无缝接续；<br/>
             ② 电脑本地启动、导入文章、保存足迹或新增/复习词卡后，会自动在后台<strong>静默补推云端</strong>，防止 Render 休眠重部署后丢数据；<br/>
-            ③ 支持两种手机入口：<strong>全站书房直达</strong>（精听精读/刷题/足迹/词卡全套同步）与 <strong><code>/m</code> 离线极速刷卡</strong>（断网也能背词）。
+            ③ API 密钥始终只保存在各自设备浏览器本地，不会随书房号上传云端。
           </p>
         </div>
 
         <div class="field" style="margin-top:12px;">
-          <label>你的专属书房同步口令（手机和电脑用同一串即可，修改后点右侧「↻ 立即全量同步」）</label>
+          <label>我的书房号（手机和电脑使用同一串即可，修改后点右侧「↻ 立即全量同步」将同步并绑定此号）</label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <input id="mobileSyncCodeInput" class="input-field" style="flex:1;min-width:160px;" placeholder="例如：ning2026" />
-            <button type="button" class="btn btn-subtle" id="randomSyncCodeBtn">随机换码</button>
+            <input id="mobileSyncCodeInput" class="input-field" style="flex:1;min-width:160px;" placeholder="例如：nh_k7m3p9" />
+            <button type="button" class="btn btn-subtle" id="randomSyncCodeBtn">🎲 随机换号</button>
             <button type="button" class="btn btn-primary" id="runCloudSyncBtn">↻ 立即全量同步</button>
           </div>
           <div class="hint-note" id="mobileSyncStatus" style="margin-top:6px;"></div>
@@ -1381,7 +1384,7 @@
               </div>
               <div class="mobile-qr-info">
                 <div class="hint-note" style="margin-bottom:8px;">
-                  微信 / 浏览器扫码直登同口令书房（<code>?space=&lt;口令&gt;</code>），自带两段式防误触选词浮条与已同步文章进度。
+                  微信 / 浏览器扫码直登同号书房（<code>?space=&lt;书房号&gt;</code>），自带两段式防误触选词浮条与已同步文章进度。
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
                   <button type="button" class="btn btn-xs btn-primary" id="copySpaceUrlBtn">📋 复制全站直达链接</button>
@@ -1494,6 +1497,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261230v37"></script>
+  <script src="/static/app.js?v=20261230v38"></script>
 </body>
 </html>

@@ -9,22 +9,61 @@ function sanitizeClientSpace(raw) {
 
 let _enteredSpaceFromUrl = "";
 
+const _SPACE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
+
+function generateUniqueSpaceId(prefix = "nh") {
+  let out = "";
+  try {
+    const arr = new Uint8Array(6);
+    window.crypto.getRandomValues(arr);
+    for (let i = 0; i < arr.length; i += 1) {
+      out += _SPACE_ALPHABET[arr[i] % _SPACE_ALPHABET.length];
+    }
+  } catch (_) {
+    for (let i = 0; i < 6; i += 1) {
+      out += _SPACE_ALPHABET[Math.floor(Math.random() * _SPACE_ALPHABET.length)];
+    }
+  }
+  return `${prefix}_${out}`;
+}
+
+function migrateLocalHighlights(oldSpace, newSpace) {
+  if (!oldSpace || !newSpace || oldSpace === newSpace) return;
+  try {
+    const oldKey = `nh_hl_records_${oldSpace}`;
+    const newKey = `nh_hl_records_${newSpace}`;
+    const oldRaw = localStorage.getItem(oldKey);
+    if (oldRaw && !localStorage.getItem(newKey)) {
+      localStorage.setItem(newKey, oldRaw);
+    }
+  } catch (_) {}
+}
+
 function resolveInitialSpace() {
   try {
     const params = new URLSearchParams(window.location.search);
     const urlSpace = sanitizeClientSpace(params.get("space"));
-    if (urlSpace && urlSpace.length >= 2) {
+    if (urlSpace && urlSpace.length >= 2 && urlSpace !== "default") {
       _enteredSpaceFromUrl = urlSpace;
       localStorage.setItem("nh_user_space", urlSpace);
       localStorage.setItem("nh_mobile_sync_code", urlSpace);
       return urlSpace;
     }
   } catch (_) {}
-  const saved = localStorage.getItem("nh_user_space");
-  if (saved && saved.trim()) return saved.trim();
+  const saved = sanitizeClientSpace(localStorage.getItem("nh_user_space") || "");
+  if (saved && saved.length >= 2 && saved !== "default") {
+    localStorage.setItem("nh_mobile_sync_code", saved);
+    return saved;
+  }
   const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
-  const initial = isLocal ? "default" : `reader_${Math.random().toString(36).slice(2, 8)}`;
+  if (isLocal) {
+    // Let /api/bootstrap resolve or claim the persistent unique local_device_space
+    return "default";
+  }
+  const legacySync = sanitizeClientSpace(localStorage.getItem("nh_mobile_sync_code") || "");
+  const initial = legacySync && legacySync.length >= 2 && legacySync !== "default" ? legacySync : generateUniqueSpaceId("nh");
   localStorage.setItem("nh_user_space", initial);
+  localStorage.setItem("nh_mobile_sync_code", initial);
   return initial;
 }
 
@@ -345,10 +384,24 @@ function effectiveModelName() {
   );
 }
 
+function setActiveUserSpace(code) {
+  const clean = sanitizeClientSpace(code);
+  if (!clean || clean.length < 2 || clean === "default") return state.userSpace;
+  state.userSpace = clean;
+  state.mobileSyncCode = clean;
+  localStorage.setItem("nh_user_space", clean);
+  localStorage.setItem("nh_mobile_sync_code", clean);
+  updateSpaceUi();
+  if ($("#mobileSyncCodeInput")) $("#mobileSyncCodeInput").value = clean;
+  refreshMobileSyncQr();
+  return clean;
+}
+
 function updateSpaceUi() {
-  const label = state.userSpace === "default" ? "本地书房" : state.userSpace.slice(0, 10);
+  const cur = state.userSpace && state.userSpace !== "default" ? state.userSpace : "初始化中…";
+  const label = cur.length > 14 ? `${cur.slice(0, 12)}…` : cur;
   if ($("#spaceBtnLabel")) $("#spaceBtnLabel").textContent = label;
-  if ($("#spaceCodeInput")) $("#spaceCodeInput").value = state.userSpace;
+  if ($("#spaceCodeInput")) $("#spaceCodeInput").value = state.userSpace === "default" ? "" : state.userSpace;
   if ($("#exportAnkiLink")) {
     $("#exportAnkiLink").href = `/api/cards/export/anki?space=${encodeURIComponent(state.userSpace)}`;
   }
@@ -381,9 +434,35 @@ function applyReaderFontSize(px, save = false) {
 async function init() {
   try {
     updateSpaceUi();
-    loadHighlightRecords();
     applyReaderFontSize(state.readerFontSize, false);
     state.bootstrap = await api("/api/bootstrap");
+    const isLocalHost = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+
+    // Unified unique space ID: claim local persistent space (and preserve any pre-existing mobile sync code)
+    if (isLocalHost && state.userSpace === "default" && state.bootstrap.local_device_space) {
+      const deviceSpace = sanitizeClientSpace(state.bootstrap.local_device_space);
+      const legacySync = sanitizeClientSpace(localStorage.getItem("nh_mobile_sync_code") || "");
+      let finalSpace = deviceSpace;
+      if (legacySync && legacySync.length >= 2 && legacySync !== "default" && legacySync !== deviceSpace) {
+        try {
+          state.userSpace = deviceSpace;
+          const renamed = await api("/api/space/rename", {
+            method: "POST",
+            body: JSON.stringify({ new_space: legacySync }),
+          });
+          finalSpace = renamed.new_space || legacySync;
+          if (renamed.stats) state.bootstrap.stats = renamed.stats;
+        } catch (_) {
+          finalSpace = deviceSpace;
+        }
+      }
+      migrateLocalHighlights("default", finalSpace);
+      setActiveUserSpace(finalSpace);
+    } else if (state.userSpace && state.userSpace !== "default") {
+      setActiveUserSpace(state.userSpace);
+    }
+
+    loadHighlightRecords();
     const s = state.bootstrap.settings;
     state.voice = localStorage.getItem("nh_tts_voice") || s.tts_voice || "en-GB-LibbyNeural";
     const systemTheme =
@@ -407,11 +486,10 @@ async function init() {
     maybeShowWelcomeGuide();
 
     if (_enteredSpaceFromUrl) {
-      showToast(`📚 已通过专属口令直达书房：${_enteredSpaceFromUrl}`, 3200);
+      showToast(`📚 已通过书房号直达：${_enteredSpaceFromUrl}`, 3200);
     }
 
     // Desktop local startup silent cloud sync (protects against Render sleep/redeploy & pulls phone updates)
-    const isLocalHost = ["127.0.0.1", "localhost"].includes(window.location.hostname);
     if (isLocalHost) {
       setTimeout(() => runSilentFullCloudSync({ refreshOnPull: true }), 1800);
     }
@@ -3573,11 +3651,16 @@ function renderCardLibrary(allCards) {
 }
 
 function resolveDefaultMobileSyncCode() {
-  if (state.mobileSyncCode && state.mobileSyncCode.trim()) return state.mobileSyncCode.trim();
-  if (state.userSpace && state.userSpace !== "default") return state.userSpace;
-  const generated = `nh_${Math.random().toString(36).slice(2, 7)}`;
-  state.mobileSyncCode = generated;
-  localStorage.setItem("nh_mobile_sync_code", generated);
+  if (state.userSpace && state.userSpace !== "default") {
+    state.mobileSyncCode = state.userSpace;
+    localStorage.setItem("nh_mobile_sync_code", state.userSpace);
+    return state.userSpace;
+  }
+  if (state.mobileSyncCode && state.mobileSyncCode.trim() && state.mobileSyncCode !== "default") {
+    return state.mobileSyncCode.trim();
+  }
+  const generated = generateUniqueSpaceId("nh");
+  setActiveUserSpace(generated);
   return generated;
 }
 
@@ -3668,6 +3751,7 @@ async function runSilentFullCloudSync({ refreshOnPull = false } = {}) {
           passages: snap.passages || [],
           study_progress: snap.study_progress || [],
           completions: snap.completions || [],
+          deleted_completions: snap.deleted_completions || [],
           cards: snap.cards || [],
           books: snap.books || [],
         }),
@@ -3706,13 +3790,11 @@ function openMobileSyncModal() {
 
 async function runCloudCardSync(showErrorToast = true) {
   const code = sanitizeClientSpace($("#mobileSyncCodeInput").value);
-  if (code.length < 2) {
-    if (showErrorToast) showToast("请输入至少 2 位专属同步口令");
+  if (code.length < 2 || code === "default") {
+    if (showErrorToast) showToast("请输入至少 2 位有效书房号（不能为 default）");
     return;
   }
   $("#mobileSyncCodeInput").value = code;
-  state.mobileSyncCode = code;
-  localStorage.setItem("nh_mobile_sync_code", code);
   refreshMobileSyncQr();
 
   const btn = $("#runCloudSyncBtn");
@@ -3721,15 +3803,28 @@ async function runCloudCardSync(showErrorToast = true) {
   btn.disabled = true;
   btn.textContent = "全量同步中…";
   st.style.color = "var(--ink-muted)";
-  st.textContent = "☁️ 正在双向合并自建文章、学习进度、完成足迹与 SM-2 词卡（Render 休眠唤醒首次约需 10 秒）…";
+  st.textContent = "☁️ 正在双向合并自建文章、原著书架、学习进度、完成足迹与 SM-2 词卡（Render 休眠唤醒首次约需 10 秒）…";
 
   const isLocal = ["127.0.0.1", "localhost"].includes(window.location.hostname);
   try {
     if (isLocal) {
+      const prevSpace = state.userSpace;
       const res = await api("/api/space/cloud-sync", {
         method: "POST",
         body: JSON.stringify({ sync_code: code, cloud_base_url: "https://nh-english.onrender.com" }),
       });
+      // Keep local userSpace unified with the synced space ID
+      if (prevSpace !== code) {
+        try {
+          await api("/api/space/rename", {
+            method: "POST",
+            body: JSON.stringify({ new_space: code }),
+          });
+          migrateLocalHighlights(prevSpace, code);
+        } catch (_) {}
+      }
+      setActiveUserSpace(res.sync_code || code);
+      loadHighlightRecords();
       if (res.stats) updateTopStats(res.stats);
       await loadPassages();
       await loadCards();
@@ -3741,7 +3836,7 @@ async function runCloudCardSync(showErrorToast = true) {
         st.textContent = `✓ 云端正在升级全量接口，已先完成词卡双向同步（共 ${ls.cards_total || 0} 张）。`;
       } else {
         st.textContent =
-          `✓ 全量书房双向同步完成（口令「${res.sync_code}」）：` +
+          `✓ 全量书房双向同步完成（书房号「${res.sync_code}」）：` +
           `文章 ${ls.passages_total || 0} 篇（+${ls.passages_added || 0} / 云端+${cs.passages_added || 0}）、` +
           `原著 ${ls.books_total || 0} 本、` +
           `进度 ${ls.progress_total || 0} 项、足迹 ${ls.completions_total || 0} 条、` +
@@ -3749,6 +3844,7 @@ async function runCloudCardSync(showErrorToast = true) {
       }
       showToast(`☁️ 全量书房已双向同步（${ls.passages_total || 0} 篇自建 · ${ls.books_total || 0} 本原著 · ${ls.cards_total || 0} 张卡）`, 3400);
     } else {
+      const prevSpace = state.userSpace;
       const snap = await api("/api/space/export");
       const res = await api("/api/space/sync", {
         method: "POST",
@@ -3757,15 +3853,18 @@ async function runCloudCardSync(showErrorToast = true) {
           passages: snap.passages || [],
           study_progress: snap.study_progress || [],
           completions: snap.completions || [],
+          deleted_completions: snap.deleted_completions || [],
           cards: snap.cards || [],
           books: snap.books || [],
         }),
       });
-      // Switch active cloud browser space to this sync code so both devices stay in lockstep
-      if (state.userSpace !== res.sync_code) {
-        state.userSpace = res.sync_code;
-        localStorage.setItem("nh_user_space", res.sync_code);
-        updateSpaceUi();
+      // Keep active cloud browser space unified with this space ID
+      if (prevSpace !== res.sync_code) {
+        migrateLocalHighlights(prevSpace, res.sync_code);
+        setActiveUserSpace(res.sync_code);
+        loadHighlightRecords();
+      } else {
+        setActiveUserSpace(res.sync_code);
       }
       if (res.stats) updateTopStats(res.stats);
       await loadPassages();
@@ -6626,11 +6725,19 @@ function bindEvents() {
     $("#mobileSyncCodeInput").addEventListener("input", refreshMobileSyncQr);
   }
   if ($("#randomSyncCodeBtn")) {
-    $("#randomSyncCodeBtn").addEventListener("click", () => {
-      const code = `nh_${Math.random().toString(36).slice(2, 7)}`;
+    $("#randomSyncCodeBtn").addEventListener("click", async () => {
+      const prevSpace = state.userSpace;
+      const code = generateUniqueSpaceId("nh");
       $("#mobileSyncCodeInput").value = code;
-      state.mobileSyncCode = code;
-      localStorage.setItem("nh_mobile_sync_code", code);
+      try {
+        await api("/api/space/rename", {
+          method: "POST",
+          body: JSON.stringify({ new_space: code }),
+        });
+        migrateLocalHighlights(prevSpace, code);
+        setActiveUserSpace(code);
+        loadHighlightRecords();
+      } catch (_) {}
       refreshMobileSyncQr();
       runCloudCardSync(false);
     });
@@ -7186,25 +7293,62 @@ function bindEvents() {
 
   $("#openSpaceBtn").addEventListener("click", () => {
     closeUnifiedMenu();
-    $("#spaceCodeInput").value = state.userSpace;
+    $("#spaceCodeInput").value = state.userSpace === "default" ? "" : state.userSpace;
     $("#spaceModal").classList.remove("hidden");
   });
   $("#randomSpaceBtn").addEventListener("click", () => {
-    $("#spaceCodeInput").value = `reader_${Math.random().toString(36).slice(2, 8)}`;
+    $("#spaceCodeInput").value = generateUniqueSpaceId("nh");
+  });
+  $("#renameSpaceBtn")?.addEventListener("click", async () => {
+    const raw = sanitizeClientSpace($("#spaceCodeInput").value);
+    if (raw.length < 2 || raw === "default") {
+      showToast("请输入至少 2 位自定义书房号（不能为 default）");
+      return;
+    }
+    if (raw === state.userSpace) {
+      showToast(`当前书房号已经是：${raw}`);
+      return;
+    }
+    const prevSpace = state.userSpace;
+    const btn = $("#renameSpaceBtn");
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "迁移改名中…";
+    try {
+      const res = await api("/api/space/rename", {
+        method: "POST",
+        body: JSON.stringify({ new_space: raw }),
+      });
+      const finalSpace = res.new_space || raw;
+      migrateLocalHighlights(prevSpace, finalSpace);
+      setActiveUserSpace(finalSpace);
+      $("#spaceModal").classList.add("hidden");
+      state.bootstrap = await api("/api/bootstrap");
+      loadHighlightRecords();
+      updateTopStats(state.bootstrap.stats);
+      $("#rhythmNoteInput").value = state.bootstrap.stats.today_note || "";
+      updateKeyStatusText();
+      updateApiInlineHint();
+      await loadPassages();
+      if (state.passages.length > 0) await selectPassage(state.passages[0].id);
+      if (state.cardsStudioOpen) await loadCards();
+      if (state.booksStudioOpen) await loadBooksShelf();
+      scheduleSilentCloudSync();
+      showToast(`✓ 已将当前书房改名为：${finalSpace}（全部数据已保留）`, 3200);
+    } catch (err) {
+      showToast("改名失败：" + err.message, 4000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
   });
   $("#switchSpaceBtn").addEventListener("click", async () => {
     const raw = sanitizeClientSpace($("#spaceCodeInput").value);
-    if (!raw) {
-      showToast("请输入有效的书房口令");
+    if (raw.length < 2 || raw === "default") {
+      showToast("请输入至少 2 位有效的书房号（不能为 default）");
       return;
     }
-    state.userSpace = raw;
-    localStorage.setItem("nh_user_space", raw);
-    if (raw !== "default") {
-      state.mobileSyncCode = raw;
-      localStorage.setItem("nh_mobile_sync_code", raw);
-    }
-    updateSpaceUi();
+    setActiveUserSpace(raw);
     $("#spaceModal").classList.add("hidden");
     state.bootstrap = await api("/api/bootstrap");
     loadHighlightRecords();
@@ -7215,7 +7359,8 @@ function bindEvents() {
     await loadPassages();
     if (state.passages.length > 0) await selectPassage(state.passages[0].id);
     if (state.cardsStudioOpen) await loadCards();
-    showToast(`已切换至个人书房：${raw}`);
+    if (state.booksStudioOpen) await loadBooksShelf();
+    showToast(`已切换至书房：${raw}`);
   });
 
   $("#openSettingsBtn").addEventListener("click", () => {
@@ -7430,8 +7575,9 @@ function bindEvents() {
       tts_voice: voice,
       user_discipline: $("#setDiscipline").value,
     };
-    if (keyVal && state.userSpace === "default") payload.llm_api_key = keyVal;
-    if (state.userSpace === "default") {
+    const isLocalHost = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+    if (keyVal && isLocalHost) payload.llm_api_key = keyVal;
+    if (isLocalHost) {
       if (asrProvider === "auto") payload.asr_api_key = "";
       else if (asrKeyVal) payload.asr_api_key = asrKeyVal;
     }

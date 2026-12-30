@@ -248,6 +248,10 @@ class PassageResetPayload(BaseModel):
     step: str = Field(default="all")
 
 
+class SpaceRenamePayload(BaseModel):
+    new_space: str = Field(..., min_length=2, max_length=40)
+
+
 class SpaceSyncPayload(BaseModel):
     sync_code: str = Field(..., min_length=2, max_length=40)
     passages: list[dict[str, Any]] = Field(default_factory=list)
@@ -340,22 +344,30 @@ class CompletionSavePayload(BaseModel):
 def api_bootstrap(
     x_user_space: str | None = Header(default="default"),
 ) -> dict[str, Any]:
-    space = db.sanitize_space(x_user_space)
     raw_settings = db.get_settings()
+    public_free = get_public_free_status(db.sanitize_space(x_user_space))
+    is_local_mode = not bool(public_free.get("enabled"))
+    local_device_space = db.ensure_local_device_space() if is_local_mode else ""
+
+    req_space = db.sanitize_space(x_user_space)
+    # In local desktop mode, seamlessly resolve legacy 'default' requests to this device's unique space
+    space = local_device_space if (is_local_mode and req_space == "default" and local_device_space) else req_space
+
     safe_settings = dict(raw_settings)
     server_key = raw_settings.get("llm_api_key", "")
     server_asr_key = raw_settings.get("asr_api_key", "")
-    public_free = get_public_free_status(space)
+    show_server_mask = is_local_mode or space == "default"
     safe_settings["server_has_api_key"] = bool(server_key.strip())
-    safe_settings["llm_api_key_masked"] = _mask_key(server_key) if space == "default" else ""
+    safe_settings["llm_api_key_masked"] = _mask_key(server_key) if show_server_mask else ""
     safe_settings["server_has_asr_key"] = bool(server_asr_key.strip())
-    safe_settings["asr_api_key_masked"] = _mask_key(server_asr_key) if space == "default" else ""
+    safe_settings["asr_api_key_masked"] = _mask_key(server_asr_key) if show_server_mask else ""
     safe_settings["has_api_key"] = bool(server_key.strip()) or bool(public_free["enabled"])
     safe_settings.pop("llm_api_key", None)
     safe_settings.pop("asr_api_key", None)
 
     return {
         "user_space": space,
+        "local_device_space": local_device_space,
         "settings": safe_settings,
         "public_free": public_free,
         "providers": PROVIDER_PRESETS,
@@ -1032,6 +1044,27 @@ async def api_cloud_sync_cards(
     }
 
 
+@app.post("/api/space/rename")
+def api_rename_space(
+    payload: SpaceRenamePayload,
+    x_user_space: str | None = Header(default="default"),
+) -> dict[str, Any]:
+    """Rename current study space ID while losslessly preserving all local articles, cards, books, progress & footprints."""
+    old_space = db.sanitize_space(x_user_space)
+    new_space = db.sanitize_space(payload.new_space)
+    if len(new_space) < 2 or new_space == "default":
+        raise HTTPException(status_code=400, detail="请输入至少 2 位自定义书房号（不能使用 default）")
+    public_free = get_public_free_status(old_space)
+    is_local_mode = not bool(public_free.get("enabled"))
+    cur_local_default = db.sanitize_space(db.get_settings().get("local_device_space", ""))
+    update_default = is_local_mode and (old_space in ("default", cur_local_default) or not cur_local_default)
+    res = db.rename_user_space(old_space, new_space, update_local_default=update_default)
+    return {
+        **res,
+        "stats": db.get_stats(user_space=new_space),
+    }
+
+
 @app.get("/api/space/export")
 def api_export_space(
     x_user_space: str | None = Header(default="default"),
@@ -1216,9 +1249,12 @@ def api_save_settings(
     x_user_space: str | None = Header(default="default"),
 ) -> dict[str, Any]:
     space = db.sanitize_space(x_user_space)
+    public_free = get_public_free_status(space)
+    is_local_mode = not bool(public_free.get("enabled"))
+    allow_server_persist = is_local_mode or space == "default"
     data = payload.model_dump(exclude_none=True)
-    # Only persist server-wide settings when on local default space; multi-user browsers keep private keys in localStorage
-    if space == "default":
+    # Only persist server-wide settings in local desktop mode; cloud multi-user browsers keep private keys in localStorage
+    if allow_server_persist:
         if "llm_api_key" in data and "****" in data["llm_api_key"]:
             data.pop("llm_api_key", None)
         if "asr_api_key" in data and "****" in data["asr_api_key"]:
@@ -1230,9 +1266,9 @@ def api_save_settings(
     raw_key = updated.get("llm_api_key", "")
     raw_asr_key = updated.get("asr_api_key", "")
     safe["server_has_api_key"] = bool(raw_key.strip())
-    safe["llm_api_key_masked"] = _mask_key(raw_key) if space == "default" else ""
+    safe["llm_api_key_masked"] = _mask_key(raw_key) if allow_server_persist else ""
     safe["server_has_asr_key"] = bool(raw_asr_key.strip())
-    safe["asr_api_key_masked"] = _mask_key(raw_asr_key) if space == "default" else ""
+    safe["asr_api_key_masked"] = _mask_key(raw_asr_key) if allow_server_persist else ""
     safe["has_api_key"] = bool(raw_key.strip())
     safe.pop("llm_api_key", None)
     safe.pop("asr_api_key", None)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import secrets
 import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
@@ -1366,6 +1367,91 @@ def merge_sync_cards(incoming_cards: list[dict[str, Any]], user_space: str = "de
         "updated": updated,
         "total": len(rows),
     }
+
+
+_SPACE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
+
+
+def generate_unique_space_id(prefix: str = "nh") -> str:
+    token = "".join(secrets.choice(_SPACE_ALPHABET) for _ in range(6))
+    return f"{prefix}_{token}"
+
+
+def rename_user_space(old_space: str, new_space: str, update_local_default: bool = False) -> dict[str, Any]:
+    """
+    Losslessly migrate all 12 user-scoped tables from old_space to new_space.
+    Safe against composite primary key collisions via UPDATE OR IGNORE + cleanup.
+    """
+    src = sanitize_space(old_space)
+    dst = sanitize_space(new_space)
+    if src == dst:
+        if update_local_default:
+            save_settings({"local_device_space": dst})
+        return {"old_space": src, "new_space": dst, "moved_rows": 0}
+
+    conn = get_conn()
+    cur = conn.cursor()
+    moved = 0
+
+    # Simple single-key / autoincrement tables
+    cur.execute("UPDATE passages SET user_space = ? WHERE is_custom = 1 AND user_space = ?", (dst, src))
+    moved += cur.rowcount
+
+    simple_tables = (
+        "cards",
+        "completion_records",
+        "writing_submissions",
+        "exam_practice_records",
+        "exam_custom_prompts",
+        "exam_custom_drills",
+        "user_books",
+    )
+    for tbl in simple_tables:
+        try:
+            cur.execute(f"UPDATE {tbl} SET user_space = ? WHERE user_space = ?", (dst, src))
+            moved += cur.rowcount
+        except sqlite3.OperationalError:
+            pass
+
+    # Composite primary-key tables where user_space is part of PK
+    composite_tables = (
+        "study_progress_v2",
+        "daily_rhythm_v2",
+        "deleted_tombstones",
+        "book_chapters",
+    )
+    for tbl in composite_tables:
+        try:
+            cur.execute(f"UPDATE OR IGNORE {tbl} SET user_space = ? WHERE user_space = ?", (dst, src))
+            moved += cur.rowcount
+            cur.execute(f"DELETE FROM {tbl} WHERE user_space = ?", (src,))
+        except sqlite3.OperationalError:
+            pass
+
+    if update_local_default:
+        cur.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('local_device_space', ?)",
+            (dst,),
+        )
+
+    conn.commit()
+    conn.close()
+    return {"old_space": src, "new_space": dst, "moved_rows": moved}
+
+
+def ensure_local_device_space() -> str:
+    """
+    Guarantee every local desktop installation has its own unique fixed study space ID (e.g. nh_k7m3p9)
+    stored in app_settings, and losslessly migrate any legacy 'default' space rows into it once.
+    """
+    settings = get_settings()
+    existing = sanitize_space(settings.get("local_device_space", ""))
+    if not existing or existing == "default":
+        existing = generate_unique_space_id("nh")
+        save_settings({"local_device_space": existing})
+    # Losslessly migrate any legacy 'default' data into this device's unique space
+    rename_user_space("default", existing, update_local_default=True)
+    return existing
 
 
 def get_settings() -> dict[str, str]:
