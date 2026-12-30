@@ -5870,6 +5870,9 @@ function bindEvents() {
   });
   $("#openHelpGuideBtn").addEventListener("click", () => openHelp("guide"));
   $("#openHelpTourBtn").addEventListener("click", () => openHelp("tour"));
+  if ($("#openTourFromMenuBtn")) {
+    $("#openTourFromMenuBtn").addEventListener("click", () => openHelp("tour"));
+  }
   $("#openHelpStarterBtn").addEventListener("click", () => openHelp("starter"));
   $$("[data-help-tab]").forEach((btn) =>
     btn.addEventListener("click", () => setHelpTab(btn.dataset.helpTab))
