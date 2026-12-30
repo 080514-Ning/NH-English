@@ -210,10 +210,25 @@ function splitBilingualTitle(raw) {
   return { main: s, sub: "" };
 }
 
-function renderBilingualTitleHtml(raw) {
+function cleanSubtitleAsTitleZh(sub = "", mainTitle = "") {
+  let s = String(sub || "").trim();
+  if (!s) return "";
+  // Strip legacy category/track prefixes if present
+  s = s.replace(
+    /^(?:🎧\s*听力[^·]*·|📖\s*[^·]*·|雅思与学术通用\s*·|雅思高频\s*·|六级核心\s*·|\d{4}\s*六级高频\s*·|学术示例\s*·)\s*/u,
+    ""
+  ).trim();
+  // Drop pure meta subtitles like "通用学术与社科 · 自定义精读" or duplicate of main title
+  if (!s || s === mainTitle || /自定义精读$/.test(s)) return "";
+  if (!/[\u4e00-\u9fff]/.test(s)) return "";
+  return s;
+}
+
+function renderBilingualTitleHtml(raw, fallbackSubtitle = "") {
   const { main, sub } = splitBilingualTitle(raw);
-  if (!sub) return `<span class="bi-title-main">${esc(main)}</span>`;
-  return `<span class="bi-title-main">${esc(main)}</span><span class="bi-title-sub">${esc(sub)}</span>`;
+  const finalSub = sub || cleanSubtitleAsTitleZh(fallbackSubtitle, main);
+  if (!finalSub) return `<span class="bi-title-main">${esc(main)}</span>`;
+  return `<span class="bi-title-main">${esc(main)}</span><span class="bi-title-sub">${esc(finalSub)}</span>`;
 }
 
 function setAudioStatus(msg = "") {
@@ -940,8 +955,8 @@ function renderPassageList() {
                 <span class="mini-dot ${prog.review ? "done" : ""}"></span>
               </span>
             </div>
-            <div class="passage-item-title">${renderBilingualTitleHtml(p.title)}</div>
-            <div class="passage-item-sub">${esc(p.subtitle)} · ${p.word_count}词 · 高阶词${dp.adv_word_ratio}%</div>
+            <div class="passage-item-title">${renderBilingualTitleHtml(p.title, p.subtitle)}</div>
+            <div class="passage-item-sub">${p.word_count}词 · 高阶词${dp.adv_word_ratio}%</div>
             ${previewHtml ? `<div class="vocab-preview-row">${previewHtml}</div>` : ""}
           </div>`;
       })
@@ -986,7 +1001,7 @@ function renderCurrentPassage() {
   if (!p) return;
 
   const mastered = Boolean(p.progress?.mastered);
-  $("#heroTitle").innerHTML = renderBilingualTitleHtml(p.title);
+  $("#heroTitle").innerHTML = renderBilingualTitleHtml(p.title, p.subtitle);
   const actionsEl = $("#heroActions");
   if (actionsEl) {
     actionsEl.innerHTML = `

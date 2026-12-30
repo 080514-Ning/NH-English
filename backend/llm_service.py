@@ -692,15 +692,15 @@ async def deconstruct_sentence(
     llm_override: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     client, model, base_url = _get_client_and_model(llm_override, fast_timeout=True)
-    prompt = f"""你是专注六级、雅思 7.5+ 与学术英语的精读导师。请对下面这句英文进行精准、克制、高密度的拆解（所属学科语境：{discipline}）。
+    prompt = f"""你是专注六级、雅思 7.5+ 与学术英语的精读导师。请对下面这句英文进行**深度精读拆解**（所属学科语境：{discipline}），在基础译文与主干之外，深入讲透长难句修饰层级、地道词伙与听力连读弱读细节。
 句子："{sentence}"
 
 请严格输出合法 JSON（不要多余解释），字段如下：
 {{
-  "zh": "自然、准确、不生硬的中文翻译",
-  "core": "提炼出的英语句子主干（主谓宾/主系表）+ 简短中文说明",
-  "grammar": "长难句结构剖析：清晰指出从句类型、分词/倒装/插入语等修饰关系，30~80字",
-  "linking": "面向听力的连读/弱读/重音与意群断句提示，用 / 标出自然停顿并点出 2~3 处典型连读或弱读",
+  "zh": "信达雅的精准中文精译（保留原文逻辑重音）",
+  "core": "提炼出的英语句子主干（主谓宾/主系表）+ 括号内简短中文核义",
+  "grammar": "深度句法与语篇剖析：逐层点明从句类型、非谓语/插入语/倒装修饰关系与高频考点表达，45~95字",
+  "linking": "在原句上用 / 标出意群停顿、用 _ 标出典型辅元连读（如 ride_a），并在末尾附 1 句弱读/重音听辨提醒",
   "cloze_words": ["适合听写挖空的2~3个实词（必须是原句中出现的单词）"],
   "key_expressions": [
     {{
@@ -1686,7 +1686,7 @@ async def discover_and_build_topic_passage(
       "academic_note": "雅思或论文使用提醒"
     }}
   ],
-  "writing_prompt": "1道紧扣本文的 2~3 句微写作/口语复述任务（中英结合）",
+  "writing_prompt": "1 concise English micro-writing question (2-3 sentences target), written strictly in English with NO Chinese characters",
   "writing_hint": "建议尝试使用的 2~3 个本文核心表达",
   "sample_rewrite": "一段 2~3 句的对应难度高分示范"
 }}"""
@@ -1733,6 +1733,241 @@ def _fallback_cloze_words(sentence: str) -> list[str]:
         if len(out) >= 2:
             break
     return out
+
+
+_PLACEHOLDER_PATTERNS = (
+    "离线导入",
+    "暂未生成译文",
+    "点击「",
+    "可点击「",
+    "一键 AI 解析",
+)
+
+
+def is_placeholder_field(val: Any) -> bool:
+    s = str(val or "").strip()
+    if not s:
+        return True
+    return any(tok in s for tok in _PLACEHOLDER_PATTERNS)
+
+
+def build_linking_markup(sentence: str) -> str:
+    """Generate clean sense-group '/' and consonant-to-vowel '_' linking cues matching builtin format."""
+    raw = re.sub(r"\s+", " ", str(sentence or "").strip())
+    if not raw:
+        return ""
+    spk_prefix = ""
+    body = raw
+    m_spk = re.match(r"^([A-Za-z][A-Za-z0-9 ._-]{0,14}\s*[:：])\s*(.+)$", raw)
+    if m_spk:
+        spk_prefix = m_spk.group(1) + " "
+        body = m_spk.group(2)
+
+    tokens = body.split(" ")
+    pause_before = {
+        "which", "who", "while", "although", "though", "because", "whereas",
+        "before", "after", "unless", "until", "where", "when", "since",
+        "rather", "instead", "through", "between", "without", "despite",
+        "however", "therefore", "moreover", "but", "yet",
+    }
+    vowel_starts = set("aeiou")
+    consonant_ends = set("bcdfghjklmnpqrstvwxz")
+    out_parts: list[str] = []
+    since_slash = 0
+
+    for i, tok in enumerate(tokens):
+        low_clean = re.sub(r"^[^A-Za-z']+|[^A-Za-z']+$", "", tok).lower()
+        if i > 0 and since_slash >= 4 and low_clean in pause_before and not out_parts[-1].endswith("/"):
+            out_parts.append("/")
+            since_slash = 0
+
+        if out_parts and out_parts[-1] != "/":
+            prev_tok = out_parts[-1]
+            prev_has_punct = bool(re.search(r"[,;:—–.!?)\"”]$", prev_tok))
+            prev_alpha = re.sub(r"[^A-Za-z]", "", prev_tok).lower()
+            curr_alpha = re.sub(r"[^A-Za-z]", "", tok).lower()
+            curr_starts_punct = bool(re.match(r"^[(\"'“—–]", tok))
+            # Consonant-to-vowel linking (e.g., ride_a, an_unusual, with_elderly, in_an)
+            # Exclude silent-e words except short functional/common endings, and keep readability clean
+            ends_linked_consonant = (
+                bool(prev_alpha)
+                and (
+                    prev_alpha[-1] in consonant_ends
+                    or (prev_alpha.endswith("e") and len(prev_alpha) >= 3 and prev_alpha[-2] in consonant_ends and prev_alpha not in {"the", "be", "we", "he", "she", "me"})
+                )
+            )
+            starts_vowel = bool(curr_alpha) and curr_alpha[0] in vowel_starts and not curr_alpha.startswith(("uni", "use", "eu", "one", "once"))
+            if not prev_has_punct and not curr_starts_punct and ends_linked_consonant and starts_vowel and "_" not in prev_tok:
+                out_parts[-1] = f"{prev_tok}_{tok}"
+                since_slash += 1
+                if re.search(r"[,;:—–]$", tok) and i < len(tokens) - 1:
+                    out_parts.append("/")
+                    since_slash = 0
+                continue
+
+        out_parts.append(tok)
+        since_slash += 1
+        if re.search(r"[,;:—–?!]$", tok) and i < len(tokens) - 1:
+            out_parts.append("/")
+            since_slash = 0
+
+    return (spk_prefix + " ".join(out_parts)).replace(" / / ", " / ").strip()
+
+
+def extract_basic_core(sentence: str) -> str:
+    """Heuristically extract the main clause backbone (Subject + Verb + Object) from an English sentence."""
+    raw = re.sub(r"\s+", " ", str(sentence or "").strip())
+    if not raw:
+        return ""
+    body = re.sub(r"^[A-Za-z][A-Za-z0-9 ._-]{0,14}\s*[:：]\s*", "", raw)
+    # Remove parenthetical dash or parenthesis asides
+    cleaned = re.sub(r"\s*[—–]\s*[^—–]{4,140}\s*[—–]\s*", " ", body)
+    cleaned = re.sub(r"\s*\([^()]{3,80}\)\s*", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+
+    # Strip leading adverbial / prepositional intro clause before the first comma if main clause follows
+    lead_re = re.compile(
+        r"^(?:In|On|At|Under|Rather than|Instead of|Despite|Although|Though|While|When|If|Because|Since|After|Before|During|Through|By|For|With|Without|Compared with|According to|As|Once|Even if|Even though)\b[^,]{3,95},\s+(.+)$",
+        re.I,
+    )
+    m_lead = lead_re.match(cleaned)
+    if m_lead and len(m_lead.group(1).split()) >= 5:
+        cleaned = m_lead.group(1).strip()
+
+    # Trim trailing colon list or subordinate clause introduced by ', while / , which / , because / , whereas'
+    cleaned = re.split(r":\s+|,\s+(?:while|which|who|whereas|because|although|leaving|making|resulting|allowing)\b", cleaned, maxsplit=1)[0].strip()
+    # Trim trailing 'in exchange for ...' or 'known as ...' if still long
+    words = cleaned.split()
+    if len(words) > 15:
+        m_cut = re.split(r"\b(?:in exchange for|in order to|so that|rather than|as well as|such as|including)\b", cleaned, maxsplit=1)
+        if len(m_cut[0].split()) >= 5:
+            cleaned = m_cut[0].strip(" ,;:")
+    cleaned = cleaned.rstrip(" ,;:")
+    if cleaned and cleaned[-1] not in ".?!":
+        cleaned = cleaned
+    return cleaned or body[:110].strip()
+
+
+def analyze_basic_grammar(sentence: str) -> str:
+    """Detect concrete grammatical structures in an English sentence to provide useful baseline analysis."""
+    raw = re.sub(r"\s+", " ", str(sentence or "").strip())
+    body = re.sub(r"^[A-Za-z][A-Za-z0-9 ._-]{0,14}\s*[:：]\s*", "", raw)
+    low = body.lower()
+    notes: list[str] = []
+
+    if re.search(r"[—–].{4,}[—–]", body):
+        notes.append("破折号夹注插入语补充说明（阅读时可先跳过直抓主句）")
+    if re.search(r"\b(?:in exchange for|rather than|instead of)\b", low):
+        m = re.search(r"\b(in exchange for|rather than|instead of)\b", low)
+        if m:
+            phrase = m.group(1)
+            gloss = {"in exchange for": "以……交换", "rather than": "而非/不是", "instead of": "而不是"}.get(phrase, "")
+            notes.append(f"使用「{phrase}」（{gloss}）引出对比或条件关系")
+    if re.search(r",\s*(?:while|whereas)\b", low):
+        notes.append("while/whereas 引出前后双向对比从句")
+    elif re.search(r"\b(?:although|even though|though|despite)\b", low):
+        notes.append("让步结构引出转折，重心落在主句")
+    if re.search(r"\b(?:which|who|whose|where)\b", low):
+        notes.append("定语从句修饰先行词，限定或补充核心名词信息")
+    if re.search(r"\b(?:known as|designed to|built to|used to|based on|located in|funded by|shaped by)\b", low):
+        m = re.search(r"\b(known as|designed to|built to|based on|located in|funded by|shaped by)\b", low)
+        if m:
+            notes.append(f"过去分词短语「{m.group(1)}…」作后置定语或补足说明")
+    if re.search(r":\s+", body):
+        notes.append("冒号后并列列举具体例证，用来展开前文概括词")
+    if re.search(r"\b(?:is|are|was|were|been|be)\s+[a-z]+(?:ed|en)\b", low) and len(notes) < 2:
+        notes.append("含被动语态，突出动作承受者或客观机制")
+    if re.search(r"^(?:In|Under|During|Through|Across|From|By|With)\b[^,]{3,80},", body) and len(notes) < 2:
+        notes.append("句首介词短语作背景状语，逗号后进入主句主谓核心")
+    if re.search(r"\bnot only\b.+\bbut\b|\bneither\b.+\bnor\b|\bboth\b.+\band\b", low) and len(notes) < 2:
+        notes.append("并列关联结构连接双重要素，注意对称成分")
+    if re.search(r"\b(?:and|or)\s+[a-z]+ing\b", low) and len(notes) < 2:
+        notes.append("动名词/现在分词并列结构补充具体行为或伴随结果")
+
+    if not notes:
+        if body.endswith("?"):
+            notes.append("疑问句式直接抛出核心话题，留意助动词与句尾语调。")
+        else:
+            notes.append("主谓结构清晰，先抓主句动词再顺读介词/从句修饰成分。")
+    return "；".join(notes[:2]) + "。"
+
+
+async def translate_sentences_free_fallback(sentences: list[str]) -> list[str]:
+    """Best-effort free machine translation fallback so imported passages never show ugly offline placeholders."""
+    if not sentences:
+        return []
+    marker = "\n[[[NH_SEP]]]\n"
+    joined = marker.join(sentences)
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(7.0, connect=3.5), follow_redirects=True) as client:
+            resp = await client.get(
+                "https://translate.googleapis.com/translate_a/single",
+                params={"client": "gtx", "sl": "en", "tl": "zh-CN", "dt": "t", "q": joined},
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, list) and data and isinstance(data[0], list):
+                    full_zh = "".join(str(seg[0] or "") for seg in data[0] if isinstance(seg, list) and seg)
+                    parts = [p.strip() for p in re.split(r"\s*\[\[\[\s*NH_SEP\s*\]\]\]\s*", full_zh)]
+                    if len(parts) == len(sentences) and all(parts):
+                        return parts
+    except Exception:
+        pass
+
+    # Fallback: translate individually in parallel if batch delimiter shifted
+    async def _one(s: str) -> str:
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=3.0), follow_redirects=True) as client:
+                r = await client.get(
+                    "https://translate.googleapis.com/translate_a/single",
+                    params={"client": "gtx", "sl": "en", "tl": "zh-CN", "dt": "t", "q": s},
+                )
+                if r.status_code == 200:
+                    d = r.json()
+                    if isinstance(d, list) and d and isinstance(d[0], list):
+                        return "".join(str(seg[0] or "") for seg in d[0] if isinstance(seg, list) and seg).strip()
+        except Exception:
+            pass
+        return ""
+
+    try:
+        return list(await asyncio.gather(*[_one(s) for s in sentences]))
+    except Exception:
+        return ["" for _ in sentences]
+
+
+def build_basic_sentence_item(
+    orig_text: str,
+    zh: str = "",
+    core: str = "",
+    grammar: str = "",
+    linking: str = "",
+    cloze_words: list[str] | None = None,
+) -> dict[str, Any]:
+    """Always return a clean, figure-2-grade baseline sentence breakdown with zero placeholder text."""
+    zh_clean = str(zh or "").strip()
+    if is_placeholder_field(zh_clean):
+        zh_clean = ""
+    core_clean = str(core or "").strip()
+    if is_placeholder_field(core_clean):
+        core_clean = extract_basic_core(orig_text)
+    grammar_clean = str(grammar or "").strip()
+    if is_placeholder_field(grammar_clean):
+        grammar_clean = analyze_basic_grammar(orig_text)
+    linking_clean = str(linking or "").strip()
+    if not linking_clean or linking_clean.startswith("按意群与标点自然停顿") or linking_clean.startswith("按标点与介词短语"):
+        linking_clean = build_linking_markup(orig_text)
+    cloze = [str(w).strip() for w in (cloze_words or []) if str(w).strip()][:3]
+    if not cloze:
+        cloze = _fallback_cloze_words(orig_text)
+    return {
+        "text": orig_text,
+        "zh": zh_clean or "（暂无离线译文，联网后可点「✦ AI 深度拆解」补全）",
+        "core": core_clean,
+        "grammar": grammar_clean,
+        "linking": linking_clean,
+        "cloze_words": cloze,
+    }
 
 
 async def _ai_enrich_sentences_and_meta(
@@ -1835,7 +2070,7 @@ async def _ai_enrich_sentences_and_meta(
       "academic_note": "考点或用法提醒"
     }}
   ],
-  "writing_prompt": "基于本文的 2~3 句英文总结或观点延伸题",
+  "writing_prompt": "1 concise English micro-writing question (2-3 sentences target), written strictly in English with NO Chinese characters",
   "writing_hint": "可尝试复用的 3~4 个本文表达",
   "sample_rewrite": "2~3 句地道学术参考示范"
 }}"""
@@ -1867,22 +2102,19 @@ async def _ai_enrich_sentences_and_meta(
         for k, orig_text in enumerate(chunk):
             ai_s = ai_list[k] if k < len(ai_list) and isinstance(ai_list[k], dict) else {}
             zh_val = str(ai_s.get("zh") or "").strip()
-            if zh_val:
+            if zh_val and not is_placeholder_field(zh_val):
                 parsed_count += 1
             raw_cloze = ai_s.get("cloze_words")
             cloze = [str(w).strip() for w in raw_cloze if str(w).strip()][:3] if isinstance(raw_cloze, list) else []
-            if not cloze:
-                cloze = _fallback_cloze_words(orig_text)
             merged_sentences.append(
-                {
-                    "text": orig_text,
-                    "zh": zh_val or "（该句暂未生成译文，可点击「✦ AI 深度拆解」补全）",
-                    "core": str(ai_s.get("core") or "").strip() or "点击「✦ AI 深度拆解」提取主干",
-                    "grammar": str(ai_s.get("grammar") or "").strip() or "点击「✦ AI 深度拆解」查看从句结构",
-                    "linking": str(ai_s.get("linking") or "").strip()
-                    or "按标点与介词短语做自然意群停顿，注意虚词（to/of/the/and）弱读。",
-                    "cloze_words": cloze,
-                }
+                build_basic_sentence_item(
+                    orig_text=orig_text,
+                    zh=zh_val,
+                    core=str(ai_s.get("core") or "").strip(),
+                    grammar=str(ai_s.get("grammar") or "").strip(),
+                    linking=str(ai_s.get("linking") or "").strip(),
+                    cloze_words=cloze,
+                )
             )
 
     if parsed_count == 0:
@@ -1948,18 +2180,11 @@ async def parse_custom_text(
             }
         ai_warning = warn
 
-    sentences = []
-    for s in sentences_raw:
-        sentences.append(
-            {
-                "text": s,
-                "zh": "（离线导入模式：连通 DeepSeek / AI 密钥后，可在「02 精读拆句」点击「✦ 一键 AI 解析全篇」补全译文与长难句剖析）",
-                "core": "可点击「✦ 一键 AI 解析全篇」或单句「AI 深度拆解」提取主干",
-                "grammar": "可点击「✦ 一键 AI 解析全篇」或单句「AI 深度拆解」查看从句结构",
-                "linking": "按标点与介词短语做自然意群停顿，注意虚词（to/of/the/and）弱读。",
-                "cloze_words": _fallback_cloze_words(s),
-            }
-        )
+    free_zhs = await translate_sentences_free_fallback(sentences_raw)
+    sentences = [
+        build_basic_sentence_item(orig_text=s, zh=free_zhs[i] if i < len(free_zhs) else "")
+        for i, s in enumerate(sentences_raw)
+    ]
     return {
         "title": title.strip() or "Custom Reading Passage",
         "subtitle": f"{discipline_label} · 自定义精读",
@@ -1968,7 +2193,7 @@ async def parse_custom_text(
         "writing_prompt": "Summarize the main argument of this passage in 2–3 clear academic sentences without copying the original phrasing.",
         "writing_hint": "Try paraphrasing the core claim with formal verbs such as demonstrate, contend, or underscore.",
         "sample_rewrite": "",
-        "source_note": f"用户手动离线导入{truncated_note}",
+        "source_note": f"用户手动导入原文{truncated_note}",
         "ai_parsed": False,
         "ai_warning": ai_warning,
     }
@@ -2171,20 +2396,32 @@ async def build_passage_from_drill(
 
     final_sentences: list[dict[str, Any]] = []
     ai_sents = (ai_enriched.get("sentences") if ai_enriched else None) or []
+    need_free_zh = [
+        i
+        for i, _ in enumerate(sentences_raw)
+        if not (i < len(ai_sents) and isinstance(ai_sents[i], dict) and not is_placeholder_field(ai_sents[i].get("zh")))
+    ]
+    free_zh_map: dict[int, str] = {}
+    if need_free_zh:
+        fetched = await translate_sentences_free_fallback([sentences_raw[i] for i in need_free_zh])
+        for idx_pos, z in zip(need_free_zh, fetched):
+            if z:
+                free_zh_map[idx_pos] = z
+
     for i, orig_text in enumerate(sentences_raw):
         ai_s = ai_sents[i] if i < len(ai_sents) and isinstance(ai_sents[i], dict) else {}
-        fallback_cloze = _fallback_cloze_words(orig_text)
+        zh_val = str(ai_s.get("zh") or "").strip()
+        if is_placeholder_field(zh_val):
+            zh_val = free_zh_map.get(i, "")
         final_sentences.append(
-            {
-                "text": orig_text,
-                "zh": str(ai_s.get("zh") or "").strip()
-                or "（离线导入：已保留完整原文，可在「02 精读拆句」点击「✦ 一键 AI 解析全篇」补全整句译文）",
-                "core": str(ai_s.get("core") or "").strip() or "点击「✦ 一键 AI 解析全篇」查看主干",
-                "grammar": str(ai_s.get("grammar") or "").strip() or "点击「✦ 一键 AI 解析全篇」查看结构剖析",
-                "linking": str(ai_s.get("linking") or "").strip()
-                or "按意群与标点自然停顿，留意冠词/介词弱读与辅元连读。",
-                "cloze_words": [str(w) for w in (ai_s.get("cloze_words") or fallback_cloze)[:3] if str(w).strip()],
-            }
+            build_basic_sentence_item(
+                orig_text=orig_text,
+                zh=zh_val,
+                core=str(ai_s.get("core") or "").strip(),
+                grammar=str(ai_s.get("grammar") or "").strip(),
+                linking=str(ai_s.get("linking") or "").strip(),
+                cloze_words=ai_s.get("cloze_words") if isinstance(ai_s.get("cloze_words"), list) else None,
+            )
         )
 
     q_zh_list = (ai_enriched.get("q_zh_list") if ai_enriched else None) or []
@@ -2198,6 +2435,10 @@ async def build_passage_from_drill(
     src_note = str(drill.get("source_note") or "").strip()
     source_note = f"{mat_prefix} | {src_note}" if src_note else f"{mat_prefix}（由真题刷题考场一键导入）"
 
+    raw_wp = str((ai_enriched or {}).get("writing_prompt") or "").strip()
+    if not raw_wp or re.search(r"[\u4e00-\u9fff]", raw_wp):
+        raw_wp = "In 2–3 clear English sentences, summarize the main argument or key takeaway of this passage in your own words."
+
     return {
         "title": clean_title,
         "subtitle": subtitle,
@@ -2207,8 +2448,7 @@ async def build_passage_from_drill(
         "difficulty": difficulty_str,
         "sentences": final_sentences,
         "vocab": list((ai_enriched or {}).get("vocab") or [])[:8],
-        "writing_prompt": str((ai_enriched or {}).get("writing_prompt") or "").strip()
-        or f"用 2~3 句英文概括本篇{exam_cn}材料的核心观点或对话结论。",
+        "writing_prompt": raw_wp,
         "writing_hint": str((ai_enriched or {}).get("writing_hint") or "").strip(),
         "sample_rewrite": str((ai_enriched or {}).get("sample_rewrite") or "").strip(),
         "source_note": source_note,

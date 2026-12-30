@@ -8,7 +8,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
     {
         "id": "listen_01_library_booking",
         "title": "Booking a Quiet Study Room at the Campus Library",
-        "subtitle": "🎧 听力入门 · 雅思 Part 1 / 校园日常双人对话",
+        "subtitle": "在校园图书馆预约静音自习室",
         "category": "ielts",
         "discipline": "humanities",
         "discipline_label": "人文心理与教育",
@@ -70,7 +70,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
             {"term": "roughly", "phonetic": "/ˈrʌfli/", "pos": "adv.", "meaning": "大约、粗略地", "level": "CET-6 / IELTS", "example": "The walk takes roughly fifteen minutes.", "academic_note": "口语中替代 approximately 更自然。"},
             {"term": "at least an hour ahead", "phonetic": "/əˈhed/", "pos": "phr.", "meaning": "至少提前一小时", "level": "IELTS", "example": "Please let us know a day ahead if you cannot attend.", "academic_note": "听力日期/时间限定考点。"},
         ],
-        "writing_prompt": "用 2~3 句自然口语英文回复：If your group needs to reschedule a booked library study room, how would you politely explain it to the staff?",
+        "writing_prompt": "If your group needs to reschedule a booked library study room, how would you politely explain it to the staff?",
         "writing_hint": "I'd like to / open up / ahead / works great",
         "sample_rewrite": "Hi, I booked Room 4A for two fifteen today, but one of our teammates just had a lab conflict. Would it be possible to push our slot back by an hour if another room opens up? I wanted to let you know well ahead of time so someone else can use the space.",
         "questions": [
@@ -115,7 +115,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
     {
         "id": "listen_02_commute_bike",
         "title": "Switching From Driving to an E-Bike Commute",
-        "subtitle": "🎧 听力入门 · 六级 Section A / 生活方式对话",
+        "subtitle": "从开车通勤转向电动自行车出行",
         "category": "cet6",
         "discipline": "env_energy",
         "discipline_label": "环境与能源科学",
@@ -177,7 +177,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
             {"term": "consistent", "phonetic": "/kənˈsɪstənt/", "pos": "adj.", "meaning": "稳定一致的、持续如一的", "level": "CET-6", "example": "Public rail offers far more consistent travel times than cars.", "academic_note": "六级与雅思交通类高频词。"},
             {"term": "soaked through", "phonetic": "/səʊkt θruː/", "pos": "adj. phr.", "meaning": "浑身湿透的", "level": "IELTS Speaking", "example": "We forgot our umbrellas and got soaked through.", "academic_note": "比 very wet 生动得多。"},
         ],
-        "writing_prompt": "用 2~3 句英文说说你的看法：What is one small change in daily commuting that noticeably improves your mood or focus?",
+        "writing_prompt": "What is one small change in daily commuting that noticeably improves your mood or focus?",
         "writing_hint": "consistent / take the edge off / routine",
         "sample_rewrite": "Walking the last fifteen minutes to campus instead of waiting for a crowded shuttle has made my mornings much calmer. Not only is my arrival time more consistent, but the fresh air also takes the edge off early-morning grogginess before lectures start.",
         "questions": [
@@ -222,7 +222,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
     {
         "id": "listen_03_internship_prep",
         "title": "Preparing for a Summer Engineering Internship Interview",
-        "subtitle": "🎧 听力标准 · 六级 Section A / 职场求职对话",
+        "subtitle": "备战暑期工程实习面试",
         "category": "cet6",
         "discipline": "phys_eng",
         "discipline_label": "物理与工程材料",
@@ -285,7 +285,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
             {"term": "walk someone through", "phonetic": "/wɔːk θruː/", "pos": "v. phr.", "meaning": "一步步带领某人梳理/讲解", "level": "IELTS / Workplace", "example": "Could you walk me through the main steps of your experiment?", "academic_note": "口语与职场展示极地道搭配。"},
             {"term": "upfront", "phonetic": "/ˌʌpˈfrʌnt/", "pos": "adj.", "meaning": "坦率的、直言不讳的", "level": "CET-6 / IELTS", "example": "Being upfront about limitations builds trust during a review.", "academic_note": "比 honest 更具职场质感。"},
         ],
-        "writing_prompt": "用 2~3 句英文分享一条面试或答辩技巧：Why is showing your thinking process often more persuasive than reciting memorized answers?",
+        "writing_prompt": "Why is showing your thinking process often more persuasive than reciting memorized answers?",
         "writing_hint": "big picture / trade-off / upfront / walk through",
         "sample_rewrite": "In technical interviews, giving the big picture first and explaining key engineering trade-offs shows genuine understanding rather than rote memory. Even when candidates face an unfamiliar question, being upfront and walking the interviewer through how they would test or debug the problem demonstrates reliable judgment.",
         "questions": [
@@ -330,7 +330,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
     {
         "id": "listen_04_museum_guide",
         "title": "Welcome Briefing at the Maritime Heritage Museum",
-        "subtitle": "🎧 听力标准 · 雅思 Part 2 / 公共导览独白",
+        "subtitle": "海事遗产博物馆开馆迎宾导览",
         "category": "ielts",
         "discipline": "humanities",
         "discipline_label": "人文心理与教育",
@@ -384,7 +384,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
             {"term": "permanent", "phonetic": "/ˈpɜːmənənt/", "pos": "adj.", "meaning": "常设的、永久的", "level": "CET-6 / IELTS", "example": "Admission to the permanent collection is completely free.", "academic_note": "常与 temporary 构成反义对照。"},
             {"term": "beforehand", "phonetic": "/bɪˈfɔːhænd/", "pos": "adv.", "meaning": "事先、提前", "level": "IELTS", "example": "It is best to reserve seats beforehand on weekends.", "academic_note": "替代 in advance 的自然口语词。"},
         ],
-        "writing_prompt": "用 2~3 句英文写一段简短场馆语音提示，提醒访客展区调整与拍照注意事项。",
+        "writing_prompt": "Write a brief 2–3 sentence visitor announcement reminding guests about the temporary gallery closure and photography rules.",
         "writing_hint": "temporarily / permanent / switch off / beforehand",
         "sample_rewrite": "Welcome to the Science Gallery. Please note that the Robotics Zone has temporarily moved to the second floor while lighting upgrades are underway. Photos are permitted in all permanent halls, provided flashes are switched off to protect sensitive displays.",
         "questions": [
@@ -429,7 +429,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
     {
         "id": "listen_05_cet6_sleep_naps",
         "title": "Why a Twenty-Minute Afternoon Nap Beats Extra Coffee",
-        "subtitle": "🎧 听力标准 · 六级 Section B / 科普听力篇章",
+        "subtitle": "为何二十分钟午睡胜过多喝咖啡",
         "category": "cet6",
         "discipline": "bio_med",
         "discipline_label": "生命科学与医学",
@@ -483,7 +483,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
             {"term": "cut into", "phonetic": "/kʌt ˈɪntuː/", "pos": "v. phr.", "meaning": "削减、侵占（时间或利润）", "level": "CET-6", "example": "Late-night scrolling cuts into restorative sleep.", "academic_note": "六级听力高频动词短语。"},
             {"term": "groggy", "phonetic": "/ˈɡrɒɡi/", "pos": "adj.", "meaning": "昏昏沉沉的、迷糊的", "level": "IELTS", "example": "Napping for over an hour often leaves people feeling groggy.", "academic_note": "描述睡过头后状态最精准的词。"},
         ],
-        "writing_prompt": "用 2~3 句英文对比一下“午睡 20 分钟”与“下午喝浓咖啡”两种提神方式。",
+        "writing_prompt": "In 2–3 sentences, compare taking a twenty-minute afternoon nap with drinking extra coffee as ways to recharge.",
         "writing_hint": "slump / mask / cut into / groggy",
         "sample_rewrite": "While a late-afternoon coffee can temporarily mask the post-lunch slump, it frequently cuts into deep sleep at night. A brief twenty-minute nap, by contrast, restores alertness and focus naturally without leaving you groggy.",
         "questions": [
@@ -528,7 +528,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
     {
         "id": "listen_06_ielts_part3_survey",
         "title": "Refining a Student Survey on Campus Food Waste",
-        "subtitle": "🎧 听力进阶 · 雅思 Part 3 / 师生学术讨论",
+        "subtitle": "完善校园食物浪费学生问卷调研",
         "category": "ielts",
         "discipline": "env_energy",
         "discipline_label": "环境与能源科学",
@@ -590,7 +590,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
             {"term": "cross-check", "phonetic": "/ˌkrɒsˈtʃek/", "pos": "v.", "meaning": "交叉核对、多源验证", "level": "IELTS / Academic", "example": "Researchers cross-checked survey claims against utility bills.", "academic_note": "方法论类写作与口语极佳动词。"},
             {"term": "factor in", "phonetic": "/ˈfæktər ɪn/", "pos": "v. phr.", "meaning": "将……计入考虑范围", "level": "CET-6 / IELTS", "example": "Budget estimates must factor in seasonal maintenance costs.", "academic_note": "替代 consider 更具分析感。"},
         ],
-        "writing_prompt": "用 2~3 句英文解释：Why is combining questionnaire data with real behavioral measurement more reliable in campus research?",
+        "writing_prompt": "Why is combining questionnaire data with real behavioral measurement more reliable in campus research?",
         "writing_hint": "pilot test / self-reported / cross-check / factor in",
         "sample_rewrite": "Self-reported questionnaires often suffer from memory bias or social desirability, so relying on them alone can distort findings. Cross-checking survey answers against objective measurements—and factoring in different times of day—produces far more trustworthy evidence.",
         "questions": [
@@ -635,7 +635,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
     {
         "id": "listen_07_cet6_lecture_sound",
         "title": "How Acoustic Design Shapes Open-Plan Classrooms",
-        "subtitle": "🎧 听力进阶 · 六级 Section C / 学术讲座录音",
+        "subtitle": "声学设计如何塑造开放式教室",
         "category": "cet6",
         "discipline": "phys_eng",
         "discipline_label": "物理与工程材料",
@@ -689,7 +689,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
             {"term": "reverberation", "phonetic": "/rɪˌvɜːbəˈreɪʃn/", "pos": "n.", "meaning": "混响、回声", "level": "Academic / IELTS", "example": "Acoustic panels reduce reverberation in large lecture halls.", "academic_note": "工程与建筑声学核心词。"},
             {"term": "cut in half", "phonetic": "/kʌt ɪn hɑːf/", "pos": "v. phr.", "meaning": "减半、削减一半", "level": "CET-6", "example": "Upgrading insulation cut winter heating bills in half.", "academic_note": "听力数据类高频口语表达。"},
         ],
-        "writing_prompt": "用 2~3 句英文总结：How does poor room acoustics silently affect learning, and what practical fix works best?",
+        "writing_prompt": "How does poor room acoustics silently affect learning, and what practical fix works best?",
         "writing_hint": "bounce / linger / exhausted / cut in half",
         "sample_rewrite": "In classrooms dominated by glass and concrete, lingering echoes force students to expend extra mental energy just to distinguish speech, leaving them exhausted even during straightforward lectures. Installing porous acoustic panels and soft curtains offers a low-cost fix that can cut reverberation nearly in half.",
         "questions": [
@@ -734,7 +734,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
     {
         "id": "listen_08_ielts_part4_mangroves",
         "title": "Mangrove Forests as Natural Coastal Barriers",
-        "subtitle": "🎧 听力进阶 · 雅思 Part 4 / 大学生态讲座",
+        "subtitle": "红树林：抵御风暴潮的天然海岸屏障",
         "category": "ielts",
         "discipline": "env_energy",
         "discipline_label": "环境与能源科学",
@@ -788,7 +788,7 @@ LISTENING_PASSAGES: list[dict[str, Any]] = [
             {"term": "tangled", "phonetic": "/ˈtæŋɡld/", "pos": "adj.", "meaning": "盘根错节的、纠结缠绕的", "level": "IELTS", "example": "Tangled mangrove roots shelter juvenile fish from predators.", "academic_note": "雅思 Part 4 自然生态高频形容词。"},
             {"term": "lock away", "phonetic": "/lɒk əˈweɪ/", "pos": "v. phr.", "meaning": "封存、长久储存（碳/资源）", "level": "IELTS / Academic", "example": "Peatlands lock away vast reserves of atmospheric carbon.", "academic_note": "碳中和话题替代 sequester 的自然表达。"},
         ],
-        "writing_prompt": "用 2~3 句英文概括红树林相比混凝土海堤的两大生态优势。",
+        "writing_prompt": "In 2–3 sentences, summarize two major ecological advantages of mangrove forests over concrete seawalls.",
         "writing_hint": "tangled / coastal flooding / lock away / restoration",
         "sample_rewrite": "Unlike rigid concrete seawalls, mangrove forests cushion storm waves with their tangled root systems while offering a far lower-cost defense against coastal flooding. Moreover, their waterlogged soils lock away up to four times more carbon per hectare than tropical rainforests, making community-led restoration a double win.",
         "questions": [

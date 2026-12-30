@@ -337,10 +337,11 @@ def seed_passages_if_empty(passages: list[dict[str, Any]]) -> None:
         cur.execute("SELECT id FROM passages WHERE id = ?", (p["id"],))
         if cur.fetchone() is not None:
             cur.execute(
-                "UPDATE passages SET sample_rewrite = ?, subtitle = ?, difficulty = ?, source_note = ?, questions_json = ?, user_space = 'global' WHERE id = ? AND is_custom = 0",
+                "UPDATE passages SET sample_rewrite = ?, subtitle = ?, writing_prompt = ?, difficulty = ?, source_note = ?, questions_json = ?, user_space = 'global' WHERE id = ? AND is_custom = 0",
                 (
                     p.get("sample_rewrite", ""),
                     p.get("subtitle", ""),
+                    p.get("writing_prompt", ""),
                     p.get("difficulty", "IELTS 6.5-7.5"),
                     p.get("source_note", ""),
                     q_json,

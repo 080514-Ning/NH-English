@@ -30,6 +30,7 @@ from .difficulty_utils import LEVEL_META
 from .exam_drill_bank import BUILTIN_DRILL_SETS, enrich_drill_meta
 from .exam_writing_prompts import EXAM_STUDIO_PROMPTS
 from .llm_service import (
+    build_basic_sentence_item,
     build_passage_from_drill,
     continue_speaking_mock,
     deconstruct_sentence,
@@ -41,6 +42,7 @@ from .llm_service import (
     get_public_free_status,
     grade_exam_submission,
     grade_writing,
+    is_placeholder_field,
     normalize_drill_questions,
     parse_custom_text,
     reparse_existing_passage,
@@ -48,6 +50,7 @@ from .llm_service import (
     start_speaking_mock,
     test_connection,
     transcribe_audio,
+    translate_sentences_free_fallback,
 )
 from .seed_data import BUILTIN_PASSAGES
 from .tts_service import (
@@ -378,7 +381,7 @@ def api_list_passages(
 
 
 @app.get("/api/passages/{passage_id}")
-def api_get_passage(
+async def api_get_passage(
     passage_id: str,
     x_user_space: str | None = Header(default="default"),
 ) -> dict[str, Any]:
@@ -386,6 +389,57 @@ def api_get_passage(
     passage = db.get_passage(passage_id, user_space=space)
     if not passage:
         raise HTTPException(status_code=404, detail="Passage not found")
+
+    # Auto-heal any legacy offline-placeholder sentences or Chinese-only writing_prompt on first open
+    sents = list(passage.get("sentences") or [])
+    need_sent_heal = any(
+        is_placeholder_field(s.get("zh"))
+        or is_placeholder_field(s.get("core"))
+        or is_placeholder_field(s.get("grammar"))
+        or str(s.get("linking") or "").startswith(("按意群与标点自然停顿", "按标点与介词短语"))
+        for s in sents
+    )
+    wp = str(passage.get("writing_prompt") or "").strip()
+    need_wp_heal = bool(passage.get("is_custom") and wp and re.search(r"[\u4e00-\u9fff]", wp))
+
+    if need_sent_heal or need_wp_heal:
+        patch: dict[str, Any] = {}
+        if need_sent_heal:
+            missing_zh_idxs = [i for i, s in enumerate(sents) if is_placeholder_field(s.get("zh"))]
+            zh_map: dict[int, str] = {}
+            if missing_zh_idxs:
+                fetched = await translate_sentences_free_fallback([str(sents[i].get("text") or "") for i in missing_zh_idxs])
+                for idx_pos, z in zip(missing_zh_idxs, fetched):
+                    if z:
+                        zh_map[idx_pos] = z
+            healed = []
+            for i, s in enumerate(sents):
+                orig = str(s.get("text") or "").strip()
+                zh_val = zh_map.get(i, "") if i in missing_zh_idxs else str(s.get("zh") or "").strip()
+                healed.append(
+                    build_basic_sentence_item(
+                        orig_text=orig,
+                        zh=zh_val,
+                        core=str(s.get("core") or "").strip(),
+                        grammar=str(s.get("grammar") or "").strip(),
+                        linking=str(s.get("linking") or "").strip(),
+                        cloze_words=s.get("cloze_words") if isinstance(s.get("cloze_words"), list) else None,
+                    )
+                )
+            patch["sentences"] = healed
+        if need_wp_heal:
+            # Keep the English part if bilingual, otherwise fall back to a clean English summary prompt
+            en_only = re.sub(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+[^A-Za-z]*", " ", wp)
+            en_only = re.sub(r"\s+", " ", en_only).strip(" :：—-–")
+            patch["writing_prompt"] = (
+                en_only
+                if len(en_only.split()) >= 7
+                else "In 2–3 clear English sentences, summarize the main argument or key takeaway of this passage in your own words."
+            )
+        updated = db.update_passage_full_analysis(passage_id, patch, user_space=space)
+        if updated:
+            passage = updated
+
     return {"passage": passage}
 
 
