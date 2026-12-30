@@ -4652,15 +4652,6 @@ function renderActiveDrill() {
   if ($("#drillPaneTools")) {
     $("#drillPaneTools").classList.toggle("hidden", !showPassage);
   }
-  if ($("#saveDrillDoneBtn")) {
-    $("#saveDrillDoneBtn").classList.toggle("hidden", !state.drill.submitted);
-    if (!state.drill.submitted) {
-      $("#saveDrillDoneBtn").classList.remove("btn-saved");
-      $("#saveDrillDoneBtn").classList.add("btn-warm");
-      $("#saveDrillDoneBtn").textContent = "✓ 已完成并保存";
-      $("#saveDrillDoneBtn").disabled = false;
-    }
-  }
   const submitDrillBtn = $("#drillSubmitBtn");
   if (submitDrillBtn) {
     submitDrillBtn.disabled = Boolean(state.drill.submitted);
@@ -7429,33 +7420,6 @@ function bindEvents() {
   $("#markPassageMasteredBtn")?.addEventListener("click", () =>
     saveDailyPassageCompletion("daily_mastered", $("#markPassageMasteredBtn"))
   );
-  $("#saveDrillDoneBtn")?.addEventListener("click", () => {
-    const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
-    if (!item) return;
-    const qs = item.questions || [];
-    let right = 0;
-    qs.forEach((q, qi) => {
-      if (state.drill.answers[qi] === q.answer) right += 1;
-    });
-    const pct = qs.length ? Math.round((right / qs.length) * 100) : 0;
-    saveCompletionRecord(
-      {
-        module: "exam_drill",
-        item_id: item.id,
-        title: item.title,
-        subtitle: `${item.year_group || ""} · ${item.section_code || item.badge || ""}`.replace(/^\s*·\s*/, ""),
-        score_badge: `${right} / ${qs.length} (${pct}%)`,
-        mastery: pct >= 80 ? "mastered" : "done",
-        note: item.source_note ? item.source_note.slice(0, 80) : "",
-        snapshot: {
-          exam: item.exam || "cet6",
-          skill: item.skill || "listening",
-          drill_id: item.id,
-        },
-      },
-      $("#saveDrillDoneBtn")
-    );
-  });
 }
 
 /* ==================== User Completion Policy, History & Redo Footprint ==================== */
@@ -7608,13 +7572,13 @@ async function loadCompletionHistory(moduleFilter = "all") {
                 ${r.score_badge ? `<span class="badge badge-warm">${esc(r.score_badge)}</span>` : ""}
                 <span class="label-muted">${esc(timeStr)}</span>
               </div>
-              <div class="comp-record-title">${esc(r.title)}</div>
+              <div class="comp-record-title">${renderBilingualTitleHtml(r.title)}</div>
               ${r.subtitle || r.note ? `<div class="comp-record-sub">${esc(r.subtitle || r.note)}</div>` : ""}
             </div>
             <div class="comp-record-actions">
               <button type="button" class="btn btn-xs btn-subtle comp-view-btn" data-cidx="${i}">↗ 查看</button>
               <button type="button" class="btn btn-xs btn-primary comp-redo-btn" data-cidx="${i}">↺ 重做</button>
-              <button type="button" class="icon-btn comp-del-btn" data-crid="${r.id}" title="删除此条记录">✕</button>
+              <button type="button" class="icon-btn comp-del-btn" data-crid="${r.id}" title="彻底删除此条记录">✕</button>
             </div>
           </div>`;
       })
@@ -7630,7 +7594,18 @@ async function loadCompletionHistory(moduleFilter = "all") {
       b.addEventListener("click", async () => {
         const resDel = await api(`/api/completions/${b.dataset.crid}`, { method: "DELETE" });
         if (resDel.stats) updateTopStats(resDel.stats);
-        showToast("已删除该条完成记录");
+        if (resDel.progress && state.currentPassage && state.currentPassage.id === resDel.item_id) {
+          state.currentPassage.progress = resDel.progress;
+          updateStepperDots(resDel.progress);
+          syncDailyCompletionButtons();
+          renderCurrentPassage();
+        }
+        await loadPassages();
+        if (resDel.module === "exam_writing" || resDel.module === "exam_speaking") {
+          loadExamHistory().catch(() => {});
+        }
+        scheduleSilentCloudSync();
+        showToast("已彻底删除该条完成记录");
         loadCompletionHistory(moduleFilter);
       })
     );
@@ -7646,20 +7621,56 @@ async function revisitCompletionRecord(rec, redo = false) {
 
   if (rec.module.startsWith("daily_")) {
     const pid = snap.passage_id || rec.item_id;
-    const step = redo ? "listen" : snap.step || "listen";
+    const modToResetStep = {
+      daily_listen: "listen",
+      daily_read: "read",
+      daily_write: "write",
+      daily_review: "review",
+      daily_mastered: "mastered",
+    };
+    const modToTargetTab = {
+      daily_listen: "listen",
+      daily_read: "read",
+      daily_write: "write",
+      daily_review: "review",
+      daily_mastered: "listen",
+    };
+    const resetStep = modToResetStep[rec.module] || snap.step || "listen";
+    const targetTab = modToTargetTab[rec.module] || snap.step || "listen";
     try {
       if (redo) {
-        const rst = await api(`/api/passages/${encodeURIComponent(pid)}/reset`, { method: "POST" });
+        // Scoped reset: ONLY reset this single module step without touching other steps of the same passage
+        const rst = await api(`/api/passages/${encodeURIComponent(pid)}/reset`, {
+          method: "POST",
+          body: JSON.stringify({ step: resetStep }),
+        });
         if (rst.stats) updateTopStats(rst.stats);
         await loadPassages();
       }
       await selectPassage(pid);
-      switchStep(step);
+      switchStep(targetTab);
       if (redo) {
-        state.listenMode = "blind";
-        $$("#listenModeSwitch .seg-btn").forEach((x) => x.classList.toggle("active", x.dataset.mode === "blind"));
-        renderListenPanel();
-        showToast("↺ 已重置本篇学习状态，开始新一轮盲听精读！");
+        if (targetTab === "listen") {
+          state.listenMode = "blind";
+          state.revealedListenSet = new Set();
+          state.listenQAnswers = {};
+          state.listenQSubmitted = false;
+          state.listenRevealedQStems = new Set();
+          $$("#listenModeSwitch .seg-btn").forEach((x) => x.classList.toggle("active", x.dataset.mode === "blind"));
+          renderListenPanel();
+        } else if (targetTab === "read") {
+          state.expandedSentenceIdx = -1;
+          renderReadPanel();
+        } else if (targetTab === "write") {
+          renderWritePanel();
+        }
+        const labelMap = {
+          listen: "01 精听跟读",
+          read: "02 精读拆句",
+          write: "03 精炼输出",
+          mastered: "整篇读透标记",
+        };
+        showToast(`↺ 已仅重置「${labelMap[resetStep] || resetStep}」，同篇其他板块完成状态不受影响`);
       }
     } catch (err) {
       showToast("无法定位该篇文章（可能已被删除）：" + err.message, 4000);

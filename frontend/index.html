@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v34" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v35" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -363,24 +363,16 @@
 
       <!-- DEDICATED VIEW: Standalone Flashcard Review & Mobile Sync Center -->
       <section class="cards-studio-view hidden" id="cardsStudioView">
-        <div class="ctx-tip-banner hidden" id="tipBannerCards">
-          <span>💡 <strong>卡片复习：</strong>按 Space 翻面，再按 1 / 2 / 3 完成一次复习评分。</span>
-          <button type="button" class="ctx-tip-close" data-dismiss-tip="cards" aria-label="关闭提示">✕</button>
-        </div>
-        <div class="exam-studio-head">
-          <div>
-            <span class="badge badge-accent">SM-2 遗忘曲线 · 全站词库汇总</span>
-            <h2 class="hero-title" style="margin-top:6px;">🗂 卡片复习与随身词库</h2>
-            <p class="hero-subtitle">日常精读、真题刷题、写译精批与口语模拟中划选或收藏的所有表达，统一在此按遗忘曲线科学巩固，并可一键同步到手机随时离线刷卡。</p>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <button class="btn btn-primary" id="openMobileSyncBtn">📱 手机同步 &amp; 扫码刷卡</button>
-            <button class="btn btn-subtle" id="openNewCardBtn">＋ 手动建卡</button>
-            <a class="btn btn-subtle" id="exportAnkiLink" href="/api/cards/export/anki" download>导出 Anki (.tsv)</a>
+        <div class="exam-studio-head exam-studio-head-min cards-studio-head">
+          <h2 class="hero-title">🗂 卡片复习与随身词库</h2>
+          <div class="cards-head-actions">
+            <button class="btn btn-primary" id="openMobileSyncBtn">📱 同步扫码</button>
+            <button class="btn btn-subtle" id="openNewCardBtn">＋ 建卡</button>
+            <a class="btn btn-subtle" id="exportAnkiLink" href="/api/cards/export/anki" download>导出 Anki</a>
           </div>
         </div>
 
-        <div class="desktop-split-grid cards-split-grid" style="margin-top:16px;">
+        <div class="desktop-split-grid cards-split-grid" style="margin-top:14px;">
           <!-- Left Column: Active SM-2 Review Stage -->
           <div class="card-surface split-pane">
             <div class="review-toolbar" style="margin-bottom:12px;">
@@ -389,7 +381,7 @@
                 <button class="seg-btn" data-due="false">全部卡片</button>
               </div>
               <select id="cardTagFilter" class="select-compact" title="按来源标签筛选">
-                <option value="all">全部来源标签</option>
+                <option value="all">全部来源</option>
                 <option value="IELTS">IELTS</option>
                 <option value="CET-6">CET-6</option>
                 <option value="Academic">Academic</option>
@@ -404,18 +396,18 @@
 
             <div id="flashcardStage" class="flashcard-stage"></div>
             <details class="sm2-help-details">
-              <summary>ⓘ 卡片怎么刷？3 秒看懂 SM-2 遗忘曲线（点击展开）</summary>
+              <summary>ⓘ SM-2 遗忘曲线说明</summary>
               <div class="sm2-help-body">
-                每张卡片下方都会<strong>实时预告你选完后多久会再次复习它</strong>：
+                每张卡片下方都会<strong>实时预告下次复习间隔</strong>：
                 <ul>
-                  <li><strong>1 困难（没记住/卡壳）</strong>：重置进度并降低熟悉度，<strong>10 分钟后</strong>立刻重现强化记忆；</li>
-                  <li><strong>2 模糊（犹豫才想起）</strong>：采用保守间隔（如 1天 → 3天 → 温和拉长），趁快忘前帮你稳固一次；</li>
-                  <li><strong>3 轻松（一眼秒认）</strong>：提升熟悉度并指数拉长间隔（如 3天 → 8天 → 20天+），把时间留给生词。</li>
+                  <li><strong>1 困难</strong>：重置进度，<strong>10 分钟后</strong>立刻重现；</li>
+                  <li><strong>2 模糊</strong>：保守间隔（1天 → 3天 → 温和拉长）；</li>
+                  <li><strong>3 轻松</strong>：指数拉长间隔（3天 → 8天 → 20天+）。</li>
                 </ul>
               </div>
             </details>
             <div class="cards-kbd-hint hide-md">
-              键盘效率操作：<kbd>Space</kbd> 翻转卡片 · <kbd>R</kbd> 朗读发音 · 翻面后按 <kbd>1</kbd> 困难 / <kbd>2</kbd> 模糊 / <kbd>3</kbd> 轻松
+              快捷键：<kbd>Space</kbd> 翻面 · <kbd>R</kbd> 朗读 · <kbd>1</kbd> 困难 / <kbd>2</kbd> 模糊 / <kbd>3</kbd> 轻松
             </div>
           </div>
 
@@ -426,7 +418,7 @@
                 <strong style="font-size:15px;">全站已沉淀词卡</strong>
                 <span class="label-muted" id="cardCountLabel" style="margin-left:8px;">共 0 张</span>
               </div>
-              <input id="cardSearchInput" class="input-field" style="max-width:210px;padding:6px 10px;font-size:13px;" placeholder="搜索英文、释义或例句…" />
+              <input id="cardSearchInput" class="input-field cards-search-input" placeholder="搜索英文、释义或例句…" />
             </div>
             <div id="cardLibraryList" class="card-library-list" style="margin-top:10px;"></div>
           </div>
@@ -600,10 +592,7 @@
                 <div id="drillQuestionsList" class="drill-questions-list"></div>
                 <div class="editor-actions" style="margin-top:16px;">
                   <button class="btn btn-subtle" id="drillResetBtn">↺ 清空重做</button>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                    <button type="button" class="btn btn-warm completion-save-btn hidden" id="saveDrillDoneBtn">✓ 已完成并保存</button>
-                    <button class="btn btn-primary" id="drillSubmitBtn">✅ 核验答案</button>
-                  </div>
+                  <button class="btn btn-primary" id="drillSubmitBtn">✅ 核验答案</button>
                 </div>
               </div>
             </div>
@@ -1505,6 +1494,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261230v34"></script>
+  <script src="/static/app.js?v=20261230v35"></script>
 </body>
 </html>

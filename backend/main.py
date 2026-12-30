@@ -244,11 +244,16 @@ class CloudCardSyncPayload(BaseModel):
     cloud_base_url: str = "https://nh-english.onrender.com"
 
 
+class PassageResetPayload(BaseModel):
+    step: str = Field(default="all")
+
+
 class SpaceSyncPayload(BaseModel):
     sync_code: str = Field(..., min_length=2, max_length=40)
     passages: list[dict[str, Any]] = Field(default_factory=list)
     study_progress: list[dict[str, Any]] = Field(default_factory=list)
     completions: list[dict[str, Any]] = Field(default_factory=list)
+    deleted_completions: list[Any] = Field(default_factory=list)
     cards: list[dict[str, Any]] = Field(default_factory=list)
     books: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -596,11 +601,13 @@ def api_update_progress(
 @app.post("/api/passages/{passage_id}/reset")
 def api_reset_passage_progress(
     passage_id: str,
+    payload: PassageResetPayload | None = None,
     x_user_space: str | None = Header(default="default"),
 ) -> dict[str, Any]:
     space = db.sanitize_space(x_user_space)
-    progress = db.reset_passage_progress(passage_id, user_space=space)
-    return {"progress": progress, "stats": db.get_stats(user_space=space)}
+    step = (payload.step if payload else "all") or "all"
+    progress = db.reset_passage_progress(passage_id, step=step, user_space=space)
+    return {"progress": progress, "step": step, "stats": db.get_stats(user_space=space)}
 
 
 @app.get("/api/completions")
@@ -643,10 +650,16 @@ def api_delete_completion(
     x_user_space: str | None = Header(default="default"),
 ) -> dict[str, Any]:
     space = db.sanitize_space(x_user_space)
-    ok = db.delete_completion_record(record_id, user_space=space)
-    if not ok:
+    res = db.delete_completion_record(record_id, user_space=space)
+    if not res:
         raise HTTPException(status_code=404, detail="Completion record not found")
-    return {"deleted": True, "stats": db.get_stats(user_space=space)}
+    return {
+        "deleted": True,
+        "module": res.get("module", ""),
+        "item_id": res.get("item_id", ""),
+        "progress": res.get("progress"),
+        "stats": db.get_stats(user_space=space),
+    }
 
 
 @app.post("/api/passages/{passage_id}/deconstruct")
@@ -1037,6 +1050,7 @@ def api_sync_space(payload: SpaceSyncPayload) -> dict[str, Any]:
             "passages": payload.passages,
             "study_progress": payload.study_progress,
             "completions": payload.completions,
+            "deleted_completions": payload.deleted_completions,
             "cards": payload.cards,
             "books": payload.books,
         },
@@ -1072,6 +1086,7 @@ async def api_cloud_sync_space(
                     "passages": local_snap["passages"],
                     "study_progress": local_snap["study_progress"],
                     "completions": local_snap["completions"],
+                    "deleted_completions": local_snap.get("deleted_completions") or [],
                     "cards": local_snap["cards"],
                     "books": local_snap.get("books") or [],
                 },

@@ -272,6 +272,18 @@ def init_db() -> None:
 
     cur.execute(
         """
+        CREATE TABLE IF NOT EXISTS deleted_tombstones (
+            user_space TEXT NOT NULL DEFAULT 'default',
+            entity_type TEXT NOT NULL,
+            entity_key TEXT NOT NULL,
+            deleted_at TEXT NOT NULL,
+            PRIMARY KEY (user_space, entity_type, entity_key)
+        )
+        """
+    )
+
+    cur.execute(
+        """
         CREATE TABLE IF NOT EXISTS user_books (
             id TEXT PRIMARY KEY,
             user_space TEXT NOT NULL DEFAULT 'default',
@@ -693,8 +705,54 @@ def update_progress(passage_id: str, step: str, done: bool = True, user_space: s
     }
 
 
-def reset_passage_progress(passage_id: str, user_space: str = "default") -> dict[str, bool]:
-    """Reset a passage's 4-step checkboxes and mastered flag so user can redo it fresh."""
+_DAILY_MODULE_COL_MAP = {
+    "daily_listen": "step_listen",
+    "daily_read": "step_read",
+    "daily_write": "step_write",
+    "daily_review": "step_review",
+    "daily_mastered": "mastered",
+}
+
+
+def _completion_natural_key(module: str, item_id: str, completed_at: str, title: str, score_badge: str) -> str:
+    return json.dumps(
+        [
+            str(module or ""),
+            str(item_id or ""),
+            str(completed_at or ""),
+            str(title or ""),
+            str(score_badge or ""),
+        ],
+        ensure_ascii=False,
+    )
+
+
+def _read_passage_progress_row(cur: sqlite3.Cursor, space: str, passage_id: str) -> dict[str, bool]:
+    row = cur.execute(
+        "SELECT * FROM study_progress_v2 WHERE user_space = ? AND passage_id = ?",
+        (space, passage_id),
+    ).fetchone()
+    if not row:
+        return {"listen": False, "read": False, "write": False, "review": False, "mastered": False}
+    return {
+        "listen": bool(row["step_listen"]),
+        "read": bool(row["step_read"]),
+        "write": bool(row["step_write"]),
+        "review": bool(row["step_review"]),
+        "mastered": bool(row["mastered"]) if "mastered" in row.keys() else False,
+    }
+
+
+def reset_passage_progress(
+    passage_id: str,
+    step: str = "all",
+    user_space: str = "default",
+) -> dict[str, bool]:
+    """
+    Reset a passage's progress scoped to a single module step ('listen', 'read', 'write', 'review', 'mastered')
+    so redoing one module NEVER clears other completed steps of the same passage.
+    Passing step='all' resets all 4 steps and mastered flag.
+    """
     space = sanitize_space(user_space)
     conn = get_conn()
     cur = conn.cursor()
@@ -703,17 +761,31 @@ def reset_passage_progress(passage_id: str, user_space: str = "default") -> dict
         "INSERT OR IGNORE INTO study_progress_v2 (user_space, passage_id, updated_at) VALUES (?, ?, ?)",
         (space, passage_id, now),
     )
-    cur.execute(
-        """
-        UPDATE study_progress_v2
-        SET step_listen = 0, step_read = 0, step_write = 0, step_review = 0, mastered = 0, updated_at = ?
-        WHERE user_space = ? AND passage_id = ?
-        """,
-        (now, space, passage_id),
-    )
+    step_col = {
+        "listen": "step_listen",
+        "read": "step_read",
+        "write": "step_write",
+        "review": "step_review",
+        "mastered": "mastered",
+    }.get((step or "all").strip().lower())
+    if step_col:
+        cur.execute(
+            f"UPDATE study_progress_v2 SET {step_col} = 0, updated_at = ? WHERE user_space = ? AND passage_id = ?",
+            (now, space, passage_id),
+        )
+    else:
+        cur.execute(
+            """
+            UPDATE study_progress_v2
+            SET step_listen = 0, step_read = 0, step_write = 0, step_review = 0, mastered = 0, updated_at = ?
+            WHERE user_space = ? AND passage_id = ?
+            """,
+            (now, space, passage_id),
+        )
+    progress = _read_passage_progress_row(cur, space, passage_id)
     conn.commit()
     conn.close()
-    return {"listen": False, "read": False, "write": False, "review": False, "mastered": False}
+    return progress
 
 
 def save_completion_record(
@@ -816,6 +888,13 @@ def _sync_missing_exam_records_to_completions(cur: sqlite3.Cursor, space: str) -
             (space,),
         ).fetchall()
     }
+    deleted_examrec_ids = {
+        r["entity_key"]
+        for r in cur.execute(
+            "SELECT entity_key FROM deleted_tombstones WHERE user_space = ? AND entity_type = 'examrec'",
+            (space,),
+        ).fetchall()
+    }
     mode_labels = {
         "ielts_writing": "雅思写作",
         "cet6_writing": "六级写作",
@@ -825,7 +904,7 @@ def _sync_missing_exam_records_to_completions(cur: sqlite3.Cursor, space: str) -
     inserted = False
     for r in rows:
         item_key = f"examrec_{r['id']}"
-        if item_key in existing_ids:
+        if item_key in existing_ids or item_key in deleted_examrec_ids:
             continue
         try:
             fb = json.loads(r["feedback_json"] or "{}")
@@ -927,18 +1006,86 @@ def list_completion_records(
     }
 
 
-def delete_completion_record(record_id: int, user_space: str = "default") -> bool:
+def delete_completion_record(record_id: int, user_space: str = "default") -> dict[str, Any] | None:
+    """
+    Permanently delete a completion record:
+    1. Write tombstones so neither exam_practice_records backfill nor cloud sync can ever resurrect it.
+    2. If the deleted record came from exam_practice_records (examrec_<id>), also delete that linked row.
+    3. If the deleted record is a daily_* step and no other completion record remains for the same
+       (passage, module), revert ONLY that module's progress flag in study_progress_v2 without touching
+       other steps of the same passage.
+    """
     space = sanitize_space(user_space)
     conn = get_conn()
     cur = conn.cursor()
+    row = cur.execute(
+        "SELECT * FROM completion_records WHERE id = ? AND user_space = ?",
+        (record_id, space),
+    ).fetchone()
+    if not row:
+        conn.close()
+        return None
+
+    now = datetime.now().isoformat(timespec="seconds")
+    module = str(row["module"] or "")
+    item_id = str(row["item_id"] or "")
+    completed_at = str(row["completed_at"] or "")
+    title = str(row["title"] or "")
+    score_badge = str(row["score_badge"] or "")
+    nat_key = _completion_natural_key(module, item_id, completed_at, title, score_badge)
+
+    # 1. Persist tombstones so deletion is permanent across sync and backfill
+    cur.execute(
+        """
+        INSERT OR REPLACE INTO deleted_tombstones (user_space, entity_type, entity_key, deleted_at)
+        VALUES (?, 'completion', ?, ?)
+        """,
+        (space, nat_key, now),
+    )
+    if item_id.startswith("examrec_"):
+        cur.execute(
+            """
+            INSERT OR REPLACE INTO deleted_tombstones (user_space, entity_type, entity_key, deleted_at)
+            VALUES (?, 'examrec', ?, ?)
+            """,
+            (space, item_id, now),
+        )
+        raw_eid = item_id[len("examrec_") :]
+        if raw_eid.isdigit():
+            cur.execute(
+                "DELETE FROM exam_practice_records WHERE id = ? AND user_space = ?",
+                (int(raw_eid), space),
+            )
+
+    # 2. Delete the completion row itself
     cur.execute(
         "DELETE FROM completion_records WHERE id = ? AND user_space = ?",
         (record_id, space),
     )
-    ok = cur.rowcount > 0
+
+    # 3. Revert ONLY the deleted module's completion flag if no other footprint remains for that (item_id, module)
+    updated_progress: dict[str, bool] | None = None
+    col = _DAILY_MODULE_COL_MAP.get(module)
+    if col and item_id:
+        remaining = cur.execute(
+            "SELECT COUNT(*) FROM completion_records WHERE user_space = ? AND module = ? AND item_id = ?",
+            (space, module, item_id),
+        ).fetchone()[0]
+        if remaining == 0:
+            cur.execute(
+                f"UPDATE study_progress_v2 SET {col} = 0, updated_at = ? WHERE user_space = ? AND passage_id = ?",
+                (now, space, item_id),
+            )
+        updated_progress = _read_passage_progress_row(cur, space, item_id)
+
     conn.commit()
     conn.close()
-    return ok
+    return {
+        "deleted": True,
+        "module": module,
+        "item_id": item_id,
+        "progress": updated_progress,
+    }
 
 
 def save_writing_submission(
@@ -1777,12 +1924,23 @@ def export_space_snapshot(user_space: str = "default") -> dict[str, Any]:
 
     books = _export_books_for_sync(cur, space)
 
+    tomb_rows = cur.execute(
+        "SELECT entity_key, deleted_at FROM deleted_tombstones WHERE user_space = ? AND entity_type = 'completion'",
+        (space,),
+    ).fetchall()
+    deleted_completions = [
+        {"key": str(r["entity_key"] or ""), "deleted_at": str(r["deleted_at"] or "")}
+        for r in tomb_rows
+        if r["entity_key"]
+    ]
+
     conn.close()
     return {
         "user_space": space,
         "passages": passages,
         "study_progress": study_progress,
         "completions": completions,
+        "deleted_completions": deleted_completions,
         "cards": cards,
         "books": books,
     }
@@ -2063,16 +2221,63 @@ def merge_space_snapshot(incoming: dict[str, Any], user_space: str = "default") 
                 )
                 progress_updated += 1
 
-    # 4. Merge completion_records idempotently by natural key
+    # 4. Merge completion deletion tombstones first so deleted footprints NEVER resurrect across sync
+    tombstone_keys: set[str] = {
+        str(r["entity_key"] or "")
+        for r in cur.execute(
+            "SELECT entity_key FROM deleted_tombstones WHERE user_space = ? AND entity_type = 'completion'",
+            (space,),
+        ).fetchall()
+        if r["entity_key"]
+    }
+    for raw_tomb in incoming.get("deleted_completions") or []:
+        if isinstance(raw_tomb, str):
+            t_key = raw_tomb.strip()
+            t_at = now_iso
+        elif isinstance(raw_tomb, dict):
+            t_key = str(raw_tomb.get("key") or "").strip()
+            t_at = str(raw_tomb.get("deleted_at") or now_iso).strip() or now_iso
+        else:
+            continue
+        if not t_key:
+            continue
+        tombstone_keys.add(t_key)
+        cur.execute(
+            """
+            INSERT OR REPLACE INTO deleted_tombstones (user_space, entity_type, entity_key, deleted_at)
+            VALUES (?, 'completion', ?, ?)
+            """,
+            (space, t_key, t_at),
+        )
+
+    # Purge any local completion_records matching tombstones and revert only affected daily step flags if emptied
+    if tombstone_keys:
+        affected_daily: set[tuple[str, str]] = set()
+        for r in cur.execute(
+            "SELECT id, module, item_id, completed_at, title, score_badge FROM completion_records WHERE user_space = ?",
+            (space,),
+        ).fetchall():
+            rk = _completion_natural_key(r["module"], r["item_id"], r["completed_at"], r["title"], r["score_badge"])
+            if rk in tombstone_keys:
+                cur.execute("DELETE FROM completion_records WHERE id = ? AND user_space = ?", (r["id"], space))
+                if r["module"] in _DAILY_MODULE_COL_MAP and r["item_id"]:
+                    affected_daily.add((str(r["module"]), str(r["item_id"])))
+        for mod_name, pid_val in affected_daily:
+            rem = cur.execute(
+                "SELECT COUNT(*) FROM completion_records WHERE user_space = ? AND module = ? AND item_id = ?",
+                (space, mod_name, pid_val),
+            ).fetchone()[0]
+            if rem == 0:
+                col_name = _DAILY_MODULE_COL_MAP[mod_name]
+                cur.execute(
+                    f"UPDATE study_progress_v2 SET {col_name} = 0, updated_at = ? WHERE user_space = ? AND passage_id = ?",
+                    (now_iso, space, pid_val),
+                )
+
+    # 4b. Merge completion_records idempotently by natural key (skipping any tombstoned records)
     completions_added = 0
     existing_comp_keys = {
-        (
-            str(r["module"] or ""),
-            str(r["item_id"] or ""),
-            str(r["completed_at"] or ""),
-            str(r["title"] or ""),
-            str(r["score_badge"] or ""),
-        )
+        _completion_natural_key(r["module"], r["item_id"], r["completed_at"], r["title"], r["score_badge"])
         for r in cur.execute(
             "SELECT module, item_id, completed_at, title, score_badge FROM completion_records WHERE user_space = ?",
             (space,),
@@ -2102,8 +2307,8 @@ def merge_space_snapshot(incoming: dict[str, Any], user_space: str = "default") 
             snap = dict(snap)
             snap["passage_id"] = id_remap[snap["passage_id"]]
 
-        dedup_key = (module, item_id, completed_at, title, score_badge)
-        if dedup_key in existing_comp_keys:
+        dedup_key = _completion_natural_key(module, item_id, completed_at, title, score_badge)
+        if dedup_key in existing_comp_keys or dedup_key in tombstone_keys:
             continue
         cur.execute(
             """
@@ -2140,6 +2345,7 @@ def merge_space_snapshot(incoming: dict[str, Any], user_space: str = "default") 
         "passages": snapshot["passages"],
         "study_progress": snapshot["study_progress"],
         "completions": snapshot["completions"],
+        "deleted_completions": snapshot.get("deleted_completions") or [],
         "cards": snapshot["cards"],
         "books": snapshot["books"],
         "summary": {
