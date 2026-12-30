@@ -583,17 +583,27 @@ html, body {
 
 /* CET-6 Section A Banked Cloze (短文选词) & Section B Paragraph Matching (段落匹配) */
 .word-bank-box {
-  padding: 12px 14px;
+  padding: 11px 12px;
   border-radius: 10px;
-  background: var(--surface-alt);
+  background: var(--bg-soft);
   border: 1px solid var(--border);
-  margin-bottom: 14px;
+  margin-bottom: 12px;
+}
+.word-bank-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 .word-bank-title {
   font-size: 12.5px;
   font-weight: 700;
   color: var(--accent);
-  margin-bottom: 8px;
+}
+.word-bank-active-hint {
+  font-size: 11.5px;
+  color: var(--ink-muted);
 }
 .word-bank-grid {
   display: grid;
@@ -610,15 +620,97 @@ html, body {
   border-radius: 7px;
   background: var(--surface);
   border: 1px solid var(--border);
-  font-size: 12.5px;
-  font-family: var(--mono);
+  font-size: 12px;
+  font-family: var(--sans);
   color: var(--ink);
-  transition: opacity 0.15s ease, border-color 0.15s ease;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: opacity 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.word-bank-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 .word-bank-chip.used {
   opacity: 0.45;
   text-decoration: line-through;
   background: var(--bg);
+}
+.word-bank-chip:disabled {
+  cursor: default;
+}
+.cloze-answer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 520px) {
+  .cloze-answer-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.cloze-slot-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.cloze-slot-row.active-slot {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.cloze-slot-row.correct {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.cloze-slot-row.wrong {
+  border-color: var(--danger);
+  background: rgba(166, 59, 76, 0.08);
+}
+.cloze-slot-num {
+  flex-shrink: 0;
+  min-width: 26px;
+  height: 24px;
+  border-radius: 6px;
+  border: none;
+  background: var(--surface);
+  color: var(--accent);
+  font-family: var(--serif);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.cloze-slot-row.active-slot .cloze-slot-num {
+  background: var(--accent);
+  color: #fff;
+}
+.cloze-explain-list {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cloze-explain-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+.cloze-explain-item strong {
+  color: var(--ink);
 }
 .cloze-inline-blank {
   display: inline-block;
@@ -631,6 +723,12 @@ html, body {
   font-size: 13px;
   font-weight: 700;
   border: 1px dashed var(--accent);
+  cursor: pointer;
+  transition: box-shadow 0.14s ease, border-color 0.14s ease;
+}
+.cloze-inline-blank.active-blank {
+  border-style: solid;
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .cloze-inline-blank.filled {
   border-style: solid;
@@ -647,17 +745,23 @@ html, body {
 }
 .drill-cloze-select {
   width: 100%;
-  padding: 8px 10px;
-  border-radius: 8px;
+  min-width: 0;
+  flex: 1;
+  padding: 5px 8px;
+  border-radius: 7px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-family: var(--sans);
+  outline: none;
+}
+.drill-cloze-select:focus {
+  border-color: var(--accent);
 }
 .drill-cloze-select.correct {
   border-color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--surface);
   color: var(--accent);
   font-weight: 600;
 }
@@ -3312,8 +3416,30 @@ html, body {
   color: var(--ink-muted);
   user-select: none;
 }
+.font-step-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  line-height: 1;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.font-step-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--border);
+}
+.font-step-btn:active {
+  transform: scale(0.94);
+}
 .font-slider-edge-lg {
-  font-size: 14px;
+  font-size: 13.5px;
 }
 .font-size-slider {
   width: 86px;

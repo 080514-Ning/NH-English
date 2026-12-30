@@ -4598,6 +4598,7 @@ function selectDrillSet(drillId, scrollIntoView = false) {
   state.drill.includeQuestions = item.exam === "cet6";
   state.drill.blindStemMode = item.exam === "cet6";
   state.drill.revealedStems = new Set();
+  state.drill.activeClozeIdx = 0;
   if ($("#drillHubView")) $("#drillHubView").classList.add("hidden");
   renderActiveDrill();
   completeStarterTask("exam");
@@ -4684,24 +4685,20 @@ function renderActiveDrill() {
   }
 
   // Left Pane Passage Rendering (3 authentic formats)
+  const extractClozeNum = (q, fallbackIdx) => {
+    const s = String(q?.q || "");
+    const m =
+      s.match(/第\s*(\d+)\s*空/) ||
+      s.match(/_{2,}\s*\((\d+)\)\s*_{2,}/) ||
+      s.match(/^\s*(?:Q(?:uestion)?\s*)?(\d+)\b/i);
+    return m ? m[1] : String(fallbackIdx + 1);
+  };
   if (dtype === "banked_cloze") {
     const wordBank = item.word_bank || (qs[0]?.options || []);
-    const usedSet = new Set(Object.values(state.drill.answers).filter((v) => v !== undefined && v !== null));
-    const bankHtml = `
-      <div class="word-bank-box">
-        <div class="word-bank-title">🗂 候选词库（15 选 10）</div>
-        <div class="word-bank-grid">
-          ${wordBank
-            .map((w, wi) => {
-              const { letter, word } = splitWordBankEntry(w);
-              return `<div class="word-bank-chip ${usedSet.has(wi) ? "used" : ""}">${letter ? `<span class="wb-letter">${esc(letter)}</span> ` : ""}<span class="wb-word">${esc(word)}</span></div>`;
-            })
-            .join("")}
-        </div>
-      </div>`;
+    const activeIdx = Math.max(0, Math.min(qs.length - 1, Number(state.drill.activeClozeIdx || 0)));
     let passageHtml = esc(item.passage_text || "").replace(/\n\n+/g, "<br/><br/>").replace(/\n/g, "<br/>");
     passageHtml = passageHtml.replace(/_{2,}\((\d+)\)_{2,}/g, (_, numStr) => {
-      const qIdx = qs.findIndex((q) => (q.q || "").includes(numStr));
+      const qIdx = qs.findIndex((q, i) => extractClozeNum(q, i) === numStr);
       const picked = qIdx >= 0 ? state.drill.answers[qIdx] : undefined;
       const pickedRaw = picked !== undefined && wordBank[picked] ? wordBank[picked] : "";
       const pickedWord = pickedRaw ? splitWordBankEntry(pickedRaw).word : "";
@@ -4710,18 +4707,20 @@ function renderActiveDrill() {
       const ansWord = ansRaw ? splitWordBankEntry(ansRaw).word : "";
 
       let cls = "cloze-inline-blank";
+      if (!state.drill.submitted && qIdx === activeIdx) cls += " active-blank";
       if (picked !== undefined || state.drill.submitted) cls += " filled";
       if (state.drill.submitted && qIdx >= 0) {
         const isRight = picked === ansIdx;
         cls += isRight ? " correct" : " wrong";
         if (isRight) {
-          return `<span class="${cls}"><span class="blank-num">[${esc(numStr)}]</span> <span class="blank-ans">${esc(ansWord || pickedWord)}</span></span>`;
+          return `<span class="${cls}" data-blank-focus="${qIdx}"><span class="blank-num">[${esc(numStr)}]</span> <span class="blank-ans">${esc(ansWord || pickedWord)}</span></span>`;
         }
-        return `<span class="${cls}"><span class="blank-num">[${esc(numStr)}] ${pickedWord ? `<del>${esc(pickedWord)}</del> → ` : ""}</span><span class="blank-ans">${esc(ansWord || "___")}</span></span>`;
+        return `<span class="${cls}" data-blank-focus="${qIdx}"><span class="blank-num">[${esc(numStr)}] ${pickedWord ? `<del>${esc(pickedWord)}</del> → ` : ""}</span><span class="blank-ans">${esc(ansWord || "___")}</span></span>`;
       }
-      return `<span class="${cls}"><span class="blank-num">[${esc(numStr)}]</span> ${pickedWord ? `<span class="blank-ans">${esc(pickedWord)}</span>` : "___"}</span>`;
+      return `<span class="${cls}" data-blank-focus="${qIdx}" title="点击定位右侧第 ${esc(numStr)} 空"><span class="blank-num">[${esc(numStr)}]</span> ${pickedWord ? `<span class="blank-ans">${esc(pickedWord)}</span>` : "___"}</span>`;
     });
-    pBox.innerHTML = bankHtml + `<div class="cloze-passage-body">${passageHtml}</div>`;
+    // Keep Left Pane purely for clean passage text (word bank moved to Right Pane top)
+    pBox.innerHTML = `<div class="cloze-passage-body">${passageHtml}</div>`;
   } else if (dtype === "para_matching") {
     const blocks = (item.passage_text || "")
       .split(/\n\n+/)
@@ -4743,37 +4742,130 @@ function renderActiveDrill() {
   // Right Pane Questions Rendering (3 authentic formats)
   if (dtype === "banked_cloze") {
     const wordBank = item.word_bank || (qs[0]?.options || []);
-    $("#drillQuestionsList").innerHTML = qs
-      .map((q, qi) => {
-        const picked = state.drill.answers[qi];
-        const opts = q.options && q.options.length ? q.options : wordBank;
-        let selCls = "drill-cloze-select";
-        if (state.drill.submitted) {
-          selCls += picked === q.answer ? " correct" : " wrong";
-        }
-        const expHtml = state.drill.submitted
-          ? `<div class="drill-explain-box"><strong>${picked === q.answer ? "✓ 回答正确" : "✗ 正确答案：" + esc(opts[q.answer] || "")}</strong><br/>${esc(q.explanation || "")}</div>`
-          : "";
-        return `
-          <div class="drill-q-card">
-            <div class="drill-q-stem">${esc(q.q)}</div>
-            <select class="${selCls}" data-cloze-qi="${qi}" ${state.drill.submitted ? "disabled" : ""}>
-              <option value="">-- 请选择该空对应单词（A–O） --</option>
-              ${opts
-                .map((opt, oi) => `<option value="${oi}" ${picked === oi ? "selected" : ""}>${esc(opt)}</option>`)
-                .join("")}
-            </select>
-            ${expHtml}
-          </div>`;
-      })
-      .join("");
+    const usedSet = new Set(Object.values(state.drill.answers).filter((v) => v !== undefined && v !== null));
+    const activeIdx = Math.max(0, Math.min(qs.length - 1, Number(state.drill.activeClozeIdx || 0)));
+    const getBlankNum = (q, qi) => extractClozeNum(q, qi);
+    const activeNum = qs[activeIdx] ? getBlankNum(qs[activeIdx], activeIdx) : "";
 
+    const bankHtml = `
+      <div class="word-bank-box">
+        <div class="word-bank-head">
+          <span class="word-bank-title">🗂 候选词库（15 选 10）</span>
+          ${!state.drill.submitted && activeNum ? `<span class="word-bank-active-hint">点词填入第 <strong>${esc(activeNum)}</strong> 空</span>` : ""}
+        </div>
+        <div class="word-bank-grid">
+          ${wordBank
+            .map((w, wi) => {
+              const { letter, word } = splitWordBankEntry(w);
+              return `<button type="button" class="word-bank-chip ${usedSet.has(wi) ? "used" : ""}" data-wb-pick="${wi}" ${state.drill.submitted ? "disabled" : ""}>${letter ? `<span class="wb-letter">${esc(letter)}</span> ` : ""}<span class="wb-word">${esc(word)}</span></button>`;
+            })
+            .join("")}
+        </div>
+      </div>`;
+
+    const slotsHtml = `
+      <div class="cloze-answer-grid">
+        ${qs
+          .map((q, qi) => {
+            const num = getBlankNum(q, qi);
+            const picked = state.drill.answers[qi];
+            const opts = q.options && q.options.length ? q.options : wordBank;
+            let rowCls = "cloze-slot-row";
+            let selCls = "drill-cloze-select";
+            if (!state.drill.submitted && qi === activeIdx) rowCls += " active-slot";
+            if (state.drill.submitted) {
+              const isOk = picked === q.answer;
+              rowCls += isOk ? " correct" : " wrong";
+              selCls += isOk ? " correct" : " wrong";
+            }
+            return `
+              <div class="${rowCls}" data-slot-qi="${qi}">
+                <button type="button" class="cloze-slot-num" data-slot-focus="${qi}" title="选中第 ${esc(num)} 空">${esc(num)}</button>
+                <select class="${selCls}" data-cloze-qi="${qi}" aria-label="第 ${esc(num)} 空选项" ${state.drill.submitted ? "disabled" : ""}>
+                  <option value="">— 选择 —</option>
+                  ${opts
+                    .map((opt, oi) => `<option value="${oi}" ${picked === oi ? "selected" : ""}>${esc(opt)}</option>`)
+                    .join("")}
+                </select>
+              </div>`;
+          })
+          .join("")}
+      </div>`;
+
+    const explainHtml = state.drill.submitted
+      ? `<div class="cloze-explain-list">
+          ${qs
+            .map((q, qi) => {
+              const num = getBlankNum(q, qi);
+              const picked = state.drill.answers[qi];
+              const opts = q.options && q.options.length ? q.options : wordBank;
+              const isOk = picked === q.answer;
+              return `
+                <div class="cloze-explain-item">
+                  <strong>[${esc(num)}] ${isOk ? "✓ " + esc(opts[q.answer] || "") : "✗ 正确：" + esc(opts[q.answer] || "")}</strong>
+                  ${q.explanation ? ` — ${esc(q.explanation)}` : ""}
+                </div>`;
+            })
+            .join("")}
+        </div>`
+      : "";
+
+    $("#drillQuestionsList").innerHTML = bankHtml + slotsHtml + explainHtml;
+
+    const advanceToNextEmpty = (fromIdx) => {
+      for (let k = fromIdx + 1; k < qs.length; k++) {
+        if (state.drill.answers[k] === undefined) {
+          state.drill.activeClozeIdx = k;
+          return;
+        }
+      }
+      for (let k = 0; k < fromIdx; k++) {
+        if (state.drill.answers[k] === undefined) {
+          state.drill.activeClozeIdx = k;
+          return;
+        }
+      }
+    };
+
+    $$("[data-blank-focus]").forEach((el) => {
+      el.addEventListener("click", () => {
+        if (state.drill.submitted) return;
+        const qi = Number(el.dataset.blankFocus);
+        if (!Number.isNaN(qi) && qi >= 0) {
+          state.drill.activeClozeIdx = qi;
+          renderActiveDrill();
+        }
+      });
+    });
+    $$("[data-slot-focus]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (state.drill.submitted) return;
+        state.drill.activeClozeIdx = Number(btn.dataset.slotFocus);
+        renderActiveDrill();
+      });
+    });
+    $$("[data-wb-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (state.drill.submitted) return;
+        const wi = Number(btn.dataset.wbPick);
+        const targetQi = Math.max(0, Math.min(qs.length - 1, Number(state.drill.activeClozeIdx || 0)));
+        state.drill.answers[targetQi] = wi;
+        advanceToNextEmpty(targetQi);
+        renderActiveDrill();
+      });
+    });
     $$("[data-cloze-qi]").forEach((sel) => {
+      sel.addEventListener("focus", () => {
+        state.drill.activeClozeIdx = Number(sel.dataset.clozeQi);
+      });
       sel.addEventListener("change", () => {
         if (state.drill.submitted) return;
         const qi = Number(sel.dataset.clozeQi);
         if (sel.value === "") delete state.drill.answers[qi];
-        else state.drill.answers[qi] = Number(sel.value);
+        else {
+          state.drill.answers[qi] = Number(sel.value);
+          advanceToNextEmpty(qi);
+        }
         renderActiveDrill();
       });
     });
@@ -6057,10 +6149,17 @@ function bindEvents() {
     });
   });
 
-  // Synchronized Reading Font Size Sliders (Step 02, Exam Drill, and Settings Menu)
+  // Synchronized Reading Font Size Sliders & Clickable A- / A+ Step Buttons
   $$("[data-font-slider]").forEach((inp) => {
     inp.addEventListener("input", (e) => {
       applyReaderFontSize(e.target.value, true);
+    });
+  });
+  $$("[data-font-step]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const delta = Number(btn.dataset.fontStep) || 0;
+      const next = Math.max(14, Math.min(24, Number(state.readerFontSize || 17) + delta));
+      applyReaderFontSize(next, true);
     });
   });
 
@@ -8827,6 +8926,18 @@ function bindBookLibraryEvents() {
     if (state.books.readingMode === "page") {
       requestAnimationFrame(() => recomputeBookPagination(keepProg));
     }
+  });
+  $$("[data-book-font-step]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const keepProg = state.books.currentProgress;
+      const delta = Number(btn.dataset.bookFontStep) || 0;
+      state.books.fontSize = Math.max(14, Math.min(24, Number(state.books.fontSize || 18) + delta));
+      localStorage.setItem("nh_book_font_size", String(state.books.fontSize));
+      applyBookTypography();
+      if (state.books.readingMode === "page") {
+        requestAnimationFrame(() => recomputeBookPagination(keepProg));
+      }
+    });
   });
 
   $("#bookLineHeightGroup")?.addEventListener("click", (e) => {

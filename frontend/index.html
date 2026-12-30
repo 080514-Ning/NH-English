@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v35" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v37" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -92,9 +92,9 @@
               <span class="um-cur-palette" data-font-size-val>17px</span>
             </div>
             <div class="font-slider-wrap">
-              <span class="font-slider-edge">A-</span>
+              <button type="button" class="font-slider-edge font-step-btn" data-font-step="-1" title="缩小字号 (-1px)" aria-label="缩小文章字号">A-</button>
               <input type="range" class="font-size-slider" data-font-slider min="14" max="24" step="1" value="17" aria-label="调整文章字体大小" />
-              <span class="font-slider-edge font-slider-edge-lg">A+</span>
+              <button type="button" class="font-slider-edge font-slider-edge-lg font-step-btn" data-font-step="1" title="放大字号 (+1px)" aria-label="放大文章字号">A+</button>
             </div>
           </div>
           <div class="um-section">
@@ -259,10 +259,10 @@
             </label>
             <button class="btn btn-xs btn-subtle hidden" id="resetBlindBtn">↺ 恢复盲听</button>
             <button class="btn btn-xs btn-subtle hidden" id="checkClozeBtn">核对挖空</button>
-            <div id="listenFontSliderWrap" class="font-slider-inline hidden" title="拖动调整精听原文与释义字号">
-              <span class="font-slider-edge">A-</span>
+            <div id="listenFontSliderWrap" class="font-slider-inline hidden" title="调整精听原文与释义字号">
+              <button type="button" class="font-slider-edge font-step-btn" data-font-step="-1" title="缩小字号 (-1px)" aria-label="缩小精听字号">A-</button>
               <input type="range" class="font-size-slider" data-font-slider min="14" max="24" step="1" value="17" aria-label="调整精听字号" />
-              <span class="font-slider-edge font-slider-edge-lg">A+</span>
+              <button type="button" class="font-slider-edge font-slider-edge-lg font-step-btn" data-font-step="1" title="放大字号 (+1px)" aria-label="放大精听字号">A+</button>
               <span class="font-slider-val" data-font-size-val>17px</span>
             </div>
           </div>
@@ -286,10 +286,10 @@
       <section class="step-panel hidden" id="panel-read">
         <div class="read-hint-bar read-hint-bar-min">
           <div class="read-tools-right">
-            <div class="font-slider-inline" title="拖动调整阅读文章字体大小">
-              <span class="font-slider-edge">A-</span>
+            <div class="font-slider-inline" title="调整阅读文章字体大小">
+              <button type="button" class="font-slider-edge font-step-btn" data-font-step="-1" title="缩小字号 (-1px)" aria-label="缩小阅读字号">A-</button>
               <input type="range" class="font-size-slider" data-font-slider min="14" max="24" step="1" value="17" aria-label="调整阅读字体大小" />
-              <span class="font-slider-edge font-slider-edge-lg">A+</span>
+              <button type="button" class="font-slider-edge font-slider-edge-lg font-step-btn" data-font-step="1" title="放大字号 (+1px)" aria-label="放大阅读字号">A+</button>
               <span class="font-slider-val" data-font-size-val>17px</span>
             </div>
             <button class="btn btn-xs btn-warm hidden" id="reparsePassageBtn" title="调用当前 AI 模型为全篇自动补全整句译文、主干语法与核心词卡">✦ 一键 AI 解析全篇</button>
@@ -576,10 +576,10 @@
                 </div>
                 <div id="drillPaneTools" class="drill-pane-tools hidden">
                   <div id="drillHighlightBar" class="hl-hint-bar hidden" style="margin-bottom:0;flex:1;"></div>
-                  <div class="font-slider-inline" title="拖动调整阅读字号">
-                    <span class="font-slider-edge">A-</span>
+                  <div class="font-slider-inline" title="调整阅读字号">
+                    <button type="button" class="font-slider-edge font-step-btn" data-font-step="-1" title="缩小字号 (-1px)" aria-label="缩小考场文章字号">A-</button>
                     <input type="range" class="font-size-slider" data-font-slider min="14" max="24" step="1" value="17" aria-label="调整考场文章字体大小" />
-                    <span class="font-slider-edge font-slider-edge-lg">A+</span>
+                    <button type="button" class="font-slider-edge font-slider-edge-lg font-step-btn" data-font-step="1" title="放大字号 (+1px)" aria-label="放大考场文章字号">A+</button>
                     <span class="font-slider-val" data-font-size-val>17px</span>
                   </div>
                 </div>
@@ -877,9 +877,9 @@
         <div class="book-appear-row">
           <span class="book-appear-label">字号</span>
           <div class="font-slider-wrap" style="flex:1;">
-            <span class="font-slider-edge">A-</span>
+            <button type="button" class="font-slider-edge font-step-btn" data-book-font-step="-1" title="缩小字号 (-1px)" aria-label="缩小原著阅读字号">A-</button>
             <input type="range" id="bookFontRange" class="font-size-slider" min="14" max="24" step="1" value="18" aria-label="调整原著阅读字号" />
-            <span class="font-slider-edge font-slider-edge-lg">A+</span>
+            <button type="button" class="font-slider-edge font-slider-edge-lg font-step-btn" data-book-font-step="1" title="放大字号 (+1px)" aria-label="放大原著阅读字号">A+</button>
           </div>
           <span class="book-appear-val" id="bookFontVal">18px</span>
         </div>
@@ -1494,6 +1494,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261230v35"></script>
+  <script src="/static/app.js?v=20261230v37"></script>
 </body>
 </html>
