@@ -419,73 +419,231 @@ def _abbr_pos(raw_pos: str) -> str:
     return _POS_ABBR.get(p, p if p.endswith(".") else f"{p}.")
 
 
-async def _lookup_single_word_authoritative(word: str, context_sentence: str = "") -> dict[str, Any] | None:
-    """
-    Authoritative Oxford-style dictionary lookup for single English words:
-    Concurrently queries Google Dictionary (dt=bd/md Oxford Languages), Free Dictionary API (IPA + EN defs),
-    and Youdao Suggest (structured CN POS defs) so both campus/China & overseas deployments return fast,
-    authoritative bilingual dictionary entries without burning AI quota.
-    """
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-    }
-    w_low = word.lower()
+_IRREGULAR_LEMMAS: dict[str, str] = {
+    # High-frequency irregular verbs
+    "was": "be", "were": "be", "been": "be", "am": "be", "is": "be", "are": "be",
+    "had": "have", "has": "have", "did": "do", "does": "do", "done": "do",
+    "went": "go", "gone": "go", "goes": "go",
+    "began": "begin", "begun": "begin", "broke": "break", "broken": "break",
+    "brought": "bring", "built": "build", "bought": "buy", "caught": "catch",
+    "chose": "choose", "chosen": "choose", "came": "come", "dealt": "deal",
+    "drew": "draw", "drawn": "draw", "drank": "drink", "drunk": "drink",
+    "drove": "drive", "driven": "drive", "ate": "eat", "eaten": "eat",
+    "fell": "fall", "fallen": "fall", "fed": "feed", "felt": "feel",
+    "fought": "fight", "found": "find", "flew": "fly", "flown": "fly",
+    "forbade": "forbid", "forbidden": "forbid", "forgot": "forget", "forgotten": "forget",
+    "froze": "freeze", "frozen": "freeze", "got": "get", "gotten": "get",
+    "gave": "give", "given": "give", "grew": "grow", "grown": "grow",
+    "hung": "hang", "heard": "hear", "hid": "hide", "hidden": "hide",
+    "held": "hold", "kept": "keep", "knew": "know", "known": "know",
+    "laid": "lay", "led": "lead", "left": "leave", "lent": "lend",
+    "lay": "lie", "lain": "lie", "lit": "light", "lost": "lose",
+    "made": "make", "meant": "mean", "met": "meet", "paid": "pay",
+    "proven": "prove", "ran": "run", "rose": "rise", "risen": "rise",
+    "said": "say", "saw": "see", "seen": "see", "sought": "seek",
+    "sold": "sell", "sent": "send", "shook": "shake", "shaken": "shake",
+    "shone": "shine", "shot": "shoot", "shown": "show", "shrank": "shrink",
+    "shrunk": "shrink", "sang": "sing", "sung": "sing", "sank": "sink",
+    "sunk": "sink", "sat": "sit", "slept": "sleep", "slid": "slide",
+    "spoke": "speak", "spoken": "speak", "spent": "spend", "spun": "spin",
+    "sprang": "spring", "sprung": "spring", "stood": "stand", "stole": "steal",
+    "stolen": "steal", "stuck": "stick", "stung": "sting", "struck": "strike",
+    "strove": "strive", "striven": "strive", "swore": "swear", "sworn": "swear",
+    "swept": "sweep", "swam": "swim", "swum": "swim", "swung": "swing",
+    "took": "take", "taken": "take", "taught": "teach", "tore": "tear",
+    "torn": "tear", "told": "tell", "thought": "think", "threw": "throw",
+    "thrown": "throw", "understood": "understand", "undertook": "undertake",
+    "undertaken": "undertake", "underwent": "undergo", "undergone": "undergo",
+    "woke": "wake", "woken": "wake", "wore": "wear", "worn": "wear",
+    "wove": "weave", "woven": "weave", "wept": "weep", "won": "win",
+    "withdrew": "withdraw", "withdrawn": "withdraw", "withstood": "withstand",
+    "wrote": "write", "written": "write", "arose": "arise", "arisen": "arise",
+    "bore": "bear", "borne": "bear", "bound": "bind", "bled": "bleed",
+    "blew": "blow", "blown": "blow", "bred": "breed", "clung": "cling",
+    "crept": "creep", "dug": "dig", "fled": "flee", "flung": "fling",
+    "forgave": "forgive", "forgiven": "forgive", "ground": "grind",
+    "knelt": "kneel", "leapt": "leap", "mistook": "mistake", "mistaken": "mistake",
+    "overcame": "overcome", "overtook": "overtake", "overtaken": "overtake",
+    "rode": "ride", "ridden": "ride", "rang": "ring", "rung": "ring",
+    "sowed": "sow", "sown": "sow", "sped": "speed", "spilt": "spill",
+    "strode": "stride", "swelled": "swell", "swollen": "swell",
+    "trod": "tread", "trodden": "tread", "upheld": "uphold", "wound": "wind",
+    # Academic & irregular plurals / comparatives
+    "phenomena": "phenomenon", "criteria": "criterion", "analyses": "analysis",
+    "crises": "crisis", "theses": "thesis", "hypotheses": "hypothesis",
+    "bases": "basis", "diagnoses": "diagnosis", "syntheses": "synthesis",
+    "stimuli": "stimulus", "foci": "focus", "nuclei": "nucleus",
+    "radii": "radius", "fungi": "fungus", "alumni": "alumnus",
+    "indices": "index", "matrices": "matrix", "appendices": "appendix",
+    "data": "datum", "media": "medium", "bacteria": "bacterium",
+    "strata": "stratum", "curricula": "curriculum", "memoranda": "memorandum",
+    "children": "child", "men": "man", "women": "woman", "feet": "foot",
+    "teeth": "tooth", "geese": "goose", "mice": "mouse", "oxen": "ox",
+    "better": "good", "best": "good", "worse": "bad", "worst": "bad",
+    "further": "far", "furthest": "far", "farther": "far", "farthest": "far",
+    "less": "little", "least": "little", "elder": "old", "eldest": "old",
+}
 
-    async with httpx.AsyncClient(timeout=5.0, follow_redirects=True, headers=headers) as client:
-        async def fetch_google_dict() -> dict[str, Any]:
-            try:
-                r = await client.get(
-                    "https://translate.googleapis.com/translate_a/single",
-                    params=[
-                        ("client", "gtx"),
-                        ("sl", "en"),
-                        ("tl", "zh-CN"),
-                        ("dj", "1"),
-                        ("dt", "t"),
-                        ("dt", "bd"),
-                        ("dt", "md"),
-                        ("q", w_low),
-                    ],
-                )
-                if r.status_code == 200 and r.text.strip().startswith("{"):
-                    return r.json()
-            except Exception:
-                pass
-            return {}
+_KEEP_AS_OWN_LEMMA: set[str] = {
+    "evening", "morning", "building", "nothing", "something", "everything", "anything",
+    "during", "spring", "string", "thing", "king", "ring", "wing", "sing", "bring",
+    "ceiling", "feeling", "meaning", "hearing", "lighting", "painting", "wedding",
+    "meeting", "reading", "writing", "speaking", "listening", "finding", "setting",
+    "clothing", "housing", "funding", "marketing", "engineering", "accounting",
+    "interesting", "amazing", "exciting", "surprising", "promising", "encouraging",
+    "challenging", "demanding", "overwhelming", "outstanding", "leading", "existing",
+    "remaining", "following", "underlying", "ongoing", "upcoming", "willing", "unwilling",
+    "boring", "tiring", "confusing", "worrying", "annoying", "shocking", "embarrassing",
+    "frightening", "disappointing", "satisfying", "relaxing", "convincing", "rewarding",
+    "appealing", "striking", "compelling", "lasting", "missing",
+    "species", "series", "news", "means", "ethics", "economics", "politics", "physics",
+    "mathematics", "statistics", "genetics", "linguistics", "athletics", "classics",
+    "dynamics", "mechanics", "electronics", "optics", "acoustics", "aerodynamics",
+    "always", "perhaps", "besides", "towards", "afterwards", "upwards", "downwards",
+    "nowadays", "nevertheless", "nonetheless", "whereas", "across", "less", "unless",
+    "process", "progress", "success", "access", "excess", "stress", "press", "address",
+    "business", "witness", "fitness", "illness", "awareness", "happiness", "weakness",
+    "focus", "status", "campus", "virus", "plus", "thus", "various", "serious", "obvious",
+    "previous", "conscious", "continuous", "curious", "generous", "numerous", "famous",
+    "nervous", "precious", "cautious", "anxious", "ambitious", "enormous", "tremendous",
+    "basis", "crisis", "analysis", "thesis", "hypothesis", "emphasis", "diagnosis",
+    "hundred", "sacred", "naked", "wicked", "beloved", "alleged", "advanced", "balanced",
+    "complicated", "sophisticated", "dedicated", "educated", "interested", "excited",
+    "surprised", "confused", "tired", "bored", "worried", "pleased", "satisfied",
+    "crowded", "detailed", "limited", "related", "united", "fixed", "mixed",
+}
 
-        async def fetch_free_dict() -> dict[str, Any]:
-            try:
-                r = await client.get(f"https://api.dictionaryapi.dev/api/v2/entries/en/{w_low}")
-                if r.status_code == 200:
-                    arr = r.json()
-                    if isinstance(arr, list) and arr and isinstance(arr[0], dict):
-                        return arr[0]
-            except Exception:
-                pass
-            return {}
 
-        async def fetch_youdao() -> str:
-            try:
-                r = await client.get(
-                    "https://dict.youdao.com/suggest",
-                    params={"num": "2", "ver": "3.0", "doctype": "json", "cache": "false", "le": "en", "q": w_low},
-                )
-                if r.status_code == 200:
-                    entries = (r.json().get("data") or {}).get("entries") or []
-                    for item in entries:
-                        if isinstance(item, dict) and (item.get("entry") or "").strip().lower() == w_low:
-                            return (item.get("explain") or "").strip()
-                    if entries and isinstance(entries[0], dict):
-                        return (entries[0].get("explain") or "").strip()
-            except Exception:
-                pass
-            return ""
+def _infer_lemma_candidates(w_low: str) -> list[str]:
+    """Return ranked English base-form (lemma) candidates for an inflected single word."""
+    w = (w_low or "").strip().lower()
+    if len(w) < 3 or "-" in w or "'" in w:
+        return []
+    if w in _KEEP_AS_OWN_LEMMA:
+        return []
+    if w in _IRREGULAR_LEMMAS:
+        return [_IRREGULAR_LEMMAS[w]]
 
-        g_data, f_data, y_explain = await asyncio.gather(
-            fetch_google_dict(), fetch_free_dict(), fetch_youdao()
-        )
+    cands: list[str] = []
 
-    # 1. Extract IPA phonetic
+    def _add(c: str) -> None:
+        c = c.strip().lower()
+        if len(c) >= 2 and c != w and c not in cands:
+            cands.append(c)
+
+    # 1. Plural / 3rd-person singular (-ies, -ves, -es, -s)
+    if w.endswith("ies") and len(w) > 4:
+        _add(w[:-3] + "y")
+    elif w.endswith("ves") and len(w) > 4:
+        _add(w[:-3] + "f")
+        _add(w[:-3] + "fe")
+    elif w.endswith(("ches", "shes", "xes", "zes", "sses", "oes")) and len(w) > 4:
+        _add(w[:-2])
+    elif w.endswith("s") and not w.endswith(("ss", "us", "is", "ous", "ness", "less")) and len(w) > 3:
+        _add(w[:-1])
+
+    # 2. Past tense / past participle (-ied, -ed)
+    if w.endswith("ied") and len(w) > 4:
+        _add(w[:-3] + "y")
+    elif w.endswith("ed") and len(w) > 4:
+        stem = w[:-2]
+        # Doubled final consonant: stopped -> stop, dimmed -> dim, preferred -> prefer
+        if len(stem) >= 3 and stem[-1] == stem[-2] and stem[-1] not in "aeioulsz":
+            _add(stem[:-1])
+        # Try keeping 'e' (observed -> observe, curated -> curate) and plain strip (treated -> treat)
+        if stem.endswith(("c", "g", "v", "z", "s", "t", "d", "l", "n", "r", "m", "p", "k")):
+            _add(w[:-1])  # strip only 'd' -> ends in 'e'
+        _add(stem)
+
+    # 3. Present participle / gerund (-ying, -ing)
+    if w.endswith("ying") and len(w) > 5:
+        _add(w[:-4] + "ie")
+        _add(w[:-3])
+    elif w.endswith("ing") and len(w) > 5:
+        stem = w[:-3]
+        if len(stem) >= 3 and stem[-1] == stem[-2] and stem[-1] not in "aeioulsz":
+            _add(stem[:-1])
+        _add(stem + "e")  # navigating -> navigate, making -> make
+        _add(stem)        # weakening -> weaken, shielding -> shield
+
+    # 4. Comparative / superlative (-ier, -iest, -est)
+    if w.endswith("ier") and len(w) > 4:
+        _add(w[:-3] + "y")
+    elif w.endswith("iest") and len(w) > 5:
+        _add(w[:-4] + "y")
+    elif w.endswith("est") and len(w) > 5 and not w.endswith(("rest", "test", "vest", "gest", "nest", "west")):
+        stem = w[:-3]
+        if len(stem) >= 3 and stem[-1] == stem[-2]:
+            _add(stem[:-1])
+        _add(stem + "e")
+        _add(stem)
+
+    return cands[:3]
+
+
+async def _fetch_dict_bundle(client: httpx.AsyncClient, w_low: str) -> dict[str, Any]:
+    """Fetch Google Dictionary + Free Dictionary API + Youdao Suggest concurrently for one word."""
+    async def fetch_google_dict() -> dict[str, Any]:
+        try:
+            r = await client.get(
+                "https://translate.googleapis.com/translate_a/single",
+                params=[
+                    ("client", "gtx"),
+                    ("sl", "en"),
+                    ("tl", "zh-CN"),
+                    ("dj", "1"),
+                    ("dt", "t"),
+                    ("dt", "bd"),
+                    ("dt", "md"),
+                    ("q", w_low),
+                ],
+            )
+            if r.status_code == 200 and r.text.strip().startswith("{"):
+                return r.json()
+        except Exception:
+            pass
+        return {}
+
+    async def fetch_free_dict() -> dict[str, Any]:
+        try:
+            r = await client.get(f"https://api.dictionaryapi.dev/api/v2/entries/en/{w_low}")
+            if r.status_code == 200:
+                arr = r.json()
+                if isinstance(arr, list) and arr and isinstance(arr[0], dict):
+                    return arr[0]
+        except Exception:
+            pass
+        return {}
+
+    async def fetch_youdao() -> str:
+        try:
+            r = await client.get(
+                "https://dict.youdao.com/suggest",
+                params={"num": "2", "ver": "3.0", "doctype": "json", "cache": "false", "le": "en", "q": w_low},
+            )
+            if r.status_code == 200:
+                entries = (r.json().get("data") or {}).get("entries") or []
+                for item in entries:
+                    if isinstance(item, dict) and (item.get("entry") or "").strip().lower() == w_low:
+                        return (item.get("explain") or "").strip()
+                if entries and isinstance(entries[0], dict):
+                    return (entries[0].get("explain") or "").strip()
+        except Exception:
+            pass
+        return ""
+
+    g_data, f_data, y_explain = await asyncio.gather(
+        fetch_google_dict(), fetch_free_dict(), fetch_youdao()
+    )
+    return _parse_dict_bundle(w_low, g_data, f_data, y_explain)
+
+
+def _parse_dict_bundle(
+    w_low: str,
+    g_data: dict[str, Any],
+    f_data: dict[str, Any],
+    y_explain: str,
+) -> dict[str, Any]:
     phonetic = (f_data.get("phonetic") or "").strip()
     if not phonetic:
         for ph in f_data.get("phonetics") or []:
@@ -493,7 +651,6 @@ async def _lookup_single_word_authoritative(word: str, context_sentence: str = "
                 phonetic = str(ph["text"]).strip()
                 break
 
-    # 2. Extract authoritative Chinese POS definitions (Google dict -> Youdao -> Google simple trans)
     cn_parts: list[str] = []
     if isinstance(g_data.get("dict"), list) and g_data["dict"]:
         for entry in g_data["dict"][:3]:
@@ -512,7 +669,6 @@ async def _lookup_single_word_authoritative(word: str, context_sentence: str = "
         if cand and cand.lower() != w_low:
             cn_line = cand
 
-    # 3. Extract Oxford-style authoritative English definitions (Google Oxford md -> Free Dictionary API)
     en_defs: list[str] = []
     dict_label = "权威词典"
     if isinstance(g_data.get("definitions"), list) and g_data["definitions"]:
@@ -536,32 +692,100 @@ async def _lookup_single_word_authoritative(word: str, context_sentence: str = "
                 gloss = str(defs[0]["definition"]).strip()
                 en_defs.append(f"{pos} {gloss}".strip())
 
-    # Need at least an authoritative Chinese definition to serve directly; otherwise fall back to AI
-    if not cn_line:
-        return None
+    has_headword = bool(
+        (f_data.get("word") and str(f_data.get("word")).strip().lower() == w_low)
+        or (isinstance(g_data.get("dict"), list) and g_data["dict"])
+        or (isinstance(g_data.get("definitions"), list) and g_data["definitions"])
+    )
 
-    back_lines = [cn_line]
-    if en_defs:
-        back_lines.append("【权威英解】" + " / ".join(en_defs[:2]))
+    # Check if FreeDict / Google explicitly labels this entry as an inflected form ("plural of", "past tense of", etc.)
+    inflection_gloss_hit = False
+    for gtxt in en_defs:
+        if re.search(r"\b(plural|past tense|past participle|present participle|third-person singular|comparative|superlative)\s+of\b", gtxt, re.I):
+            inflection_gloss_hit = True
+            break
 
-    # Use Free Dictionary example if caller did not pass a sentence context
-    ctx = context_sentence.strip()
-    if not ctx and isinstance(f_data.get("meanings"), list):
+    example = ""
+    if isinstance(f_data.get("meanings"), list):
         for m in f_data["meanings"]:
             for d in (m.get("definitions") or []):
                 if isinstance(d, dict) and d.get("example"):
-                    ctx = str(d["example"]).strip()
+                    example = str(d["example"]).strip()
                     break
-            if ctx:
+            if example:
                 break
 
     return {
-        "front": word,
+        "word": w_low,
         "phonetic": phonetic,
+        "cn_line": cn_line,
+        "en_defs": en_defs,
+        "dict_label": dict_label,
+        "has_headword": has_headword,
+        "inflection_gloss_hit": inflection_gloss_hit,
+        "example": example,
+    }
+
+
+async def _lookup_single_word_authoritative(word: str, context_sentence: str = "") -> dict[str, Any] | None:
+    """
+    Authoritative Oxford-style dictionary lookup for single English words with automatic lemmatization:
+    When the selected word is an inflected form (e.g. atrophies -> atrophy, treated -> treat,
+    navigating -> navigate), automatically prioritizes the base lemma's authoritative bilingual entry
+    and returns lemma/original_form metadata so saving to flashcards defaults to the base form.
+    """
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    }
+    w_low = word.lower()
+    lemma_cands = _infer_lemma_candidates(w_low)
+
+    async with httpx.AsyncClient(timeout=5.5, follow_redirects=True, headers=headers) as client:
+        tasks = [_fetch_dict_bundle(client, w_low)]
+        for cand in lemma_cands[:2]:
+            tasks.append(_fetch_dict_bundle(client, cand))
+        bundles = await asyncio.gather(*tasks)
+
+    orig_bundle = bundles[0]
+    cand_bundles = bundles[1:]
+
+    chosen = orig_bundle
+    resolved_lemma = ""
+    for cb in cand_bundles:
+        # Prefer a verified headword lemma with authoritative CN + EN/POS defs
+        if cb["cn_line"] and cb["has_headword"] and (cb["en_defs"] or cb["phonetic"]):
+            # Confirm we should promote to lemma (irregular table hit, inflected gloss, or regular inflection)
+            is_irregular = w_low in _IRREGULAR_LEMMAS
+            if is_irregular or orig_bundle["inflection_gloss_hit"] or not orig_bundle["has_headword"] or w_low.endswith(("ies", "ied", "ed", "ing", "s", "es", "ier", "iest", "est")):
+                chosen = cb
+                resolved_lemma = cb["word"]
+                break
+
+    if not chosen["cn_line"]:
+        # Fall back to any candidate that at least has cn_line
+        for cb in cand_bundles:
+            if cb["cn_line"] and cb["has_headword"]:
+                chosen = cb
+                resolved_lemma = cb["word"]
+                break
+    if not chosen["cn_line"]:
+        return None
+
+    back_lines = [chosen["cn_line"]]
+    if chosen["en_defs"]:
+        back_lines.append("【权威英解】" + " / ".join(chosen["en_defs"][:2]))
+
+    ctx = context_sentence.strip() or chosen["example"]
+    front_word = resolved_lemma if resolved_lemma else word
+    return {
+        "front": front_word,
+        "lemma": resolved_lemma or front_word.lower(),
+        "original_form": word if (resolved_lemma and resolved_lemma.lower() != w_low) else "",
+        "phonetic": chosen["phonetic"],
         "back": "\n".join(back_lines),
         "tag": "Vocabulary",
         "context_sentence": ctx,
-        "dict_source": dict_label,
+        "dict_source": chosen["dict_label"],
         "_is_fallback": False,
     }
 
@@ -575,8 +799,8 @@ async def explain_selected_expression(
 ) -> dict[str, Any]:
     """
     Tiered explanation engine with explicit mode control:
-    - mode="dict": strictly free authoritative dictionary + free public translation only (ZERO AI quota).
-    - mode="ai": force contextual LLM deep explanation using context_sentence + discipline.
+    - mode="dict": strictly free authoritative dictionary + automatic lemmatization (ZERO AI quota).
+    - mode="ai": force contextual LLM deep explanation with lemma normalization + word root + cognate family.
     - mode="auto": single English word -> authoritative dictionary first; phrases/sentences -> contextual AI.
     """
     resolved_mode = mode if mode in ("dict", "ai", "auto") else "auto"
@@ -629,48 +853,69 @@ async def explain_selected_expression(
             return fb
         raise
 
-    prompt = f"""你是六级、雅思 7.5+ 与学术英语导师。学习者在精读文章（领域：{discipline}）时手动划选了以下表达，请结合所在原句给出简洁精准的记忆卡片释义。
-选中表达："{expression}"
-所在原句："{context_sentence}"
+    prompt = f"""你是六级、雅思 7.5+ 与学术英语导师。学习者在精读文章（领域：{discipline}）时手动划选了以下表达，请结合所在原句给出简洁精准的记忆卡片释义，并补充词根拆解与同根词家族以便举一反三。
+选中表达：{expression}
+所在原句：{context_sentence}
 
-严格返回合法单层 JSON（不要 Markdown 代码块外的多余文字，字符串值内部切勿出现英文双引号，如需引号请使用单引号或「」）：
+严格要求：
+1. 若选中表达为单个英文词的变形（如过去式、复数、第三人称单数、现在分词、比较级等，如 atrophies / treated / navigating），front 必须填写其**单词原型**（如 atrophy / treat / navigate），并在 original_form 填写原文变形；若本身已是原型或为多词短语，front 填规范整理后的表达，original_form 留空 ""。
+2. 针对该词（或短语中的核心词）给出 2~4 个高频同根词/词族（cognates，如动词/名词/形容词/反义派生词），帮助举一反三。
+3. 严格返回合法 JSON，字符串值内部严禁出现英文半角双引号 "，如需引号请一律使用单引号 ' 或中文「」。
+
+输出 JSON 格式：
 {{
-  "front": "规范整理后的英文表达",
-  "phonetic": "音标（单词或短搭配可给，长片段留空）",
-  "back": "精准中文释义（结合本句语境）｜雅思或学术写作地道用法简注（35字以内）",
+  "front": "单词原型或规范整理后的英文表达",
+  "original_form": "若 front 还原为原型则填原文变形，否则留空",
+  "phonetic": "front 对应的音标（单词或短搭配可给，长片段留空）",
+  "back": "精准中文释义（结合本句语境）｜雅思或学术写作地道用法简注（40字以内）",
+  "word_root": "简明词根词缀拆解（如 a-(无) + troph-(滋养) → 萎缩；若无明显词根可留空）",
+  "cognates": [
+    {{"word": "同根词1", "pos": "n./v./adj./adv.", "zh": "简明中文释义"}},
+    {{"word": "同根词2", "pos": "n./v./adj./adv.", "zh": "简明中文释义"}}
+  ],
   "tag": "IELTS / CET-6 / Academic / Collocation 中选一个",
   "context_sentence": "原句"
 }}"""
     try:
-        resp = await client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
+        data = await _chat_json(
+            client,
+            model,
+            messages=[
+                {"role": "system", "content": "You are a precise CET-6/IELTS vocabulary & etymology coach. Always return valid JSON."},
+                {"role": "user", "content": prompt},
+            ],
             temperature=0.2,
-            max_tokens=550,
         )
-        raw_out = resp.choices[0].message.content or ""
-        try:
-            data = _extract_json(raw_out)
-            data["dict_source"] = "AI 语境深析"
-            data["ai_used"] = True
-            data["_is_fallback"] = False
-            return data
-        except Exception:
-            # Resilient recovery if a smaller model returns lightly malformed JSON
-            cleaned = re.sub(r"```(?:json)?|```", "", raw_out).strip()
-            back_m = re.search(r'"back"\s*:\s*"([^\n"]+)', cleaned)
-            ph_m = re.search(r'"phonetic"\s*:\s*"([^"\n]*)', cleaned)
-            back_txt = back_m.group(1).strip().rstrip('",') if back_m else cleaned[:160]
-            return {
-                "front": expression.strip(),
-                "phonetic": ph_m.group(1).strip() if ph_m else "",
-                "back": back_txt,
-                "tag": "Highlight",
-                "context_sentence": context_sentence,
-                "dict_source": "AI 语境深析",
-                "ai_used": True,
-                "_is_fallback": False,
-            }
+        front_val = str(data.get("front") or expression.strip()).strip()
+        orig_val = str(data.get("original_form") or "").strip()
+        if orig_val.lower() == front_val.lower():
+            orig_val = ""
+        elif single_word and front_val.lower() != single_word.lower() and not orig_val:
+            orig_val = single_word
+        raw_cognates = data.get("cognates") if isinstance(data.get("cognates"), list) else []
+        clean_cognates: list[dict[str, str]] = []
+        for c in raw_cognates[:5]:
+            if not isinstance(c, dict):
+                continue
+            cw = str(c.get("word") or "").strip()
+            cz = str(c.get("zh") or "").strip()
+            cp = str(c.get("pos") or "").strip()
+            if cw and cz and cw.lower() != front_val.lower():
+                clean_cognates.append({"word": cw, "pos": cp, "zh": cz})
+        return {
+            "front": front_val,
+            "lemma": front_val.lower() if single_word else "",
+            "original_form": orig_val,
+            "phonetic": str(data.get("phonetic") or "").strip(),
+            "back": str(data.get("back") or "").strip(),
+            "word_root": str(data.get("word_root") or "").strip(),
+            "cognates": clean_cognates,
+            "tag": str(data.get("tag") or "Highlight").strip(),
+            "context_sentence": str(data.get("context_sentence") or context_sentence).strip(),
+            "dict_source": "AI 语境深析",
+            "ai_used": True,
+            "_is_fallback": False,
+        }
     except Exception as exc:
         fb = await _free_public_translate_fallback(expression, context_sentence)
         if fb:

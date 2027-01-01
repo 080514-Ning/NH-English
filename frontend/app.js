@@ -221,6 +221,7 @@ const state = {
     blindStemMode: true,
     revealedStems: new Set(),
     audioCache: {},
+    historyById: {},
   },
   speaking: {
     active: false,
@@ -2634,6 +2635,11 @@ function hideSelectionPopover() {
   $("#popLookupBar")?.classList.remove("hidden");
   $("#popAnnotateBar")?.classList.add("hidden");
   $("#popRemoveMarkBtn")?.classList.add("hidden");
+  $("#popLemmaTag")?.classList.add("hidden");
+  if ($("#popCognatesArea")) {
+    $("#popCognatesArea").classList.add("hidden");
+    $("#popCognatesArea").innerHTML = "";
+  }
   $("#popDetailArea")?.classList.add("hidden");
   $("#popDictBtn")?.classList.remove("active");
   $("#popAiBtn")?.classList.remove("active");
@@ -2913,6 +2919,14 @@ function openSelectionPopoverAt({ text, contextSentence, meta, rect, allowLocalV
 
   if ($("#popQuickTerm")) $("#popQuickTerm").textContent = text;
   if ($("#popTermText")) $("#popTermText").textContent = text;
+  if ($("#popLemmaTag")) {
+    $("#popLemmaTag").textContent = "";
+    $("#popLemmaTag").classList.add("hidden");
+  }
+  if ($("#popCognatesArea")) {
+    $("#popCognatesArea").innerHTML = "";
+    $("#popCognatesArea").classList.add("hidden");
+  }
   if ($("#popPhoneticText")) $("#popPhoneticText").textContent = "";
   const quickSaveBtn = $("#popQuickSaveBtn");
   if (quickSaveBtn) {
@@ -2955,6 +2969,14 @@ async function triggerSelectionLookup(mode) {
   }
 
   $("#popTermText").textContent = hl.text;
+  if ($("#popLemmaTag")) {
+    $("#popLemmaTag").textContent = "";
+    $("#popLemmaTag").classList.add("hidden");
+  }
+  if ($("#popCognatesArea")) {
+    $("#popCognatesArea").innerHTML = "";
+    $("#popCognatesArea").classList.add("hidden");
+  }
   $("#popPhoneticText").textContent = "";
   saveBtn.textContent = "＋ 确认存入复习卡";
 
@@ -3000,16 +3022,40 @@ async function triggerSelectionLookup(mode) {
       d.tag && !genericTags.has(d.tag)
         ? d.tag
         : hl.defaultTag || d.tag || "Highlight";
+    const cognates = Array.isArray(d.cognates) ? d.cognates : [];
+    const wordRoot = String(d.word_root || "").trim();
+    const originalForm = String(d.original_form || "").trim();
+    const frontResolved = String(d.front || hl.text).trim();
+    const cognateSummary = cognates.length
+      ? "【同根词】" + cognates.map((c) => `${c.word}${c.pos ? ` (${c.pos})` : ""} ${c.zh}`).join("；")
+      : "";
+    const backDisplay = String(d.back || "").trim();
+    const backForCard = [backDisplay, wordRoot ? `【词根】${wordRoot}` : "", cognateSummary]
+      .filter(Boolean)
+      .join("\n");
+
     state.selectedHighlight.draft = {
-      front: d.front || hl.text,
+      front: frontResolved,
+      original_form: originalForm,
       phonetic: d.phonetic || "",
-      back: d.back || "",
+      back: backForCard || backDisplay,
+      back_display: backDisplay,
+      word_root: wordRoot,
+      cognates,
       tag: resolvedTag,
       context_sentence: d.context_sentence || hl.context,
       dict_source: d.dict_source || (mode === "ai" ? "AI 语境深析" : "免费词典"),
       fallback: Boolean(res.fallback),
     };
-    $("#popTermText").textContent = state.selectedHighlight.draft.front;
+    $("#popTermText").textContent = frontResolved;
+    const isLemmatized = Boolean(originalForm && originalForm.toLowerCase() !== frontResolved.toLowerCase());
+    if ($("#popQuickTerm")) {
+      $("#popQuickTerm").textContent = isLemmatized ? `${frontResolved} ← ${originalForm}` : frontResolved;
+    }
+    if ($("#popLemmaTag")) {
+      $("#popLemmaTag").textContent = isLemmatized ? `原型 ← 原文 ${originalForm}` : "";
+      $("#popLemmaTag").classList.toggle("hidden", !isLemmatized);
+    }
     const phText = state.selectedHighlight.draft.phonetic || "";
     const badgeIcon = res.ai_used ? "✦" : "📖";
     const srcText = state.selectedHighlight.draft.dict_source
@@ -3017,7 +3063,39 @@ async function triggerSelectionLookup(mode) {
       : "";
     $("#popPhoneticText").textContent = [phText, srcText].filter(Boolean).join(" · ");
     bodyEl.classList.remove("loading");
-    bodyEl.textContent = state.selectedHighlight.draft.back || "已识别表达，点击下方可存入复习卡";
+    bodyEl.textContent = backDisplay || "已识别表达，点击下方可存入复习卡";
+
+    const cogArea = $("#popCognatesArea");
+    if (cogArea) {
+      if (wordRoot || cognates.length) {
+        const rootHtml = wordRoot
+          ? `<div class="pop-word-root"><strong>🌱 词根：</strong>${esc(wordRoot)}</div>`
+          : "";
+        const chipsHtml = cognates.length
+          ? `<div><div class="pop-word-root" style="margin-bottom:4px;"><strong>🔗 同根词举一反三</strong>（点击听读）</div><div class="pop-cognate-list">${cognates
+              .map(
+                (c, ci) =>
+                  `<button type="button" class="pop-cognate-chip" data-cog-idx="${ci}" title="点击朗读 ${esc(c.word)}"><span class="pop-cognate-word">${esc(c.word)}</span>${c.pos ? `<span class="pop-cognate-pos">${esc(c.pos)}</span>` : ""}<span class="pop-cognate-zh">${esc(c.zh)}</span></button>`
+              )
+              .join("")}</div></div>`
+          : "";
+        cogArea.innerHTML = rootHtml + chipsHtml;
+        cogArea.classList.remove("hidden");
+        cogArea.querySelectorAll("[data-cog-idx]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const c = cognates[Number(btn.dataset.cogIdx)];
+            if (c && c.word) {
+              speakText(c.word);
+              showToast(`${c.word}${c.pos ? ` (${c.pos})` : ""}：${c.zh}`, 2800);
+            }
+          });
+        });
+      } else {
+        cogArea.innerHTML = "";
+        cogArea.classList.add("hidden");
+      }
+    }
     saveBtn.disabled = Boolean(res.fallback && !state.selectedHighlight.draft.back);
   } catch (err) {
     if (state.selectedHighlight.reqId !== reqId) return;
@@ -4076,6 +4154,8 @@ async function setMainView(view) {
     }
     if (!state.drill.sets.length) {
       await loadExamDrills();
+    } else {
+      loadDrillRecentHistory().catch(() => {});
     }
     $$("#examModeSwitch .seg-btn").forEach((x) =>
       x.classList.toggle("active", x.dataset.emode === state.examMode)
@@ -4496,7 +4576,13 @@ function renderDrillCatalog() {
                     <span class="badge ${d.skill === "listening" ? "badge-accent" : "badge-warm"}">${d.skill === "listening" ? "🎧" : "📖"} ${esc(sec)}</span>
                     <span class="badge lv-badge lv-${rank}">${renderLevelBars(rank)} ${esc(diffLbl)}</span>
                   </div>
-                  <span class="drill-card-cta">开刷 →</span>
+                  ${(() => {
+                    const hist = state.drill.historyById?.[d.id];
+                    if (!hist) return `<span class="drill-card-cta">开刷 →</span>`;
+                    const durPart = hist.durationSec > 0 ? ` · ⏱ ${formatDurationMmSs(hist.durationSec)}` : "";
+                    const highCls = hist.pct >= 80 ? " is-high" : "";
+                    return `<span class="drill-card-done-pill${highCls}" title="上一轮成绩与耗时（点击再刷）">${esc(hist.pctText)}${durPart}</span>`;
+                  })()}
                 </div>
                 <div class="drill-card-title">${renderBilingualTitleHtml(d.title)}</div>
                 <div class="drill-card-foot">
@@ -4506,7 +4592,11 @@ function renderDrillCatalog() {
                       : d.drill_type === "para_matching"
                         ? `${(d.questions || []).length} 题（长篇段落匹配）`
                         : `${(d.questions || []).length} 道选择题`
-                  } · 约 ${d.suggested_minutes || 6} 分钟 · ${d.word_count || 0} 词</span>
+                  } · 约 ${d.suggested_minutes || 6} 分钟 · ${d.word_count || 0} 词${
+                    state.drill.historyById?.[d.id]?.dateShort
+                      ? ` <span class="drill-card-last-date">· 上次 ${esc(state.drill.historyById[d.id].dateShort)}</span>`
+                      : ""
+                  }</span>
                 </div>
               </button>`;
           })
@@ -5634,10 +5724,30 @@ function renderExamGradingResult(feedback) {
 
 async function loadDrillRecentHistory() {
   const box = $("#drillRecentHistoryBox");
-  if (!box) return;
   try {
-    const res = await api("/api/completions?module=exam_drill&limit=16");
-    const recs = res.records || [];
+    const res = await api("/api/completions?module=exam_drill&limit=80");
+    const allRecs = res.records || [];
+    const byId = {};
+    for (const r of allRecs) {
+      const did = r.snapshot?.drill_id || r.item_id;
+      if (!did || byId[did]) continue; // allRecs is DESC, so first seen is latest
+      const badge = String(r.score_badge || "").trim();
+      const pctMatch = badge.match(/(\d{1,3})\s*%/);
+      const pct = pctMatch ? Number(pctMatch[1]) : -1;
+      const pctText = pctMatch ? `${pct}%` : badge || "已刷";
+      byId[did] = {
+        pct,
+        pctText,
+        scoreBadge: badge,
+        durationSec: Math.max(0, Math.round(Number(r.snapshot?.duration_sec || 0))),
+        dateShort: String(r.completed_at || "").slice(5, 10),
+      };
+    }
+    state.drill.historyById = byId;
+    renderDrillCatalog();
+
+    if (!box) return;
+    const recs = allRecs.slice(0, 16);
     if (!recs.length) {
       box.classList.add("hidden");
       box.innerHTML = "";
@@ -8126,6 +8236,8 @@ async function loadCompletionHistory(moduleFilter = "all") {
         await loadPassages();
         if (resDel.module === "exam_writing" || resDel.module === "exam_speaking") {
           loadExamHistory().catch(() => {});
+        } else if (resDel.module === "exam_drill") {
+          loadDrillRecentHistory().catch(() => {});
         }
         scheduleSilentCloudSync();
         showToast("已彻底删除该条完成记录");

@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v41" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v42" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -1029,10 +1029,12 @@
       <div class="pop-header">
         <div class="pop-term-wrap">
           <span class="pop-term" id="popTermText"></span>
+          <span class="pop-lemma-tag hidden" id="popLemmaTag"></span>
           <span class="pop-phonetic" id="popPhoneticText"></span>
         </div>
       </div>
       <div class="pop-meaning" id="popMeaningBody">点击上方「📖 查词」或「✦ AI 分析」按需展开释义</div>
+      <div id="popCognatesArea" class="pop-cognates-area hidden"></div>
       <div class="pop-footer">
         <button type="button" class="btn btn-xs btn-primary" id="popSaveCardBtn">＋ 确认存入复习卡</button>
         <button type="button" class="btn btn-xs btn-subtle" id="popEditCardBtn">编辑后入卡</button>
@@ -1696,6 +1698,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261230v41"></script>
+  <script src="/static/app.js?v=20261230v42"></script>
 </body>
 </html>

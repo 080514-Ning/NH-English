@@ -746,17 +746,11 @@ async def api_explain_selection(
     try:
         cached: dict[str, Any] | None = None
         if mode == "dict":
-            cached = db.get_cached_expression(f"dict::{norm_expr}")
-            if not cached:
-                legacy = db.get_cached_expression(payload.expression)
-                if legacy and legacy.get("dict_source") and not legacy.get("ai_used"):
-                    cached = legacy
+            cached = db.get_cached_expression(f"dict2::{norm_expr}")
         elif mode == "ai":
-            cached = db.get_cached_expression(f"ai::{norm_expr}::{ctx_sig}")
+            cached = db.get_cached_expression(f"ai2::{norm_expr}::{ctx_sig}")
         else:
-            legacy = db.get_cached_expression(payload.expression)
-            if legacy and (not is_single or legacy.get("dict_source")):
-                cached = legacy
+            cached = db.get_cached_expression(f"dict2::{norm_expr}" if is_single else f"ai2::{norm_expr}::{ctx_sig}")
 
         if cached:
             result = dict(cached)
@@ -779,14 +773,10 @@ async def api_explain_selection(
         is_fallback = bool(card_draft.pop("_is_fallback", False))
         ai_used = bool(card_draft.get("ai_used", False))
         if not is_fallback:
-            if mode == "dict":
-                db.save_cached_expression(f"dict::{norm_expr}", card_draft)
-                if is_single:
-                    db.save_cached_expression(payload.expression, card_draft)
-            elif mode == "ai":
-                db.save_cached_expression(f"ai::{norm_expr}::{ctx_sig}", card_draft)
-            else:
-                db.save_cached_expression(payload.expression, card_draft)
+            if mode == "dict" or (mode == "auto" and not ai_used):
+                db.save_cached_expression(f"dict2::{norm_expr}", card_draft)
+            elif mode == "ai" or ai_used:
+                db.save_cached_expression(f"ai2::{norm_expr}::{ctx_sig}", card_draft)
         return {
             "draft": card_draft,
             "cached": False,

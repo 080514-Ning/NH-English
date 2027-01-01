@@ -2801,6 +2801,34 @@ html, body {
   flex-shrink: 0;
 }
 
+.drill-card-done-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-soft);
+  color: var(--ink-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.drill-card-done-pill.is-high {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.drill-card-last-date {
+  color: var(--ink-muted);
+  opacity: 0.88;
+}
+
 .drill-custom-gen-box {
   padding: 12px 13px;
   border-radius: var(--radius-sm);
@@ -3101,34 +3129,38 @@ html, body {
 }
 
 .drill-mark-underline {
-  background: var(--mark-underline-bg);
-  border-bottom: 2px solid var(--mark-underline-line);
-  border-radius: 2px;
-  padding: 0 1px 1px;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-color: var(--mark-underline-line);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: auto;
   cursor: pointer;
-  transition: filter 0.15s ease;
 }
 
 .drill-mark-underline:hover {
-  filter: brightness(0.95);
+  text-decoration-thickness: 2.5px;
 }
 
 .drill-mark-circle {
+  color: inherit;
+  background: transparent;
   border: 1.5px solid var(--mark-circle-line);
-  background: var(--mark-circle-bg);
   border-radius: 999px;
-  padding: 0 5px;
-  margin: 0 1px;
+  padding: 0 3px;
+  margin: 0;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   cursor: pointer;
-  transition: filter 0.15s ease, box-shadow 0.15s ease;
 }
 
 .drill-mark-circle:hover {
-  box-shadow: 0 0 0 2px var(--mark-circle-bg);
+  border-color: var(--mark-circle-color);
 }
 
 /* Color Customization Swatches in Unified Menu & Settings Modal */
@@ -3357,6 +3389,80 @@ html, body {
 
 .cloze-explain-item .drill-explain-head {
   margin-bottom: 2px;
+}
+
+/* Lemma Badge & Cognate Word-Family Area in Selection Popover */
+.pop-lemma-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pop-cognates-area {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pop-word-root {
+  color: var(--ink-secondary);
+}
+
+.pop-word-root strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.pop-cognate-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.pop-cognate-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--ink);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.pop-cognate-chip:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.pop-cognate-word {
+  font-family: var(--serif);
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.pop-cognate-pos {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.pop-cognate-zh {
+  color: var(--ink-secondary);
 }
 
 /* ==================== Dedicated Flashcards Studio & Mobile Sync Modal ==================== */
