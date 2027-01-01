@@ -6,60 +6,69 @@
   </defs>
   <rect width="800" height="400" rx="16" fill="#f5f1e8"/>
 
-  <!-- Top mode strip -->
-  <rect x="24" y="20" width="752" height="40" rx="11" fill="#fcfaf4" stroke="#e3dac8"/>
-  <rect x="32" y="26" width="136" height="28" rx="8" fill="#2c5b4f"/>
-  <text x="100" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="sans-serif">🎧 听读刷题</text>
-  <text x="234" y="44" text-anchor="middle" font-size="12" fill="#5f584d" font-family="sans-serif">雅思写作</text>
-  <text x="366" y="44" text-anchor="middle" font-size="12" fill="#5f584d" font-family="sans-serif">六级写作</text>
-  <text x="498" y="44" text-anchor="middle" font-size="12" fill="#5f584d" font-family="sans-serif">六级翻译</text>
-  <text x="646" y="44" text-anchor="middle" font-size="12" font-weight="600" fill="#4c2e6f" font-family="sans-serif">🎙 雅思口语模拟</text>
+  <!-- Single-line Focus Bar Preview -->
+  <rect x="24" y="20" width="752" height="42" rx="11" fill="#fcfaf4" stroke="#e3dac8" filter="url(#sh32)"/>
+  <rect x="34" y="29" width="66" height="24" rx="7" fill="#efe9dc" stroke="#d8cfc0"/>
+  <text x="67" y="45" text-anchor="middle" font-size="10.5" fill="#5f584d" font-family="sans-serif">← 返回目录</text>
+  <text x="112" y="45" font-size="11.5" font-weight="700" fill="#24211c" font-family="sans-serif">2025.12 六级 · 仔细阅读 / 匹配 / 15选10 / 听力</text>
+  <rect x="444" y="29" width="104" height="24" rx="12" fill="#2c5b4f" fill-opacity="0.12" stroke="#2c5b4f"/>
+  <text x="496" y="45" text-anchor="middle" font-size="10.5" font-weight="700" fill="#2c5b4f" font-family="monospace">⏱ 08:24 倒计</text>
+  <rect x="556" y="29" width="70" height="24" rx="12" fill="#d4923a" fill-opacity="0.16" stroke="#d4923a"/>
+  <text x="591" y="45" text-anchor="middle" font-size="10.5" font-weight="600" fill="#24211c" font-family="sans-serif">🖍 标注开</text>
+  <rect x="634" y="29" width="70" height="24" rx="12" fill="#f5f1e8" stroke="#d8cfc0"/>
+  <text x="669" y="45" text-anchor="middle" font-size="10.5" font-weight="600" fill="#5f584d" font-family="sans-serif">A- 17px A+</text>
+  <rect x="712" y="29" width="54" height="24" rx="7" fill="#efe9dc" stroke="#d8cfc0"/>
+  <text x="739" y="45" text-anchor="middle" font-size="10.5" fill="#5f584d" font-family="sans-serif">下一篇 →</text>
 
-  <!-- Left Half: CET-6/IELTS Dual-Source Drill + Add to Listening Library -->
-  <rect x="24" y="74" width="368" height="304" rx="14" fill="#fcfaf4" stroke="#2c5b4f" stroke-width="1.3" filter="url(#sh32)"/>
-  <text x="42" y="100" font-size="14.5" font-weight="700" fill="#24211c" font-family="sans-serif">六级 / 雅思听读 · 双模式出题</text>
+  <!-- Left Half: Eye-Care Split Reading + Clean Marks + AI Deep Explain -->
+  <rect x="24" y="74" width="424" height="304" rx="14" fill="#fcfaf4" stroke="#2c5b4f" stroke-width="1.3" filter="url(#sh32)"/>
+  <text x="42" y="100" font-size="14" font-weight="700" fill="#24211c" font-family="sans-serif">护眼独立分屏 · 纯线条划线/圈词 + AI 逐题精析</text>
 
-  <!-- Dual source pills -->
-  <rect x="42" y="112" width="162" height="28" rx="8" fill="#2c5b4f"/>
-  <text x="123" y="130" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff" font-family="sans-serif">🌐 联网真题（附出处）</text>
-  <rect x="212" y="112" width="162" height="28" rx="8" fill="#4c2e6f" fill-opacity="0.12" stroke="#4c2e6f"/>
-  <text x="293" y="130" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4c2e6f" font-family="sans-serif">✨ AI 高仿模拟卷</text>
+  <!-- Clean passage text preview with pure underline & pure circle -->
+  <text x="42" y="128" font-size="12" fill="#33302b" font-family="Georgia,serif">Economists have long treated the reduction of friction</text>
+  <line x1="176" y1="132" x2="352" y2="132" stroke="#d4923a" stroke-width="2"/>
+  <text x="42" y="150" font-size="12" fill="#33302b" font-family="Georgia,serif">as efficiency, yet engagement gradually</text>
+  <rect x="266" y="137" width="66" height="18" rx="9" fill="none" stroke="#c96a5b" stroke-width="1.5"/>
+  <text x="272" y="150" font-size="12" fill="#33302b" font-family="Georgia,serif">atrophies</text>
+  <text x="336" y="150" font-size="12" fill="#33302b" font-family="Georgia,serif">by disuse.</text>
 
-  <!-- Active set card -->
-  <rect x="42" y="152" width="332" height="82" rx="10" fill="#f5f1e8" stroke="#e3dac8"/>
-  <rect x="54" y="162" width="70" height="17" rx="8.5" fill="#2c5b4f" fill-opacity="0.16"/>
-  <text x="89" y="174" text-anchor="middle" font-size="10" font-weight="700" fill="#2c5b4f" font-family="sans-serif">🌐 联网真题</text>
-  <text x="132" y="174" font-size="10.5" fill="#7a7265" font-family="sans-serif">2025年12月 · 选词 / 匹配 / 仔细阅读</text>
-  <text x="54" y="197" font-size="12.5" font-weight="700" fill="#24211c" font-family="Georgia,serif">Digital Museums &amp; Participation</text>
-  <text x="54" y="216" font-size="11" fill="#5f584d" font-family="sans-serif">数字文博与公众参与 · 3 道考场题 · 自动判分解析</text>
+  <text x="42" y="174" font-size="11" fill="#7a7265" font-family="sans-serif">做题中零剧透划线/圈词（不改字色）· 交卷后点圈词直查入卡</text>
 
-  <!-- One-click add to listening library highlight -->
-  <rect x="42" y="246" width="332" height="114" rx="10" fill="#9a5b32" fill-opacity="0.09" stroke="#9a5b32" stroke-opacity="0.5"/>
-  <rect x="54" y="258" width="156" height="26" rx="7" fill="#9a5b32"/>
-  <text x="132" y="275" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="sans-serif">＋ 一键添加到精听库</text>
-  <text x="220" y="275" font-size="11" font-weight="700" fill="#9a5b32" font-family="sans-serif">含完整配套题目！</text>
-  <text x="54" y="305" font-size="11.5" fill="#24211c" font-family="sans-serif">• 刷完直接收入日常精听库，保留全部原文与译文</text>
-  <text x="54" y="325" font-size="11.5" fill="#5f584d" font-family="sans-serif">• 同步带入配套考题，支持整篇缓存与盲听二刷</text>
-  <text x="54" y="345" font-size="11.5" fill="#5f584d" font-family="sans-serif">• 交卷后开放原文、选项与解析全区划词入卡</text>
+  <!-- Divider + Post-Submit AI Analysis card -->
+  <line x1="42" y1="188" x2="430" y2="188" stroke="#e3dac8"/>
+  <rect x="42" y="198" width="388" height="114" rx="10" fill="#f5f1e8" stroke="#e3dac8"/>
+  <rect x="54" y="208" width="132" height="22" rx="6" fill="#9a5b32"/>
+  <text x="120" y="222.5" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff" font-family="sans-serif">✦ AI 一键逐题解析</text>
+  <rect x="194" y="208" width="76" height="22" rx="11" fill="#fcfaf4" stroke="#2c5b4f"/>
+  <text x="232" y="222.5" text-anchor="middle" font-size="10" font-weight="600" fill="#2c5b4f" font-family="sans-serif">✦ 精析本题</text>
+  <rect x="278" y="208" width="138" height="22" rx="11" fill="#2c5b4f" fill-opacity="0.12" stroke="#2c5b4f"/>
+  <text x="347" y="222.5" text-anchor="middle" font-size="10" font-weight="700" fill="#2c5b4f" font-family="monospace">80% · ⏱ 07:12</text>
 
-  <!-- Right Half: Writing Revision History + IELTS Speaking -->
-  <rect x="408" y="74" width="368" height="304" rx="14" fill="#fcfaf4" stroke="#e3dac8" filter="url(#sh32)"/>
-  <text x="426" y="100" font-size="14.5" font-weight="700" fill="#24211c" font-family="sans-serif">写译历史改稿重批 &amp; 雅思口语</text>
+  <text x="54" y="249" font-size="11" fill="#2c5b4f" font-weight="700" font-family="sans-serif">📍 原文定位 · ✓ 正确依据 · ⚠ 错因诊断 · 🔑 考点替换</text>
+  <text x="54" y="270" font-size="11" fill="#5f584d" font-family="sans-serif">• 联网真题 / AI 高仿双模式出题，套卷卡片自动展示上轮成绩与用时</text>
+  <text x="54" y="290" font-size="11" fill="#5f584d" font-family="sans-serif">• 15 选 10 左文右词库极简答卷 · 交卷后可一键收入日常精听库</text>
 
-  <!-- Writing revise card -->
-  <rect x="426" y="112" width="332" height="128" rx="10" fill="#f5f1e8" stroke="#e3dac8"/>
-  <rect x="438" y="122" width="308" height="24" rx="6" fill="#2c5b4f" fill-opacity="0.12" stroke="#2c5b4f" stroke-opacity="0.4"/>
-  <text x="448" y="138" font-size="11" font-weight="700" fill="#2c5b4f" font-family="sans-serif">✏ 修改历史稿（Band 6.5 → 精修冲 7.5+）</text>
-  <text x="438" y="166" font-size="11.5" fill="#24211c" font-family="sans-serif">• 左题右写双栏对照，AI 按雅思四维 / 六级 15 分打分</text>
-  <text x="438" y="186" font-size="11.5" fill="#5f584d" font-family="sans-serif">• 历史提交可一键恢复改稿重批，对比提分轨迹</text>
-  <text x="438" y="206" font-size="11.5" fill="#5f584d" font-family="sans-serif">• 逐句纠偏中式表达，升级搭配支持「＋ 一键入卡」</text>
-  <rect x="646" y="210" width="100" height="22" rx="6" fill="#2c5b4f"/>
-  <text x="696" y="225" text-anchor="middle" font-size="10.5" font-weight="600" fill="#fff" font-family="sans-serif">提交 AI 精批</text>
+  <!-- Score/Time history badge strip -->
+  <rect x="42" y="324" width="388" height="38" rx="9" fill="#2c5b4f" fill-opacity="0.08" stroke="#2c5b4f" stroke-opacity="0.35"/>
+  <text x="56" y="347" font-size="11" font-weight="600" fill="#2c5b4f" font-family="sans-serif">⏱ 切屏自动暂停 · 可隐藏时间静默计 · 超时柔和提醒不强交</text>
+
+  <!-- Right Half: Writing Timer + Revision + IELTS Speaking -->
+  <rect x="464" y="74" width="312" height="304" rx="14" fill="#fcfaf4" stroke="#e3dac8" filter="url(#sh32)"/>
+  <text x="482" y="100" font-size="14" font-weight="700" fill="#24211c" font-family="sans-serif">写译计时精批 &amp; 雅思口语</text>
+
+  <!-- Writing card -->
+  <rect x="482" y="114" width="276" height="126" rx="10" fill="#f5f1e8" stroke="#e3dac8"/>
+  <rect x="494" y="124" width="152" height="22" rx="11" fill="#2c5b4f" fill-opacity="0.12" stroke="#2c5b4f"/>
+  <text x="570" y="138.5" text-anchor="middle" font-size="10.5" font-weight="700" fill="#2c5b4f" font-family="monospace">⏱ 30m / 40m / 20m</text>
+  <text x="494" y="166" font-size="11" fill="#24211c" font-family="sans-serif">• 开打自动计时，一键套用考场标准倒计时</text>
+  <text x="494" y="187" font-size="11" fill="#5f584d" font-family="sans-serif">• 四维 / 15 分逐句精批 + 历史稿改稿重交</text>
+  <text x="494" y="208" font-size="11" fill="#5f584d" font-family="sans-serif">• 去中式升级搭配支持「＋ 一键入卡」</text>
+  <text x="494" y="228" font-size="10.5" fill="#9a5b32" font-family="sans-serif">耗时自动同步至本板块档案与「📜 足迹」</text>
 
   <!-- Speaking card -->
-  <rect x="426" y="252" width="332" height="108" rx="10" fill="#4c2e6f" fill-opacity="0.08" stroke="#4c2e6f" stroke-opacity="0.42"/>
-  <text x="440" y="275" font-size="12.5" font-weight="700" fill="#4c2e6f" font-family="sans-serif">🎙 雅思全真口语考官（Part 1 / 2 / 3 联考）</text>
-  <text x="440" y="297" font-size="11.5" fill="#5f584d" font-family="sans-serif">• 英音拟人考官自动发声 + 考场盲听开关</text>
-  <text x="440" y="317" font-size="11.5" fill="#5f584d" font-family="sans-serif">• 实时语音识别 / 弱网自动降级录音转写</text>
-  <text x="440" y="337" font-size="11.5" fill="#5f584d" font-family="sans-serif">• Part 2 话题卡 60 秒计时 + 四维成绩单与地道改写</text>
+  <rect x="482" y="252" width="276" height="110" rx="10" fill="#4c2e6f" fill-opacity="0.08" stroke="#4c2e6f" stroke-opacity="0.42"/>
+  <text x="496" y="275" font-size="12" font-weight="700" fill="#4c2e6f" font-family="sans-serif">🎙 雅思全真口语考官（P1–P3）</text>
+  <text x="496" y="297" font-size="11" fill="#5f584d" font-family="sans-serif">• 英音考官自动发声 + 考场盲听模式</text>
+  <text x="496" y="317" font-size="11" fill="#5f584d" font-family="sans-serif">• 弱网 / 手机自动降级录音转写</text>
+  <text x="496" y="337" font-size="11" fill="#5f584d" font-family="sans-serif">• Part 2 60s 准备计时 + 四维成绩单</text>
 </svg>
