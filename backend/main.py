@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from . import book_library_service as book_svc
 from . import database as db
+from . import gist_persistence
 from .config import (
     ASR_PROVIDER_PRESETS,
     DISCIPLINES,
@@ -90,7 +91,10 @@ def _build_llm_override(
 async def lifespan(_app: FastAPI):
     db.init_db()
     db.seed_passages_if_empty(BUILTIN_PASSAGES)
+    gist_persistence.bind_event_loop(asyncio.get_running_loop())
+    await gist_persistence.restore_all_spaces_from_gist()
     yield
+    await gist_persistence.shutdown_flush()
 
 
 app = FastAPI(
@@ -188,6 +192,7 @@ class ExamPracticeGradePayload(BaseModel):
     prompt_text: str = ""
     source_zh: str = ""
     user_text: str = Field(..., min_length=10)
+    duration_sec: int = Field(default=0, ge=0, le=86400)
 
 
 class ExamAgentPromptPayload(BaseModel):
@@ -368,6 +373,7 @@ def api_bootstrap(
     return {
         "user_space": space,
         "local_device_space": local_device_space,
+        "gist_persistence_enabled": gist_persistence.is_enabled(),
         "settings": safe_settings,
         "public_free": public_free,
         "providers": PROVIDER_PRESETS,
@@ -499,6 +505,7 @@ async def api_discover_topic_passage(
             },
             user_space=space,
         )
+        gist_persistence.schedule_backup(space)
         return {"passage": saved, "stats": db.get_stats(user_space=space)}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -545,6 +552,7 @@ async def api_import_passage(
             },
             user_space=space,
         )
+        gist_persistence.schedule_backup(space)
         return {
             "passage": saved,
             "stats": db.get_stats(user_space=space),
@@ -575,6 +583,7 @@ async def api_reparse_passage(
             user_space=space,
         )
         updated = db.update_passage_full_analysis(passage_id, enriched, user_space=space)
+        gist_persistence.schedule_backup(space)
         return {
             "passage": updated,
             "ai_parsed": True,
@@ -593,6 +602,7 @@ def api_delete_passage(
     ok = db.delete_custom_passage(passage_id, user_space=space)
     if not ok:
         raise HTTPException(status_code=404, detail="Only your custom passages can be deleted")
+    gist_persistence.schedule_backup(space)
     return {"deleted": True, "stats": db.get_stats(user_space=space)}
 
 
@@ -605,6 +615,7 @@ def api_update_progress(
     space = db.sanitize_space(x_user_space)
     try:
         progress = db.update_progress(passage_id, payload.step, payload.done, user_space=space)
+        gist_persistence.schedule_backup(space)
         return {"progress": progress, "stats": db.get_stats(user_space=space)}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -619,6 +630,7 @@ def api_reset_passage_progress(
     space = db.sanitize_space(x_user_space)
     step = (payload.step if payload else "all") or "all"
     progress = db.reset_passage_progress(passage_id, step=step, user_space=space)
+    gist_persistence.schedule_backup(space)
     return {"progress": progress, "step": step, "stats": db.get_stats(user_space=space)}
 
 
@@ -649,6 +661,7 @@ def api_save_completion(
         snapshot=payload.snapshot,
         user_space=space,
     )
+    gist_persistence.schedule_backup(space)
     return {
         "record": record,
         "progress": progress,
@@ -665,6 +678,7 @@ def api_delete_completion(
     res = db.delete_completion_record(record_id, user_space=space)
     if not res:
         raise HTTPException(status_code=404, detail="Completion record not found")
+    gist_persistence.schedule_backup(space)
     return {
         "deleted": True,
         "module": res.get("module", ""),
@@ -954,6 +968,7 @@ def api_add_card(
         passage_id=payload.passage_id,
         user_space=space,
     )
+    gist_persistence.schedule_backup(space)
     return {"card": card, "stats": db.get_stats(user_space=space)}
 
 
@@ -967,6 +982,7 @@ def api_review_card(
     updated = db.review_card_sm2(card_id, payload.quality, user_space=space)
     if not updated:
         raise HTTPException(status_code=404, detail="Card not found")
+    gist_persistence.schedule_backup(space)
     return {"card": updated, "stats": db.get_stats(user_space=space)}
 
 
@@ -979,6 +995,7 @@ def api_delete_card(
     ok = db.delete_card(card_id, user_space=space)
     if not ok:
         raise HTTPException(status_code=404, detail="Card not found")
+    gist_persistence.schedule_backup(space)
     return {"deleted": True, "stats": db.get_stats(user_space=space)}
 
 
@@ -987,6 +1004,7 @@ def api_sync_cards(payload: CardSyncPayload) -> dict[str, Any]:
     """Bidirectional SM-2 card sync endpoint used by both Mobile /m page and Desktop local relay."""
     sync_space = db.sanitize_space(payload.sync_code)
     result = db.merge_sync_cards(payload.cards, user_space=sync_space)
+    gist_persistence.schedule_backup(sync_space)
     return {
         "sync_code": sync_space,
         "cards": result["cards"],
@@ -1059,6 +1077,7 @@ def api_rename_space(
     cur_local_default = db.sanitize_space(db.get_settings().get("local_device_space", ""))
     update_default = is_local_mode and (old_space in ("default", cur_local_default) or not cur_local_default)
     res = db.rename_user_space(old_space, new_space, update_local_default=update_default)
+    gist_persistence.schedule_backup(new_space)
     return {
         **res,
         "stats": db.get_stats(user_space=new_space),
@@ -1089,6 +1108,7 @@ def api_sync_space(payload: SpaceSyncPayload) -> dict[str, Any]:
         },
         user_space=sync_space,
     )
+    gist_persistence.schedule_backup(sync_space)
     return result
 
 
@@ -1424,6 +1444,7 @@ async def api_import_drill_to_library(
         )
         built["id"] = target_id
         saved = db.insert_custom_passage(built, user_space=space)
+        gist_persistence.schedule_backup(space)
         return {
             "passage": saved,
             "already_exists": False,
@@ -1531,7 +1552,9 @@ async def api_exam_studio_grade(
             user_text=payload.user_text,
             feedback=feedback,
             user_space=space,
+            duration_sec=payload.duration_sec,
         )
+        gist_persistence.schedule_backup(space)
         return {"record": record, "stats": db.get_stats(user_space=space)}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1546,6 +1569,7 @@ def api_delete_exam_record(
     ok = db.delete_exam_practice_record(record_id, user_space=space)
     if not ok:
         raise HTTPException(status_code=404, detail="Record not found")
+    gist_persistence.schedule_backup(space)
     return {"deleted": True}
 
 
@@ -1621,6 +1645,7 @@ async def api_speaking_evaluate(
             feedback=report,
             user_space=space,
         )
+        gist_persistence.schedule_backup(space)
         return {"record": record, "stats": db.get_stats(user_space=space)}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1757,6 +1782,7 @@ async def api_books_import_online(
         first_chapter=imported["first_chapter"],
         user_space=space,
     )
+    gist_persistence.schedule_backup(space)
     return {
         "book": saved_book,
         "chapter": imported["first_chapter"],
@@ -1797,6 +1823,7 @@ async def api_books_upload(
         first_chapter=imported["first_chapter"],
         user_space=space,
     )
+    gist_persistence.schedule_backup(space)
     return {
         "book": saved_book,
         "chapter": imported["first_chapter"],
@@ -1858,6 +1885,7 @@ def api_books_update_progress(
     )
     if not updated:
         raise HTTPException(status_code=404, detail="书架中未找到该书籍")
+    gist_persistence.schedule_backup(space)
     return {"book": updated}
 
 
@@ -1871,6 +1899,7 @@ def api_books_delete(
     if not deleted:
         raise HTTPException(status_code=404, detail="书架中未找到该书籍")
     book_svc.remove_local_book_file(deleted.get("local_file", ""))
+    gist_persistence.schedule_backup(space)
     return {"deleted": True, "id": book_id}
 
 

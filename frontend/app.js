@@ -187,6 +187,7 @@ const state = {
   examPrompts: [],
   examActiveModelTab: "polished",
   examLastFeedback: null,
+  lastExamWriteDurationSec: 0,
   examHistoryCache: [],
   examHistoryQuery: "",
   examChipBatch: 0,
@@ -472,10 +473,12 @@ async function init() {
     applySidebarState();
     populateDropdowns();
     updateTopStats(state.bootstrap.stats);
+    updateGistPersistenceStatusUI();
     $("#rhythmNoteInput").value = state.bootstrap.stats.today_note || "";
     updateApiInlineHint();
 
     bindEvents();
+    bindStudyTimers();
     await loadPassages();
 
     if (state.passages.length > 0) {
@@ -3777,8 +3780,23 @@ function scheduleSilentCloudSync() {
   }, 2500);
 }
 
+function updateGistPersistenceStatusUI() {
+  const el = $("#gistPersistenceStatusBadge");
+  if (!el) return;
+  const enabled = Boolean(state.bootstrap?.gist_persistence_enabled);
+  el.classList.toggle("is-enabled", enabled);
+  if (enabled) {
+    el.textContent = "☁ 云端永久托管已开启";
+    el.title = "已配置 GitHub 私有 Gist 自动持久化，Render 重启后自动恢复全部书房快照";
+  } else {
+    el.textContent = "☁ 临时中转模式";
+    el.title = "未配置 GITHUB_GIST_TOKEN；Render 免费版休眠重部署后需通过本地同步补推";
+  }
+}
+
 function openMobileSyncModal() {
   closeUnifiedMenu();
+  updateGistPersistenceStatusUI();
   const code = resolveDefaultMobileSyncCode();
   $("#mobileSyncCodeInput").value = code;
   refreshMobileSyncQr();
@@ -3931,6 +3949,9 @@ async function setMainView(view) {
   if (!isExam) {
     stopSpeakingRecording();
     clearInterval(state.speaking.prepTimerId);
+    $("#examStudioView")?.classList.remove("drill-focus-active");
+    if (typeof drillTimer !== "undefined" && drillTimer.isRunning()) drillTimer.pause(false);
+    if (typeof writingTimer !== "undefined" && writingTimer.isRunning()) writingTimer.pause(false);
   }
   if (!isReading && !isExam) {
     stopAudio();
@@ -4046,6 +4067,8 @@ function isDrillCandidateInBank(cand) {
 function showDrillHub() {
   stopAudio();
   state.drill.activeId = null;
+  if (typeof drillTimer !== "undefined") drillTimer.pause(false);
+  $("#examStudioView")?.classList.remove("drill-focus-active");
   if ($("#drillHubView")) $("#drillHubView").classList.remove("hidden");
   if ($("#activeDrillStage")) $("#activeDrillStage").classList.add("hidden");
   renderDrillCatalog();
@@ -4060,6 +4083,13 @@ async function switchExamMode(mode) {
   });
   $("#examGradingResult")?.classList.add("hidden");
   $("#examReviseBanner")?.classList.add("hidden");
+  if (mode !== "exam_drill") {
+    $("#examStudioView")?.classList.remove("drill-focus-active");
+    if (typeof drillTimer !== "undefined") drillTimer.pause(false);
+  }
+  if (mode === "exam_drill" || mode === "ielts_speaking") {
+    if (typeof writingTimer !== "undefined") writingTimer.pause(false);
+  }
   syncExamSubWorkspace();
   await loadExamHistory();
 }
@@ -4588,14 +4618,19 @@ function syncDrillAddToLibraryBtn(item) {
   if (!btn || !item) return;
   const importedId = findImportedPassageForDrill(item.id);
   if (importedId) {
-    btn.classList.remove("btn-warm");
+    btn.classList.remove("btn-warm", "btn-subtle", "drill-lib-secondary");
     btn.classList.add("btn-saved");
     btn.textContent = "✓ 已在精听库 · 去精听 →";
     btn.disabled = false;
-  } else {
-    btn.classList.remove("btn-saved");
+  } else if (state.drill.submitted) {
+    btn.classList.remove("btn-saved", "btn-subtle", "drill-lib-secondary");
     btn.classList.add("btn-warm");
     btn.textContent = "＋ 一键添加到精听库";
+    btn.disabled = false;
+  } else {
+    btn.classList.remove("btn-saved", "btn-warm");
+    btn.classList.add("btn-subtle", "drill-lib-secondary");
+    btn.textContent = "＋ 加入精听库";
     btn.disabled = false;
   }
 }
@@ -4699,6 +4734,14 @@ function selectDrillSet(drillId, scrollIntoView = false) {
   state.drill.revealedStems = new Set();
   state.drill.activeClozeIdx = 0;
   if ($("#drillHubView")) $("#drillHubView").classList.add("hidden");
+  $("#examStudioView")?.classList.add("drill-focus-active");
+  if (typeof drillTimer !== "undefined") {
+    drillTimer.reset({
+      mode: "up",
+      targetSec: getDrillSuggestedSeconds(item),
+      autoStart: true,
+    });
+  }
   renderActiveDrill();
   completeStarterTask("exam");
   if (scrollIntoView && $("#activeDrillStage")) {
@@ -4711,25 +4754,28 @@ function renderActiveDrill() {
   const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
   if (!item) {
     stage.classList.add("hidden");
+    $("#examStudioView")?.classList.remove("drill-focus-active");
     return;
   }
   stage.classList.remove("hidden");
-  const rank = item.difficulty_rank || 3;
+  $("#examStudioView")?.classList.add("drill-focus-active");
   const stype = getExamSourceType(item);
-  if ($("#drillActiveWebRealBadge")) {
-    $("#drillActiveWebRealBadge").classList.toggle("hidden", stype !== "web_real");
-  }
-  if ($("#drillActiveMockBadge")) {
-    $("#drillActiveMockBadge").classList.toggle("hidden", stype !== "ai_mock");
+  const srcTag = $("#drillActiveSourceTag");
+  if (srcTag) {
+    if (stype === "web_real") {
+      srcTag.textContent = "🌐 联网真题";
+      srcTag.classList.remove("hidden");
+    } else if (stype === "ai_mock") {
+      srcTag.textContent = "AI 模拟";
+      srcTag.classList.remove("hidden");
+    } else {
+      srcTag.textContent = "";
+      srcTag.classList.add("hidden");
+    }
   }
   $("#drillActiveBadge").textContent = `${item.year_group} · ${item.section_code || item.badge}`;
-  const lvEl = $("#drillActiveLevelBadge");
-  if (lvEl) {
-    lvEl.className = `badge lv-badge lv-${rank}`;
-    lvEl.innerHTML = `${renderLevelBars(rank)} ${esc(item.difficulty_label || `Lv.${rank}`)}`;
-  }
   if ($("#drillActiveMetaText")) {
-    $("#drillActiveMetaText").textContent = `${(item.questions || []).length} 题 · 建议 ${item.suggested_minutes || 6} 分钟 · ${item.word_count || 0} 词`;
+    $("#drillActiveMetaText").textContent = `${(item.questions || []).length} 题 · ${item.word_count || 0} 词`;
   }
   $("#drillActiveTitle").innerHTML = renderBilingualTitleHtml(item.title);
   const noteEl = $("#drillActiveNote");
@@ -4749,8 +4795,9 @@ function renderActiveDrill() {
   const pBox = $("#drillPassageBox");
   const showPassage = !(isListening && !state.drill.showScript);
   pBox.classList.toggle("hidden", !showPassage);
+  const showHlHint = showPassage && Boolean(state.drill.submitted);
   if ($("#drillPaneTools")) {
-    $("#drillPaneTools").classList.toggle("hidden", !showPassage);
+    $("#drillPaneTools").classList.toggle("hidden", !showHlHint);
   }
   const submitDrillBtn = $("#drillSubmitBtn");
   if (submitDrillBtn) {
@@ -4760,7 +4807,6 @@ function renderActiveDrill() {
 
   const hlBar = $("#drillHighlightBar");
   if (hlBar) {
-    const showHlHint = showPassage && Boolean(state.drill.submitted);
     hlBar.classList.toggle("hidden", !showHlHint);
     hlBar.classList.toggle("post-submit", Boolean(state.drill.submitted));
     if (showHlHint) {
@@ -5192,6 +5238,9 @@ function populateExamPrompts(selectId = null) {
   syncExamSourceModeUI();
   renderExamQuickChips();
   applySelectedExamPrompt();
+  if (typeof refreshWritingTimerPresets === "function") {
+    refreshWritingTimerPresets(true);
+  }
 }
 
 function renderExamQuickChips() {
@@ -5269,6 +5318,9 @@ function applySelectedExamPrompt() {
     const linkHtml = stype === "web_real" ? buildSafeOriginLinkHtml(item.source_url) : "";
     tipEl.innerHTML = `${esc(baseTip)}${linkHtml}`;
     tipEl.classList.toggle("hidden", !baseTip && !linkHtml);
+  }
+  if (typeof refreshWritingTimerPresets === "function") {
+    refreshWritingTimerPresets(true);
   }
 }
 
@@ -5400,6 +5452,7 @@ function renderExamGradingResult(feedback) {
           prompt_id: chosen?.id || "__custom__",
           prompt_text: $("#examPromptInput")?.value || "",
           user_text: $("#examAnswerInput")?.value || "",
+          ...(state.lastExamWriteDurationSec > 0 ? { duration_sec: state.lastExamWriteDurationSec } : {}),
         },
       }, $("#saveExamWritingDoneBtn"));
     });
@@ -5431,11 +5484,13 @@ async function loadDrillRecentHistory() {
         ${recs
           .map((r, idx) => {
             const timeStr = (r.completed_at || "").replace("T", " ").slice(0, 16);
+            const durBadge = renderDurationBadgeHtml(r.snapshot?.duration_sec);
             return `
               <div class="part-archive-row">
                 <div class="part-archive-info">
                   <div class="part-archive-meta">
                     <span class="badge badge-warm">${esc(r.score_badge || "已完成")}</span>
+                    ${durBadge}
                     <strong class="part-archive-title">${esc(r.title)}</strong>
                   </div>
                   <div class="part-archive-sub">${esc(r.subtitle || "")}${r.subtitle ? " · " : ""}${esc(timeStr)}</div>
@@ -5511,11 +5566,13 @@ function renderExamHistoryArchive(recs) {
                   const snippet = (r.user_text || "").replace(/\s+/g, " ").trim().slice(0, 110);
                   const timeStr = (r.created_at || "").replace("T", " ").slice(0, 16);
                   const isSpk = r.mode === "ielts_speaking";
+                  const durBadge = renderDurationBadgeHtml(r.duration_sec);
                   return `
                     <div class="part-archive-row">
                       <div class="part-archive-info">
                         <div class="part-archive-meta">
                           <span class="badge badge-accent">${esc(r.feedback?.score_badge || "-")}</span>
+                          ${durBadge}
                           <strong class="part-archive-title">${esc(r.prompt_title)}</strong>
                           ${!isSpk && words ? `<span class="label-muted">${words} 词</span>` : ""}
                           <span class="label-muted">${esc(timeStr)}</span>
@@ -5580,6 +5637,9 @@ function renderExamHistoryArchive(recs) {
     }
     if (clearAnswer) {
       $("#examGradingResult")?.classList.add("hidden");
+      if (typeof refreshWritingTimerPresets === "function") {
+        refreshWritingTimerPresets(true);
+      }
       $("#examAnswerInput").scrollIntoView({ behavior: "smooth", block: "center" });
       $("#examAnswerInput").focus();
       showToast("已载入原题并清空作答框，开始新一轮重写/重译！");
@@ -7182,8 +7242,15 @@ function bindEvents() {
     state.drill.submitted = false;
     const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
     state.drill.showScript = item ? item.skill !== "listening" : true;
+    if (typeof drillTimer !== "undefined" && item) {
+      drillTimer.reset({
+        mode: "up",
+        targetSec: getDrillSuggestedSeconds(item),
+        autoStart: true,
+      });
+    }
     renderActiveDrill();
-    showToast("已清空作答，可重新刷本套题");
+    showToast("已清空作答，计时已重置，可重新刷本套题");
   });
   $("#drillSubmitBtn").addEventListener("click", async () => {
     const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
@@ -7194,6 +7261,11 @@ function bindEvents() {
     if (answered < total) {
       showToast(`还有 ${total - answered} 题未选择，请全部作答后再核验`);
       return;
+    }
+    let durationSec = 0;
+    if (typeof drillTimer !== "undefined") {
+      drillTimer.pause(false);
+      durationSec = drillTimer.getElapsedSeconds();
     }
     state.drill.submitted = true;
     state.drill.showScript = true;
@@ -7222,6 +7294,7 @@ function bindEvents() {
             exam: item.exam || "cet6",
             skill: item.skill || "listening",
             drill_id: item.id,
+            ...(durationSec > 0 ? { duration_sec: durationSec } : {}),
           },
         }),
       });
@@ -7235,14 +7308,26 @@ function bindEvents() {
       }
       loadDrillRecentHistory();
     } catch (_) {}
-    showToast("✅ 已完成自动判分并同步至「📜 足迹」！原文与选项现已开放划词记录。");
+    const durTip = durationSec > 0 ? `（耗时 ${formatDurationMmSs(durationSec)}）` : "";
+    showToast(`✅ 已完成自动判分并同步至「📜 足迹」${durTip}！原文与选项现已开放划词记录。`);
   });
   $("#exitReviseBannerBtn")?.addEventListener("click", () => {
     $("#examReviseBanner")?.classList.add("hidden");
   });
   $("#examAnswerInput").addEventListener("input", (e) => {
-    const words = e.target.value.trim() ? e.target.value.trim().split(/\s+/).length : 0;
+    const raw = e.target.value;
+    const words = raw.trim() ? raw.trim().split(/\s+/).length : 0;
     $("#examWordCounter").textContent = `${words} 词`;
+    if (
+      e.isTrusted &&
+      raw.trim().length > 0 &&
+      typeof writingTimer !== "undefined" &&
+      !writingTimer.isRunning() &&
+      !writingTimer.manuallyPaused &&
+      writingTimer.getElapsedSeconds() === 0
+    ) {
+      writingTimer.start();
+    }
   });
 
   $("#submitExamGradeBtn").addEventListener("click", async () => {
@@ -7260,6 +7345,13 @@ function bindEvents() {
     const chosen = state.examPrompts.find((p) => p.id === sel.value);
     const title = chosen ? chosen.title : "自定义真题练习";
 
+    let writeDurationSec = 0;
+    if (typeof writingTimer !== "undefined") {
+      writingTimer.pause(false);
+      writeDurationSec = writingTimer.getElapsedSeconds();
+    }
+    state.lastExamWriteDurationSec = writeDurationSec;
+
     const btn = $("#submitExamGradeBtn");
     btn.disabled = true;
     btn.textContent = "考官级 AI 正在逐项精批（约 10~15 秒）…";
@@ -7272,6 +7364,7 @@ function bindEvents() {
           prompt_text: state.examMode === "cet6_translation" ? "六级段落翻译" : promptVal,
           source_zh: state.examMode === "cet6_translation" ? promptVal : "",
           user_text: userVal,
+          duration_sec: writeDurationSec,
         }),
       });
       state.examActiveModelTab = "polished";
@@ -7809,12 +7902,14 @@ async function loadCompletionHistory(moduleFilter = "all") {
       .map((r, i) => {
         const isMastered = r.mastery === "mastered" || r.module === "daily_mastered";
         const timeStr = (r.completed_at || "").replace("T", " ").slice(0, 16);
+        const durBadge = renderDurationBadgeHtml(r.snapshot?.duration_sec);
         return `
           <div class="comp-record-card ${isMastered ? "is-mastered" : ""}">
             <div class="comp-record-main">
               <div class="comp-record-meta">
                 <span class="badge ${isMastered ? "badge-mastered" : "badge-accent"}">${modLabels[r.module] || r.module}</span>
                 ${r.score_badge ? `<span class="badge badge-warm">${esc(r.score_badge)}</span>` : ""}
+                ${durBadge}
                 <span class="label-muted">${esc(timeStr)}</span>
               </div>
               <div class="comp-record-title">${renderBilingualTitleHtml(r.title)}</div>
@@ -9139,6 +9234,318 @@ function bindBookLibraryEvents() {
       scheduleSaveBookProgress(true);
     }
   });
+}
+
+/* ==================== Study Timers (Drill & Writing/Translation) ==================== */
+
+function formatDurationMmSs(totalSec) {
+  const s = Math.max(0, Math.floor(Number(totalSec) || 0));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+function renderDurationBadgeHtml(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  if (s <= 0) return "";
+  return `<span class="badge badge-duration" title="本次作答耗时">⏱ ${formatDurationMmSs(s)}</span>`;
+}
+
+function getDrillSuggestedSeconds(item) {
+  if (!item) return 10 * 60;
+  const exam = String(item.exam || "cet6").toLowerCase();
+  const skill = String(item.skill || "reading").toLowerCase();
+  const dtype = String(item.drill_type || "mcq").toLowerCase();
+  const sec = String(item.section_code || "");
+  if (exam === "cet6" && skill === "reading") {
+    if (dtype === "banked_cloze" || sec.includes("选词")) return 8 * 60;
+    if (dtype === "para_matching" || sec.includes("匹配")) return 15 * 60;
+    return 10 * 60;
+  }
+  if (exam === "ielts" && skill === "reading") {
+    return 20 * 60;
+  }
+  const suggestedMin = Math.max(4, Number(item.suggested_minutes || 6));
+  return Math.round(suggestedMin * 60);
+}
+
+function createStudyTimer({ pillSel, digitsSel, modeTagSel = null, toggleBtnSel, hideBtnSel, onRender = null }) {
+  const timer = {
+    mode: "up",
+    targetSec: 600,
+    accumulatedMs: 0,
+    startedAtMs: null,
+    intervalId: null,
+    hiddenDigits: false,
+    manuallyPaused: false,
+    pausedByVisibility: false,
+    overtimeNotified: false,
+
+    isRunning() {
+      return this.startedAtMs !== null;
+    },
+
+    getElapsedMs() {
+      if (this.startedAtMs === null) return this.accumulatedMs;
+      return this.accumulatedMs + Math.max(0, Date.now() - this.startedAtMs);
+    },
+
+    getElapsedSeconds() {
+      return Math.floor(this.getElapsedMs() / 1000);
+    },
+
+    start() {
+      if (this.startedAtMs !== null) {
+        this.render();
+        return;
+      }
+      this.startedAtMs = Date.now();
+      this.manuallyPaused = false;
+      this.pausedByVisibility = false;
+      clearInterval(this.intervalId);
+      this.intervalId = setInterval(() => this.render(), 500);
+      this.render();
+    },
+
+    pause(isAuto = false) {
+      if (this.startedAtMs !== null) {
+        this.accumulatedMs += Math.max(0, Date.now() - this.startedAtMs);
+        this.startedAtMs = null;
+      }
+      clearInterval(this.intervalId);
+      this.intervalId = null;
+      if (isAuto) {
+        this.pausedByVisibility = true;
+      } else {
+        this.manuallyPaused = true;
+        this.pausedByVisibility = false;
+      }
+      this.render();
+    },
+
+    togglePause() {
+      if (this.isRunning()) this.pause(false);
+      else this.start();
+    },
+
+    toggleHide() {
+      this.hiddenDigits = !this.hiddenDigits;
+      this.render();
+    },
+
+    setCountdown(seconds, autoStart = false) {
+      this.mode = "down";
+      this.targetSec = Math.max(60, Math.round(Number(seconds) || 600));
+      this.overtimeNotified = false;
+      if (autoStart && !this.isRunning()) this.start();
+      else this.render();
+    },
+
+    setCountUp(autoStart = false) {
+      this.mode = "up";
+      this.overtimeNotified = false;
+      if (autoStart && !this.isRunning()) this.start();
+      else this.render();
+    },
+
+    toggleMode(targetSeconds = null) {
+      if (this.mode === "up") {
+        this.setCountdown(targetSeconds || this.targetSec || 600, false);
+      } else {
+        this.setCountUp(false);
+      }
+    },
+
+    reset({ mode = "up", targetSec = 600, autoStart = false } = {}) {
+      clearInterval(this.intervalId);
+      this.intervalId = null;
+      this.mode = mode;
+      this.targetSec = Math.max(60, Math.round(Number(targetSec) || 600));
+      this.accumulatedMs = 0;
+      this.startedAtMs = null;
+      this.manuallyPaused = false;
+      this.pausedByVisibility = false;
+      this.overtimeNotified = false;
+      if (autoStart) this.start();
+      else this.render();
+    },
+
+    render() {
+      const pill = $(pillSel);
+      const digitsEl = $(digitsSel);
+      const modeTagEl = modeTagSel ? $(modeTagSel) : null;
+      const toggleBtn = $(toggleBtnSel);
+      const hideBtn = $(hideBtnSel);
+      if (!pill || !digitsEl) return;
+
+      const elapsedSec = this.getElapsedSeconds();
+      const running = this.isRunning();
+      const isDown = this.mode === "down";
+      const remSec = this.targetSec - elapsedSec;
+      const isOvertime = isDown && remSec < 0;
+
+      pill.classList.toggle("is-countdown", isDown && !isOvertime);
+      pill.classList.toggle("is-overtime", isOvertime && !this.hiddenDigits);
+      pill.classList.toggle("is-paused", !running);
+      pill.classList.toggle("is-stealth", this.hiddenDigits);
+
+      if (this.hiddenDigits) {
+        digitsEl.textContent = running ? "计时中" : "已暂停";
+        if (modeTagEl) modeTagEl.textContent = "";
+      } else if (isDown) {
+        if (remSec >= 0) {
+          digitsEl.textContent = formatDurationMmSs(remSec);
+          if (modeTagEl) modeTagEl.textContent = "倒计";
+        } else {
+          digitsEl.textContent = `+${formatDurationMmSs(-remSec)}`;
+          if (modeTagEl) modeTagEl.textContent = "超时";
+          if (!this.overtimeNotified && running) {
+            this.overtimeNotified = true;
+            showToast("⏱ 已超出建议时长，请从容作答（不强制交卷）", 3200);
+          }
+        }
+      } else {
+        digitsEl.textContent = formatDurationMmSs(elapsedSec);
+        if (modeTagEl) modeTagEl.textContent = "正计";
+      }
+
+      if (toggleBtn) {
+        toggleBtn.textContent = running ? "⏸" : "▶";
+        toggleBtn.title = running ? "暂停计时" : "继续计时";
+      }
+      if (hideBtn) {
+        hideBtn.textContent = this.hiddenDigits ? "🙈" : "👁";
+        hideBtn.title = this.hiddenDigits ? "恢复显示计时数字" : "隐藏数字（后台静默计时）";
+      }
+      if (typeof onRender === "function") onRender(this);
+    },
+  };
+  return timer;
+}
+
+const drillTimer = createStudyTimer({
+  pillSel: "#drillTimerPill",
+  digitsSel: "#drillTimerDigits",
+  modeTagSel: "#drillTimerModeTag",
+  toggleBtnSel: "#drillTimerToggleBtn",
+  hideBtnSel: "#drillTimerHideBtn",
+});
+
+const writingTimer = createStudyTimer({
+  pillSel: "#writingTimerPill",
+  digitsSel: "#writingTimerDigits",
+  toggleBtnSel: "#writingTimerToggleBtn",
+  hideBtnSel: "#writingTimerHideBtn",
+  onRender: syncWritingPresetButtonsActive,
+});
+
+function getWritingTimerPresetsForMode(mode) {
+  if (mode === "ielts_writing") {
+    return [
+      { key: "ielts_t2", label: "40m", title: "雅思大作文标准倒计时 40:00", sec: 40 * 60 },
+      { key: "ielts_t1", label: "20m", title: "雅思小作文标准倒计时 20:00", sec: 20 * 60 },
+    ];
+  }
+  return [
+    { key: "cet6_std", label: "30m", title: "六级写作/翻译标准倒计时 30:00", sec: 30 * 60 },
+  ];
+}
+
+function syncWritingPresetButtonsActive() {
+  $$("#writingTimerPresets .timer-preset-btn").forEach((btn) => {
+    const sec = Number(btn.dataset.tsec || 0);
+    const active = writingTimer.mode === "down" && writingTimer.targetSec === sec;
+    btn.classList.toggle("active", active);
+  });
+}
+
+function refreshWritingTimerPresets(resetTimer = false) {
+  const wrap = $("#writingTimerPresets");
+  const presets = getWritingTimerPresetsForMode(state.examMode);
+  if (wrap) {
+    wrap.innerHTML = presets
+      .map(
+        (p) =>
+          `<button type="button" class="timer-preset-btn" data-tsec="${p.sec}" title="${esc(p.title)}">${esc(p.label)}</button>`
+      )
+      .join("");
+    $$("#writingTimerPresets .timer-preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sec = Number(btn.dataset.tsec || 1800);
+        if (writingTimer.mode === "down" && writingTimer.targetSec === sec) {
+          writingTimer.setCountUp(false);
+          showToast("已切换为自由正计时", 2000);
+        } else {
+          writingTimer.setCountdown(sec, true);
+          showToast(`已开启考场标准倒计时（${Math.round(sec / 60)} 分钟）`, 2200);
+        }
+      });
+    });
+  }
+  if (resetTimer) {
+    state.lastExamWriteDurationSec = 0;
+    const defaultTarget = presets[0]?.sec || 30 * 60;
+    writingTimer.reset({ mode: "up", targetSec: defaultTarget, autoStart: false });
+  } else {
+    syncWritingPresetButtonsActive();
+  }
+}
+
+function bindStudyTimers() {
+  $("#drillTimerModeBtn")?.addEventListener("click", () => {
+    const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
+    const suggested = getDrillSuggestedSeconds(item);
+    drillTimer.toggleMode(suggested);
+    const mins = Math.round(suggested / 60);
+    showToast(
+      drillTimer.mode === "down"
+        ? `已切换为题型建议倒计时（${mins} 分钟）`
+        : "已切换为正计时模式",
+      2200
+    );
+  });
+  $("#drillTimerToggleBtn")?.addEventListener("click", () => drillTimer.togglePause());
+  $("#drillTimerHideBtn")?.addEventListener("click", () => drillTimer.toggleHide());
+
+  $("#writingTimerDisplayBtn")?.addEventListener("click", () => {
+    if (!writingTimer.isRunning() && writingTimer.getElapsedSeconds() === 0) {
+      writingTimer.start();
+    } else {
+      writingTimer.togglePause();
+    }
+  });
+  $("#writingTimerToggleBtn")?.addEventListener("click", () => writingTimer.togglePause());
+  $("#writingTimerHideBtn")?.addEventListener("click", () => writingTimer.toggleHide());
+
+  refreshWritingTimerPresets(true);
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      if (drillTimer.isRunning()) drillTimer.pause(true);
+      if (writingTimer.isRunning()) writingTimer.pause(true);
+    } else {
+      const inActiveDrill =
+        state.examStudioOpen &&
+        state.examMode === "exam_drill" &&
+        Boolean(state.drill.activeId) &&
+        !state.drill.submitted;
+      if (drillTimer.pausedByVisibility && inActiveDrill) {
+        drillTimer.start();
+      }
+      const inActiveWriting =
+        state.examStudioOpen &&
+        state.examMode !== "exam_drill" &&
+        state.examMode !== "ielts_speaking";
+      if (writingTimer.pausedByVisibility && inActiveWriting) {
+        writingTimer.start();
+      }
+    }
+  });
+
+  // Expose timer instances for clean automated verification
+  window.__nhStudyTimers = { drillTimer, writingTimer };
 }
 
 window.addEventListener("DOMContentLoaded", init);

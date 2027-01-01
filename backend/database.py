@@ -1571,8 +1571,10 @@ def save_exam_practice_record(
     user_text: str,
     feedback: dict[str, Any],
     user_space: str = "default",
+    duration_sec: int = 0,
 ) -> dict[str, Any]:
     space = sanitize_space(user_space)
+    dur = max(0, int(duration_sec or 0))
     now = datetime.now().isoformat(timespec="seconds")
     conn = get_conn()
     cur = conn.cursor()
@@ -1592,7 +1594,7 @@ def save_exam_practice_record(
         "ielts_speaking": "雅思口语",
     }
     comp_mod = "exam_speaking" if mode == "ielts_speaking" else "exam_writing"
-    comp_snap = {
+    comp_snap: dict[str, Any] = {
         "exam_record_id": rec_id,
         "exam_mode": mode,
         "prompt_text": prompt_text or "",
@@ -1600,6 +1602,8 @@ def save_exam_practice_record(
         "user_text": user_text or "",
         "topic_title": prompt_title or "",
     }
+    if dur > 0:
+        comp_snap["duration_sec"] = dur
     cur.execute(
         """
         INSERT INTO completion_records (
@@ -1629,6 +1633,7 @@ def save_exam_practice_record(
         "source_zh": source_zh,
         "user_text": user_text,
         "feedback": feedback,
+        "duration_sec": dur,
         "created_at": now,
     }
 
@@ -1648,7 +1653,23 @@ def list_exam_practice_records(
     query += " ORDER BY id DESC LIMIT ?"
     params.append(limit)
     rows = conn.execute(query, params).fetchall()
+    dur_rows = conn.execute(
+        "SELECT item_id, snapshot_json FROM completion_records WHERE user_space = ? AND item_id LIKE 'examrec_%'",
+        (space,),
+    ).fetchall()
     conn.close()
+    dur_map: dict[int, int] = {}
+    for dr in dur_rows:
+        item_id = str(dr["item_id"] or "")
+        if item_id.startswith("examrec_"):
+            try:
+                rid = int(item_id[len("examrec_") :])
+                snap = json.loads(dr["snapshot_json"] or "{}")
+                dval = int(snap.get("duration_sec") or 0)
+                if dval > 0:
+                    dur_map[rid] = dval
+            except Exception:
+                continue
     return [
         {
             "id": r["id"],
@@ -1658,6 +1679,7 @@ def list_exam_practice_records(
             "source_zh": r["source_zh"],
             "user_text": r["user_text"],
             "feedback": json.loads(r["feedback_json"]),
+            "duration_sec": dur_map.get(r["id"], 0),
             "created_at": r["created_at"],
         }
         for r in rows

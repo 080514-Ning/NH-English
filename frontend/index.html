@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v38" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v39" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -519,33 +519,45 @@
           <!-- Step B: Clean Left-Passage / Right-Questions Exam Stage (Shown ONLY after user picks a set) -->
           <div id="activeDrillStage" class="hidden">
             <div class="card-surface drill-active-topbar">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="drill-focus-left">
                 <button type="button" class="btn btn-xs btn-subtle" id="drillBackToHubBtn">← 返回目录</button>
-                <span class="badge badge-web-real hidden" id="drillActiveWebRealBadge">🌐 联网真题</span>
-                <span class="badge badge-ai-mock hidden" id="drillActiveMockBadge">AI 模拟</span>
-                <span class="badge badge-accent" id="drillActiveBadge"></span>
-                <span class="badge lv-badge" id="drillActiveLevelBadge"></span>
-                <span class="label-muted" id="drillActiveMetaText"></span>
+                <span class="drill-focus-id" id="drillActiveBadge"></span>
+                <span class="drill-focus-source hidden" id="drillActiveSourceTag"></span>
+                <span class="drill-focus-meta hide-xs" id="drillActiveMetaText"></span>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="drill-focus-right">
                 <div id="drillScorePill" class="hidden"></div>
-                <button type="button" class="btn btn-xs btn-warm" id="drillAddToLibraryBtn" title="加入日常精听精读库（含题目）">＋ 一键添加到精听库</button>
+                <div class="study-timer-pill" id="drillTimerPill" title="点击时间切换：正计时 / 建议时长倒计时">
+                  <button type="button" class="timer-main-btn" id="drillTimerModeBtn" aria-label="切换正计时或倒计时">
+                    <span class="timer-icon" aria-hidden="true">⏱</span>
+                    <span class="timer-digits" id="drillTimerDigits">00:00</span>
+                    <span class="timer-mode-tag" id="drillTimerModeTag">正计</span>
+                  </button>
+                  <button type="button" class="timer-act-btn" id="drillTimerToggleBtn" title="暂停 / 继续计时" aria-label="暂停或继续计时">⏸</button>
+                  <button type="button" class="timer-act-btn" id="drillTimerHideBtn" title="隐藏时间（后台静默计时）" aria-label="隐藏或显示计时数字">👁</button>
+                </div>
+                <div class="font-slider-inline drill-focus-font" title="调整阅读字号">
+                  <button type="button" class="font-slider-edge font-step-btn" data-font-step="-1" title="缩小字号 (-1px)" aria-label="缩小考场文章字号">A-</button>
+                  <input type="range" class="font-size-slider" data-font-slider min="14" max="24" step="1" value="17" aria-label="调整考场文章字体大小" />
+                  <button type="button" class="font-slider-edge font-slider-edge-lg font-step-btn" data-font-step="1" title="放大字号 (+1px)" aria-label="放大考场文章字号">A+</button>
+                  <span class="font-slider-val" data-font-size-val>17px</span>
+                </div>
                 <button type="button" class="btn btn-xs btn-subtle" id="drillNextSetBtn" title="顺刷下一篇">下一篇 →</button>
               </div>
-            </div>
-            <div style="margin:-4px 0 12px 2px;">
-              <strong id="drillActiveTitle" class="drill-active-title"></strong>
             </div>
 
             <div class="desktop-split-grid drill-stage-split">
               <!-- Left Pane: Audio / Reading Passage -->
-              <div class="card-surface split-pane">
-                <div class="hint-note hidden" id="drillActiveNote" style="margin-bottom:10px;"></div>
+              <div class="card-surface split-pane drill-left-pane">
+                <div class="drill-sheet-header">
+                  <strong id="drillActiveTitle" class="drill-active-title"></strong>
+                  <div class="hint-note hidden" id="drillActiveNote" style="margin-top:6px;"></div>
+                </div>
                 <div id="drillAudioBox" class="drill-audio-box hidden">
                   <div class="audio-row">
                     <button class="btn btn-primary" id="drillPlayAudioBtn">▶ 播放听力原声</button>
                     <button class="btn btn-subtle" id="drillStopAudioBtn">■ 停止</button>
-                    <button class="btn btn-xs btn-subtle" id="drillToggleScriptBtn">👁 查看原文</button>
+                    <button type="button" class="btn btn-xs btn-subtle" id="drillToggleScriptBtn">👁 查看原文</button>
                   </div>
                   <div class="drill-speed-row">
                     <span class="label-muted">语速：</span>
@@ -576,23 +588,20 @@
                 </div>
                 <div id="drillPaneTools" class="drill-pane-tools hidden">
                   <div id="drillHighlightBar" class="hl-hint-bar hidden" style="margin-bottom:0;flex:1;"></div>
-                  <div class="font-slider-inline" title="调整阅读字号">
-                    <button type="button" class="font-slider-edge font-step-btn" data-font-step="-1" title="缩小字号 (-1px)" aria-label="缩小考场文章字号">A-</button>
-                    <input type="range" class="font-size-slider" data-font-slider min="14" max="24" step="1" value="17" aria-label="调整考场文章字体大小" />
-                    <button type="button" class="font-slider-edge font-slider-edge-lg font-step-btn" data-font-step="1" title="放大字号 (+1px)" aria-label="放大考场文章字号">A+</button>
-                    <span class="font-slider-val" data-font-size-val>17px</span>
-                  </div>
                 </div>
                 <div id="drillPassageBox" class="drill-passage-box"></div>
                 <div id="drillHighlightTray" class="session-highlight-tray hidden" data-hl-tray="drill"></div>
               </div>
 
               <!-- Right Pane: Interactive MCQ + Instant Grading -->
-              <div class="card-surface split-pane">
+              <div class="card-surface split-pane drill-right-pane">
                 <div id="drillQuestionsList" class="drill-questions-list"></div>
-                <div class="editor-actions" style="margin-top:16px;">
-                  <button class="btn btn-subtle" id="drillResetBtn">↺ 清空重做</button>
-                  <button class="btn btn-primary" id="drillSubmitBtn">✅ 核验答案</button>
+                <div class="editor-actions drill-action-footer">
+                  <button type="button" class="btn btn-xs btn-subtle drill-lib-secondary" id="drillAddToLibraryBtn" title="加入日常精听精读库（含题目）">＋ 加入精听库</button>
+                  <div class="drill-action-primary-group">
+                    <button class="btn btn-subtle" id="drillResetBtn">↺ 清空重做</button>
+                    <button class="btn btn-primary" id="drillSubmitBtn">✅ 核验答案</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -643,9 +652,20 @@
                 <span id="examReviseBannerText">✏ 正在修改历史稿</span>
                 <button type="button" class="btn btn-xs btn-subtle" id="exitReviseBannerBtn">✕ 退出修改</button>
               </div>
-              <div class="editor-head">
+              <div class="editor-head editor-head-timed">
                 <span id="examAnswerLabel">你的英文作答</span>
-                <span class="word-counter" id="examWordCounter">0 词</span>
+                <div class="editor-head-right">
+                  <div class="study-timer-pill study-timer-compact" id="writingTimerPill" title="开始输入或点击按钮自动计时；支持考场标准倒计时">
+                    <button type="button" class="timer-main-btn" id="writingTimerDisplayBtn" aria-label="开始或切换写作计时">
+                      <span class="timer-icon" aria-hidden="true">⏱</span>
+                      <span class="timer-digits" id="writingTimerDigits">00:00</span>
+                    </button>
+                    <span class="timer-presets" id="writingTimerPresets"></span>
+                    <button type="button" class="timer-act-btn" id="writingTimerToggleBtn" title="开始 / 暂停计时" aria-label="开始或暂停写作计时">▶</button>
+                    <button type="button" class="timer-act-btn" id="writingTimerHideBtn" title="隐藏时间（后台静默计时）" aria-label="隐藏或显示写作计时数字">👁</button>
+                  </div>
+                  <span class="word-counter" id="examWordCounter">0 词</span>
+                </div>
               </div>
               <textarea
                 id="examAnswerInput"
@@ -1354,7 +1374,10 @@
       </div>
       <div class="modal-body">
         <div class="sync-benefits-banner">
-          <div><strong>零额外账号 · 一个书房号全量双向合并：</strong></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <strong>零额外账号 · 一个书房号全量双向合并：</strong>
+            <span class="gist-status-pill" id="gistPersistenceStatusBadge">☁ 临时中转模式</span>
+          </div>
           <p style="margin:4px 0 0;font-size:12.5px;line-height:1.6;">
             ① 统一合并你的<strong>自建/考场导入文章、原著书架、学习进度、完成足迹与 SM-2 词卡</strong>，手机与电脑随时无缝接续；<br/>
             ② 电脑本地启动、导入文章、保存足迹或新增/复习词卡后，会自动在后台<strong>静默补推云端</strong>，防止 Render 休眠重部署后丢数据；<br/>
@@ -1497,6 +1520,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261230v38"></script>
+  <script src="/static/app.js?v=20261230v39"></script>
 </body>
 </html>
