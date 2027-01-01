@@ -603,17 +603,17 @@ const TOUR_SLIDES = [
   {
     badge: "功能全景 · 1 / 5",
     title: "🎧 日常精听精读 · 分级书架与整篇缓存",
-    img: "/static/tour_v3_1_daily.svg?v=20261230v43",
+    img: "/static/tour_v3_1_daily.svg?v=20261230v44",
     points: [
       "<strong>5 档分级 + 听读双轨</strong>：支持 Lv.1~5 筛选、官方 13s/8s 听力停顿与「✦ AI 寻源」检索真实论文生成精读。",
       "<strong>整篇秒跳 + 考题精析</strong>：并行缓存整篇语音与单句时间戳，盲听配题先选后核验，交卷支持 <strong>AI 逐题精析</strong>。",
-      "<strong>跟读简评 + 微输出入卡</strong>：可选逐词发音热力图，03 微输出升级搭配支持一键收入 SM-2 词卡。",
+      "<strong>跟读简评 + 微输出入卡</strong>：可选逐词发音热力图，03 微输出升级搭配支持一键收入个人词卡。",
     ],
   },
   {
     badge: "功能全景 · 2 / 5",
     title: "📝 真题刷题考场 · 计时标注与 AI 逐题精析",
-    img: "/static/tour_v3_2_exam.svg?v=20261230v43",
+    img: "/static/tour_v3_2_exam.svg?v=20261230v44",
     points: [
       "<strong>护眼分屏 + 纯线条标注</strong>：桌面左右独立分屏，做题中零剧透「🖍 划线 / ⭕ 圈词」且不改原文字色，交卷后点圈词直查。",
       "<strong>考场计时 + AI 逐题精析</strong>：支持正/倒计时与切屏自动暂停，目录卡展示上轮得分率与用时；交卷可一键或单题 AI 定位排雷。",
@@ -622,28 +622,28 @@ const TOUR_SLIDES = [
   },
   {
     badge: "功能全景 · 3 / 5",
-    title: "📖 英文原著书馆 · 懒加载与沉浸阅读",
-    img: "/static/tour_v3_3_books.svg?v=20261230v43",
+    title: "🗂 卡片复习 · 生词沉淀与跨端随时背词",
+    img: "/static/tour_v3_4_cards.svg?v=20261230v44",
     points: [
-      "<strong>极简搜书与本地上传</strong>：免 Key 直连 Standard Ebooks 等公版书库，也支持上传本地 <code>.epub / .txt</code>。",
-      "<strong>按章懒加载 + 末尾预拉</strong>：导入仅载目录与第 1 章秒开，读至 90% 后台静默预取下一章。",
-      "<strong>双模式沉浸阅读</strong>：支持上下滑动 / 左右翻页切换、纸墨配色与整章朗读，正文无缝划词存卡。",
+      "<strong>随学随存 + 原型与同根词</strong>：衔接精听读与刷题圈词，查词自动还原原型并保留原句语境；AI 分析附词根与同根词举一反三。",
+      "<strong>翻面自测 + 词库管理</strong>：看正面回想、<code>Space</code> 翻面核对、<code>R</code> 听发音，按掌握程度（困难/模糊/轻松）自动排期，支持按标签筛选与导出 Anki。",
+      "<strong>唯一书房号 + 私有 Gist 永存</strong>：手机扫码直达完整书房或 <code>/m</code> 离线刷卡，云端私有 Gist 自动备份，电脑关机照常续学。",
     ],
   },
   {
     badge: "功能全景 · 4 / 5",
-    title: "🗂 原型查词 / 同根词 · SM-2 与云端托管",
-    img: "/static/tour_v3_4_cards.svg?v=20261230v43",
+    title: "📖 英文原著书馆 · 独立沉浸阅读空间",
+    img: "/static/tour_v3_3_books.svg?v=20261230v44",
     points: [
-      "<strong>原型还原 + 同根词举一反三</strong>：免费查词自动还原原型（如 atrophies → atrophy）并默认以原型存卡；AI 分析附词根与同根词家族。",
-      "<strong>三档 SM-2 遗忘曲线</strong>：困难 / 模糊 / 轻松实时预告复习间隔，支持键盘快捷键与导出 Anki。",
-      "<strong>唯一书房号 + 私有 Gist 永存</strong>：双二维码直达完整书房或 <code>/m</code> 离线卡，云端私有 Gist 自动备份，电脑关机照常续读。",
+      "<strong>极简搜书与本地上传</strong>：免 Key 直连 Standard Ebooks 等公版书库，也支持上传本地 <code>.epub / .txt</code> 建立个人书架。",
+      "<strong>按章懒加载 + 末尾预拉</strong>：导入仅载目录与第 1 章秒开，读至 90% 后台静默预取下一章。",
+      "<strong>双模式沉浸阅读</strong>：支持上下滑动 / 左右翻页切换、纸墨配色与整章朗读，正文生词可直接存卡复习。",
     ],
   },
   {
     badge: "功能全景 · 5 / 5",
     title: "🧭 5 栏极简顶栏 · 足迹计时与本地 v3.1",
-    img: "/static/tour_v3_5_controls.svg?v=20261230v43",
+    img: "/static/tour_v3_5_controls.svg?v=20261230v44",
     points: [
       "<strong>多模型 + 自定义标注配色</strong>：云端开箱可用免费通道，<code>⚙</code> 内可配独立语音转写通道、4 套纸墨主题与划线/圈词颜色。",
       "<strong>耗时足迹与单板块重做</strong>：右上角「📜 足迹」统一记录得分率、做题耗时与读透文章，支持独立重做与墓碑彻底删除。",
