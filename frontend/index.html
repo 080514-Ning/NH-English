@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v39" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v40" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -84,6 +84,38 @@
               <button type="button" class="um-dot" data-palette-pick="plum" style="background:#4c2e6f;" title="暮影暗紫"></button>
               <button type="button" class="um-dot" data-palette-pick="indigo" style="background:#2b4c7e;" title="靛青书卷"></button>
               <button type="button" class="um-dot" data-palette-pick="terracotta" style="background:#8c4a32;" title="赤陶暖棕"></button>
+            </div>
+          </div>
+          <div class="um-section">
+            <div class="um-head-row">
+              <span class="um-label">做题标注配色</span>
+              <span class="um-cur-palette" id="umMarkColorHint">划线 / 圈词</span>
+            </div>
+            <div class="mark-color-row">
+              <span class="mark-color-label">划线</span>
+              <div class="mark-swatches" data-mark-swatches="underline">
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#d4923a" style="background:#d4923a;" title="暖琥珀（默认）"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#3d8c78" style="background:#3d8c78;" title="松烟青"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#8560b8" style="background:#8560b8;" title="暮影紫"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#c96a5b" style="background:#c96a5b;" title="柔珊瑚"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#4e7eb5" style="background:#4e7eb5;" title="雾霾蓝"></button>
+                <label class="mark-picker-wrap" title="自定义划线颜色">
+                  <input type="color" class="mark-color-input" data-mark-picker="underline" value="#d4923a" aria-label="自定义划线颜色" />
+                </label>
+              </div>
+            </div>
+            <div class="mark-color-row">
+              <span class="mark-color-label">圈词</span>
+              <div class="mark-swatches" data-mark-swatches="circle">
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#c96a5b" style="background:#c96a5b;" title="柔珊瑚（默认）"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#d4923a" style="background:#d4923a;" title="暖琥珀"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#3d8c78" style="background:#3d8c78;" title="松烟青"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#8560b8" style="background:#8560b8;" title="暮影紫"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#4e7eb5" style="background:#4e7eb5;" title="雾霾蓝"></button>
+                <label class="mark-picker-wrap" title="自定义圈词颜色">
+                  <input type="color" class="mark-color-input" data-mark-picker="circle" value="#c96a5b" aria-label="自定义圈词颜色" />
+                </label>
+              </div>
             </div>
           </div>
           <div class="um-section">
@@ -536,6 +568,7 @@
                   <button type="button" class="timer-act-btn" id="drillTimerToggleBtn" title="暂停 / 继续计时" aria-label="暂停或继续计时">⏸</button>
                   <button type="button" class="timer-act-btn" id="drillTimerHideBtn" title="隐藏时间（后台静默计时）" aria-label="隐藏或显示计时数字">👁</button>
                 </div>
+                <button type="button" class="btn btn-xs drill-annotate-toggle is-on" id="drillAnnotateToggleBtn" title="做题划线 / 圈词开关（关闭可防误触）" aria-pressed="true">🖍 标注开</button>
                 <div class="font-slider-inline drill-focus-font" title="调整阅读字号">
                   <button type="button" class="font-slider-edge font-step-btn" data-font-step="-1" title="缩小字号 (-1px)" aria-label="缩小考场文章字号">A-</button>
                   <input type="range" class="font-size-slider" data-font-slider min="14" max="24" step="1" value="17" aria-label="调整考场文章字体大小" />
@@ -590,6 +623,7 @@
                   <div id="drillHighlightBar" class="hl-hint-bar hidden" style="margin-bottom:0;flex:1;"></div>
                 </div>
                 <div id="drillPassageBox" class="drill-passage-box"></div>
+                <div id="drillCircledTray" class="session-highlight-tray drill-circled-tray hidden"></div>
                 <div id="drillHighlightTray" class="session-highlight-tray hidden" data-hl-tray="drill"></div>
               </div>
 
@@ -977,13 +1011,18 @@
   <div id="selectionPopover" class="selection-popover compact-bar hidden" role="dialog" aria-label="选词操作浮条">
     <div class="pop-compact-head">
       <span class="pop-quick-term" id="popQuickTerm"></span>
+      <button type="button" class="pop-remove-mark-btn hidden" id="popRemoveMarkBtn" title="移除此条标记">移除标记</button>
       <button type="button" class="pop-icon-btn pop-close-mini" id="popCloseBtn" title="关闭">✕</button>
     </div>
-    <div class="pop-action-bar">
+    <div class="pop-action-bar" id="popLookupBar">
       <button type="button" class="pop-bar-btn" id="popSpeakBtn" title="朗读选中表达">🔊 朗读</button>
       <button type="button" class="pop-bar-btn" id="popDictBtn" title="走免费权威词典查词（零 AI 额度）">📖 查词</button>
       <button type="button" class="pop-bar-btn pop-bar-ai" id="popAiBtn" title="调用大模型结合所在原句深度解析">✦ AI 分析</button>
       <button type="button" class="pop-bar-btn pop-bar-save" id="popQuickSaveBtn" title="一键存入 SM-2 复习卡">＋ 存卡</button>
+    </div>
+    <div class="pop-action-bar pop-annotate-bar hidden" id="popAnnotateBar">
+      <button type="button" class="pop-bar-btn pop-bar-underline" id="popMarkUnderlineBtn" title="给证据句或关键表达划线定位">🖍 划线标记</button>
+      <button type="button" class="pop-bar-btn pop-bar-circle" id="popMarkCircleBtn" title="圈出生词或考点词，交卷后可直接查词入卡">⭕ 圈词留痕</button>
     </div>
     <div id="popDetailArea" class="pop-detail-area hidden">
       <div class="pop-header">
@@ -1037,7 +1076,41 @@
             </div>
           </div>
 
-          <div class="form-grid">
+          <div class="field">
+          <label>做题标注配色（刷题中划选可「划线」标证据句或「圈词」留痕生词，浅/深模式自动柔化）</label>
+          <div class="settings-mark-card">
+            <div class="mark-color-row">
+              <span class="mark-color-label">🖍 划线色</span>
+              <div class="mark-swatches" data-mark-swatches="underline">
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#d4923a" style="background:#d4923a;" title="暖琥珀（默认）"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#3d8c78" style="background:#3d8c78;" title="松烟青"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#8560b8" style="background:#8560b8;" title="暮影紫"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#c96a5b" style="background:#c96a5b;" title="柔珊瑚"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#4e7eb5" style="background:#4e7eb5;" title="雾霾蓝"></button>
+                <label class="mark-picker-wrap" title="自定义划线颜色">
+                  <input type="color" class="mark-color-input" data-mark-picker="underline" value="#d4923a" aria-label="自定义划线颜色" />
+                </label>
+              </div>
+              <span class="mark-preview-sample drill-mark-underline">key evidence sentence</span>
+            </div>
+            <div class="mark-color-row">
+              <span class="mark-color-label">⭕ 圈词色</span>
+              <div class="mark-swatches" data-mark-swatches="circle">
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#c96a5b" style="background:#c96a5b;" title="柔珊瑚（默认）"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#d4923a" style="background:#d4923a;" title="暖琥珀"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#3d8c78" style="background:#3d8c78;" title="松烟青"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#8560b8" style="background:#8560b8;" title="暮影紫"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#4e7eb5" style="background:#4e7eb5;" title="雾霾蓝"></button>
+                <label class="mark-picker-wrap" title="自定义圈词颜色">
+                  <input type="color" class="mark-color-input" data-mark-picker="circle" value="#c96a5b" aria-label="自定义圈词颜色" />
+                </label>
+              </div>
+              <span class="mark-preview-sample drill-mark-circle">melatonin</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-grid">
             <div class="field">
               <label>目标词汇与句法难度</label>
               <select id="discoverLevelSelect" class="input-field">
@@ -1065,7 +1138,41 @@
 
         <!-- Tab B: Manual Paste -->
         <div id="importTabPaste" class="tab-pane hidden" style="margin-top: 14px;">
-          <div class="form-grid">
+          <div class="field">
+          <label>做题标注配色（刷题中划选可「划线」标证据句或「圈词」留痕生词，浅/深模式自动柔化）</label>
+          <div class="settings-mark-card">
+            <div class="mark-color-row">
+              <span class="mark-color-label">🖍 划线色</span>
+              <div class="mark-swatches" data-mark-swatches="underline">
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#d4923a" style="background:#d4923a;" title="暖琥珀（默认）"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#3d8c78" style="background:#3d8c78;" title="松烟青"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#8560b8" style="background:#8560b8;" title="暮影紫"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#c96a5b" style="background:#c96a5b;" title="柔珊瑚"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#4e7eb5" style="background:#4e7eb5;" title="雾霾蓝"></button>
+                <label class="mark-picker-wrap" title="自定义划线颜色">
+                  <input type="color" class="mark-color-input" data-mark-picker="underline" value="#d4923a" aria-label="自定义划线颜色" />
+                </label>
+              </div>
+              <span class="mark-preview-sample drill-mark-underline">key evidence sentence</span>
+            </div>
+            <div class="mark-color-row">
+              <span class="mark-color-label">⭕ 圈词色</span>
+              <div class="mark-swatches" data-mark-swatches="circle">
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#c96a5b" style="background:#c96a5b;" title="柔珊瑚（默认）"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#d4923a" style="background:#d4923a;" title="暖琥珀"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#3d8c78" style="background:#3d8c78;" title="松烟青"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#8560b8" style="background:#8560b8;" title="暮影紫"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#4e7eb5" style="background:#4e7eb5;" title="雾霾蓝"></button>
+                <label class="mark-picker-wrap" title="自定义圈词颜色">
+                  <input type="color" class="mark-color-input" data-mark-picker="circle" value="#c96a5b" aria-label="自定义圈词颜色" />
+                </label>
+              </div>
+              <span class="mark-preview-sample drill-mark-circle">melatonin</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-grid">
             <div class="field">
               <label>文章标题</label>
               <input id="importTitle" class="input-field" placeholder="例如：IELTS Reading / 某论文 Abstract" />
@@ -1105,6 +1212,40 @@
           <label>AI 接口预设（支持站内免费开源模型、DeepSeek、硅基流动、Groq、本地 Ollama 或高校免费接口）</label>
           <select id="setProvider" class="input-field"></select>
           <p class="hint-note" id="providerHint"></p>
+        </div>
+
+        <div class="field">
+          <label>做题标注配色（刷题中划选可「划线」标证据句或「圈词」留痕生词，浅/深模式自动柔化）</label>
+          <div class="settings-mark-card">
+            <div class="mark-color-row">
+              <span class="mark-color-label">🖍 划线色</span>
+              <div class="mark-swatches" data-mark-swatches="underline">
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#d4923a" style="background:#d4923a;" title="暖琥珀（默认）"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#3d8c78" style="background:#3d8c78;" title="松烟青"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#8560b8" style="background:#8560b8;" title="暮影紫"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#c96a5b" style="background:#c96a5b;" title="柔珊瑚"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#4e7eb5" style="background:#4e7eb5;" title="雾霾蓝"></button>
+                <label class="mark-picker-wrap" title="自定义划线颜色">
+                  <input type="color" class="mark-color-input" data-mark-picker="underline" value="#d4923a" aria-label="自定义划线颜色" />
+                </label>
+              </div>
+              <span class="mark-preview-sample drill-mark-underline">key evidence sentence</span>
+            </div>
+            <div class="mark-color-row">
+              <span class="mark-color-label">⭕ 圈词色</span>
+              <div class="mark-swatches" data-mark-swatches="circle">
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#c96a5b" style="background:#c96a5b;" title="柔珊瑚（默认）"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#d4923a" style="background:#d4923a;" title="暖琥珀"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#3d8c78" style="background:#3d8c78;" title="松烟青"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#8560b8" style="background:#8560b8;" title="暮影紫"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#4e7eb5" style="background:#4e7eb5;" title="雾霾蓝"></button>
+                <label class="mark-picker-wrap" title="自定义圈词颜色">
+                  <input type="color" class="mark-color-input" data-mark-picker="circle" value="#c96a5b" aria-label="自定义圈词颜色" />
+                </label>
+              </div>
+              <span class="mark-preview-sample drill-mark-circle">melatonin</span>
+            </div>
+          </div>
         </div>
 
         <div class="form-grid">
@@ -1159,6 +1300,40 @@
             <button type="button" class="palette-opt" data-palette-pick="plum"><span class="palette-swatch" style="background:#4c2e6f;"></span>暮影暗紫</button>
             <button type="button" class="palette-opt" data-palette-pick="indigo"><span class="palette-swatch" style="background:#2b4c7e;"></span>靛青书卷</button>
             <button type="button" class="palette-opt" data-palette-pick="terracotta"><span class="palette-swatch" style="background:#8c4a32;"></span>赤陶暖棕</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>做题标注配色（刷题中划选可「划线」标证据句或「圈词」留痕生词，浅/深模式自动柔化）</label>
+          <div class="settings-mark-card">
+            <div class="mark-color-row">
+              <span class="mark-color-label">🖍 划线色</span>
+              <div class="mark-swatches" data-mark-swatches="underline">
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#d4923a" style="background:#d4923a;" title="暖琥珀（默认）"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#3d8c78" style="background:#3d8c78;" title="松烟青"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#8560b8" style="background:#8560b8;" title="暮影紫"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#c96a5b" style="background:#c96a5b;" title="柔珊瑚"></button>
+                <button type="button" class="mark-dot" data-mark-kind="underline" data-mark-color="#4e7eb5" style="background:#4e7eb5;" title="雾霾蓝"></button>
+                <label class="mark-picker-wrap" title="自定义划线颜色">
+                  <input type="color" class="mark-color-input" data-mark-picker="underline" value="#d4923a" aria-label="自定义划线颜色" />
+                </label>
+              </div>
+              <span class="mark-preview-sample drill-mark-underline">key evidence sentence</span>
+            </div>
+            <div class="mark-color-row">
+              <span class="mark-color-label">⭕ 圈词色</span>
+              <div class="mark-swatches" data-mark-swatches="circle">
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#c96a5b" style="background:#c96a5b;" title="柔珊瑚（默认）"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#d4923a" style="background:#d4923a;" title="暖琥珀"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#3d8c78" style="background:#3d8c78;" title="松烟青"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#8560b8" style="background:#8560b8;" title="暮影紫"></button>
+                <button type="button" class="mark-dot" data-mark-kind="circle" data-mark-color="#4e7eb5" style="background:#4e7eb5;" title="雾霾蓝"></button>
+                <label class="mark-picker-wrap" title="自定义圈词颜色">
+                  <input type="color" class="mark-color-input" data-mark-picker="circle" value="#c96a5b" aria-label="自定义圈词颜色" />
+                </label>
+              </div>
+              <span class="mark-preview-sample drill-mark-circle">melatonin</span>
+            </div>
           </div>
         </div>
 
@@ -1520,6 +1695,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261230v39"></script>
+  <script src="/static/app.js?v=20261230v40"></script>
 </body>
 </html>

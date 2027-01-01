@@ -26,6 +26,12 @@
   --lv4: #964545;
   --lv5: #6b3fa0;
   --reader-font-size: 17px;
+  --mark-underline-color: #d4923a;
+  --mark-underline-bg: rgba(212, 146, 58, 0.17);
+  --mark-underline-line: rgba(212, 146, 58, 0.8);
+  --mark-circle-color: #c96a5b;
+  --mark-circle-bg: rgba(201, 106, 91, 0.11);
+  --mark-circle-line: rgba(201, 106, 91, 0.82);
   --danger: #9f3c33;
   --shadow: 0 6px 24px rgba(36, 33, 28, 0.05);
   --radius: 12px;
@@ -1143,6 +1149,53 @@ html, body {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
+}
+
+.pop-action-bar.pop-annotate-bar {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pop-bar-btn.pop-bar-underline {
+  border-color: var(--mark-underline-line);
+  background: var(--mark-underline-bg);
+  color: var(--ink);
+}
+
+.pop-bar-btn.pop-bar-underline:hover:not(:disabled) {
+  border-color: var(--mark-underline-color);
+  color: var(--ink);
+  filter: brightness(0.97);
+}
+
+.pop-bar-btn.pop-bar-circle {
+  border-color: var(--mark-circle-line);
+  background: var(--mark-circle-bg);
+  color: var(--ink);
+}
+
+.pop-bar-btn.pop-bar-circle:hover:not(:disabled) {
+  border-color: var(--mark-circle-color);
+  color: var(--ink);
+  filter: brightness(0.97);
+}
+
+.pop-remove-mark-btn {
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.pop-remove-mark-btn:hover {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .pop-bar-btn {
@@ -3020,6 +3073,182 @@ html, body {
 
 .drill-lib-secondary:hover {
   opacity: 1;
+}
+
+/* ==================== Drill Pre-Submit Annotations (Underline & Circle) ==================== */
+.drill-annotate-toggle {
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.drill-annotate-toggle:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.drill-annotate-toggle.is-on {
+  background: var(--mark-underline-bg);
+  border-color: var(--mark-underline-line);
+  color: var(--ink);
+}
+
+.drill-mark-underline {
+  background: var(--mark-underline-bg);
+  border-bottom: 2px solid var(--mark-underline-line);
+  border-radius: 2px;
+  padding: 0 1px 1px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.drill-mark-underline:hover {
+  filter: brightness(0.95);
+}
+
+.drill-mark-circle {
+  border: 1.5px solid var(--mark-circle-line);
+  background: var(--mark-circle-bg);
+  border-radius: 999px;
+  padding: 0 5px;
+  margin: 0 1px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  cursor: pointer;
+  transition: filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.drill-mark-circle:hover {
+  box-shadow: 0 0 0 2px var(--mark-circle-bg);
+}
+
+/* Color Customization Swatches in Unified Menu & Settings Modal */
+.mark-color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.mark-color-label {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  min-width: 32px;
+  flex-shrink: 0;
+}
+
+.mark-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mark-dot {
+  width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.mark-dot:hover {
+  transform: scale(1.1);
+}
+
+.mark-dot.active {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink);
+}
+
+.mark-picker-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1.5px dashed var(--border-strong);
+  overflow: hidden;
+  cursor: pointer;
+  padding: 0;
+}
+
+.mark-color-input {
+  width: 30px;
+  height: 30px;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.settings-mark-card {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-mark-card .mark-color-row {
+  margin-top: 0;
+  justify-content: space-between;
+}
+
+.settings-mark-card .mark-color-label {
+  min-width: 68px;
+  font-weight: 600;
+}
+
+.mark-preview-sample {
+  font-family: var(--serif);
+  font-size: 13.5px;
+  color: var(--reader-ink, var(--ink));
+  cursor: default;
+}
+
+/* Post-Submit Circled Words Review Tray */
+.drill-circled-tray {
+  border-color: var(--mark-circle-line);
+  background: var(--bg-soft);
+}
+
+.drill-circled-chip {
+  border-color: var(--mark-circle-line);
+}
+
+.drill-circled-chip.is-saved {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.drill-circled-clear-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.drill-circled-clear-btn:hover {
+  color: var(--danger);
+  background: rgba(159, 60, 51, 0.08);
 }
 
 /* ==================== Dedicated Flashcards Studio & Mobile Sync Modal ==================== */

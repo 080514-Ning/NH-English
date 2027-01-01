@@ -36,6 +36,12 @@ function migrateLocalHighlights(oldSpace, newSpace) {
     if (oldRaw && !localStorage.getItem(newKey)) {
       localStorage.setItem(newKey, oldRaw);
     }
+    const oldMarkKey = `nh_drill_marks_${oldSpace}`;
+    const newMarkKey = `nh_drill_marks_${newSpace}`;
+    const oldMarkRaw = localStorage.getItem(oldMarkKey);
+    if (oldMarkRaw && !localStorage.getItem(newMarkKey)) {
+      localStorage.setItem(newMarkKey, oldMarkRaw);
+    }
   } catch (_) {}
 }
 
@@ -132,6 +138,12 @@ const state = {
     reqId: 0,
   },
   highlightRecords: {},
+  drillAnnotateEnabled: localStorage.getItem("nh_drill_annotate_enabled") !== "0",
+  drillMarks: {},
+  pendingDrillMark: null,
+  activePopoverMarkId: "",
+  markUnderlineColor: localStorage.getItem("nh_mark_underline_color") || "#d4923a",
+  markCircleColor: localStorage.getItem("nh_mark_circle_color") || "#c96a5b",
   lastPointerPos: { x: 0, y: 0 },
   pendingHighlightEditMeta: null,
   cards: [],
@@ -464,12 +476,14 @@ async function init() {
     }
 
     loadHighlightRecords();
+    loadDrillMarks();
     const s = state.bootstrap.settings;
     state.voice = localStorage.getItem("nh_tts_voice") || s.tts_voice || "en-GB-LibbyNeural";
     const systemTheme =
       window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "ink" : "paper";
     applyTheme(localStorage.getItem("nh_theme") || systemTheme, false);
     applyPalette(localStorage.getItem("nh_palette") || "forest", false);
+    applyDrillMarkColors(state.markUnderlineColor, state.markCircleColor, false);
     applySidebarState();
     populateDropdowns();
     updateTopStats(state.bootstrap.stats);
@@ -479,6 +493,7 @@ async function init() {
 
     bindEvents();
     bindStudyTimers();
+    bindDrillAnnotationControls();
     await loadPassages();
 
     if (state.passages.length > 0) {
@@ -518,6 +533,9 @@ function applyTheme(theme, persist = true) {
   const t = theme === "ink" ? "ink" : "paper";
   document.documentElement.setAttribute("data-theme", t);
   localStorage.setItem("nh_theme", t);
+  if (typeof applyDrillMarkColors === "function") {
+    applyDrillMarkColors(state.markUnderlineColor, state.markCircleColor, false);
+  }
   if (persist) {
     api("/api/settings", { method: "POST", body: JSON.stringify({ theme: t }) }).catch(() => {});
   }
@@ -2461,13 +2479,19 @@ function splitWordBankEntry(entry) {
   return { letter: "", word: raw };
 }
 
-function renderSelectableParagraphs(text, paraClass = "model-para") {
+function renderSelectableParagraphs(text, paraClass = "model-para", markScopePrefix = "") {
   const raw = String(text || "").trim();
   if (!raw) return "";
   const blocks = raw.split(/\n\n+/).map((b) => b.trim()).filter(Boolean);
-  if (!blocks.length) return `<p class="${paraClass}">${esc(raw)}</p>`;
+  if (!blocks.length) {
+    const attr = markScopePrefix ? ` data-mark-scope="${esc(markScopePrefix)}0"` : "";
+    return `<p class="${paraClass}"${attr}>${esc(raw)}</p>`;
+  }
   return blocks
-    .map((b) => `<p class="${paraClass}">${esc(b).replace(/\n/g, "<br/>")}</p>`)
+    .map((b, idx) => {
+      const attr = markScopePrefix ? ` data-mark-scope="${esc(markScopePrefix)}${idx}"` : "";
+      return `<p class="${paraClass}"${attr}>${esc(b).replace(/\n/g, "<br/>")}</p>`;
+    })
     .join("");
 }
 
@@ -2494,6 +2518,10 @@ function recordHighlightInSession(contextKey, trayKey, item) {
   state.highlightRecords[contextKey] = filtered.slice(0, 30);
   saveHighlightRecords();
   if (trayKey) renderHighlightTray(trayKey, contextKey);
+  if (trayKey === "drill" && state.drill.submitted && typeof renderDrillCircledTray === "function") {
+    const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
+    if (item) renderDrillCircledTray(item);
+  }
 }
 
 function renderHighlightTray(trayKey, contextKey) {
@@ -2543,9 +2571,14 @@ function hideSelectionPopover() {
   if (!pop) return;
   pop.classList.add("hidden");
   pop.classList.add("compact-bar");
+  $("#popLookupBar")?.classList.remove("hidden");
+  $("#popAnnotateBar")?.classList.add("hidden");
+  $("#popRemoveMarkBtn")?.classList.add("hidden");
   $("#popDetailArea")?.classList.add("hidden");
   $("#popDictBtn")?.classList.remove("active");
   $("#popAiBtn")?.classList.remove("active");
+  state.pendingDrillMark = null;
+  state.activePopoverMarkId = "";
 }
 
 function findLocalVocabMatch(selectedText) {
@@ -2773,8 +2806,10 @@ function resolveHighlightContainer(sel, range) {
   return null;
 }
 
-function openSelectionPopoverAt({ text, contextSentence, meta, rect, allowLocalVocab }) {
+function openSelectionPopoverAt({ text, contextSentence, meta, rect, allowLocalVocab, activeMarkId = "" }) {
   const reqId = (state.selectedHighlight.reqId || 0) + 1;
+  state.pendingDrillMark = null;
+  state.activePopoverMarkId = activeMarkId || "";
   state.selectedHighlight = {
     text,
     context: contextSentence,
@@ -2792,6 +2827,9 @@ function openSelectionPopoverAt({ text, contextSentence, meta, rect, allowLocalV
   const pop = $("#selectionPopover");
   const isMobile = window.innerWidth <= 640;
   pop.classList.add("compact-bar");
+  $("#popLookupBar")?.classList.remove("hidden");
+  $("#popAnnotateBar")?.classList.add("hidden");
+  $("#popRemoveMarkBtn")?.classList.toggle("hidden", !state.activePopoverMarkId);
   $("#popDetailArea")?.classList.add("hidden");
   $("#popDictBtn")?.classList.remove("active");
   $("#popAiBtn")?.classList.remove("active");
@@ -3054,6 +3092,20 @@ async function handleReadingSelection(evt = null) {
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
   const range = sel.getRangeAt(0);
+
+  // Pre-submit Drill Annotation Mode: underline evidence or circle unknown words (zero dictionary/AI leak)
+  if (
+    state.examStudioOpen &&
+    state.examMode === "exam_drill" &&
+    state.drill.activeId &&
+    !state.drill.submitted
+  ) {
+    if (state.drillAnnotateEnabled && typeof tryOpenDrillAnnotatePopover === "function") {
+      tryOpenDrillAnnotatePopover(sel, range);
+    }
+    return;
+  }
+
   const allowedContainer = resolveHighlightContainer(sel, range);
   if (!allowedContainer) return;
 
@@ -4865,23 +4917,23 @@ function renderActiveDrill() {
       return `<span class="${cls}" data-blank-focus="${qIdx}" title="点击定位右侧第 ${esc(numStr)} 空"><span class="blank-num">[${esc(numStr)}]</span> ${pickedWord ? `<span class="blank-ans">${esc(pickedWord)}</span>` : "___"}</span>`;
     });
     // Keep Left Pane purely for clean passage text (word bank moved to Right Pane top)
-    pBox.innerHTML = `<div class="cloze-passage-body">${passageHtml}</div>`;
+    pBox.innerHTML = `<div class="cloze-passage-body" data-mark-scope="cloze_body">${passageHtml}</div>`;
   } else if (dtype === "para_matching") {
     const blocks = (item.passage_text || "")
       .split(/\n\n+/)
       .map((b) => b.trim())
       .filter(Boolean);
     pBox.innerHTML = blocks
-      .map((blk) => {
+      .map((blk, bIdx) => {
         const m = blk.match(/^\[([A-P])\]\s*([\s\S]*)$/);
         if (m) {
-          return `<div class="para-match-block" id="drill-para-${m[1]}"><span class="para-match-letter">[${m[1]}]</span>${esc(m[2])}</div>`;
+          return `<div class="para-match-block" id="drill-para-${m[1]}"><span class="para-match-letter">[${m[1]}]</span><span class="para-match-text" data-mark-scope="pm_${m[1]}">${esc(m[2])}</span></div>`;
         }
-        return `<div class="para-match-block">${esc(blk)}</div>`;
+        return `<div class="para-match-block"><span class="para-match-text" data-mark-scope="pm_i_${bIdx}">${esc(blk)}</span></div>`;
       })
       .join("");
   } else {
-    pBox.innerHTML = `<div class="drill-passage-body">${renderSelectableParagraphs(item.passage_text || "", "drill-para")}</div>`;
+    pBox.innerHTML = `<div class="drill-passage-body">${renderSelectableParagraphs(item.passage_text || "", "drill-para", "p_")}</div>`;
   }
 
   // Right Pane Questions Rendering (3 authentic formats)
@@ -5041,7 +5093,7 @@ function renderActiveDrill() {
           : "";
         return `
           <div class="drill-q-card">
-            <div class="drill-q-stem">${esc(q.q)}</div>
+            <div class="drill-q-stem" data-mark-scope="q_${qi}">${esc(q.q)}</div>
             <div class="para-match-grid">${btnsHtml}</div>
             ${expHtml}
           </div>`;
@@ -5097,7 +5149,7 @@ function renderActiveDrill() {
                <span>🎧 第 ${qi + 1} 题 · 点击显隐题干</span>
              </div>`
           : `<div class="${canRehide ? "revealed-stem-box" : ""}" ${canRehide ? `data-drill-stem-toggle="${qi}" title="点击收起题干"` : ""}>
-               <div class="drill-q-stem">${esc(q.q)}</div>
+               <div class="drill-q-stem" data-mark-scope="q_${qi}">${esc(q.q)}</div>
                ${canRehide ? `<div class="rehide-hint">↺ 点击收起题干</div>` : ""}
              </div>`;
         return `
@@ -5131,6 +5183,12 @@ function renderActiveDrill() {
         renderActiveDrill();
       });
     });
+  }
+  if (typeof applyDrillAnnotationsToDom === "function") {
+    applyDrillAnnotationsToDom(item.id);
+  }
+  if (typeof renderDrillCircledTray === "function") {
+    renderDrillCircledTray(item);
   }
   if (state.drill.submitted) {
     renderHighlightTray("drill", `drill:${item.id}`);
@@ -7241,6 +7299,9 @@ function bindEvents() {
     state.drill.answers = {};
     state.drill.submitted = false;
     const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
+    if (item && typeof clearDrillMarks === "function") {
+      clearDrillMarks(item.id, false);
+    }
     state.drill.showScript = item ? item.skill !== "listening" : true;
     if (typeof drillTimer !== "undefined" && item) {
       drillTimer.reset({
@@ -7250,7 +7311,7 @@ function bindEvents() {
       });
     }
     renderActiveDrill();
-    showToast("已清空作答，计时已重置，可重新刷本套题");
+    showToast("已清空作答与标注，计时已重置，可重新刷本套题");
   });
   $("#drillSubmitBtn").addEventListener("click", async () => {
     const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
@@ -7418,6 +7479,7 @@ function bindEvents() {
       $("#spaceModal").classList.add("hidden");
       state.bootstrap = await api("/api/bootstrap");
       loadHighlightRecords();
+      loadDrillMarks();
       updateTopStats(state.bootstrap.stats);
       $("#rhythmNoteInput").value = state.bootstrap.stats.today_note || "";
       updateKeyStatusText();
@@ -7445,6 +7507,7 @@ function bindEvents() {
     $("#spaceModal").classList.add("hidden");
     state.bootstrap = await api("/api/bootstrap");
     loadHighlightRecords();
+    loadDrillMarks();
     updateTopStats(state.bootstrap.stats);
     $("#rhythmNoteInput").value = state.bootstrap.stats.today_note || "";
     updateKeyStatusText();
@@ -9546,6 +9609,528 @@ function bindStudyTimers() {
 
   // Expose timer instances for clean automated verification
   window.__nhStudyTimers = { drillTimer, writingTimer };
+}
+
+/* ==================== Drill Pre-Submit Annotations (Underline & Circle) ==================== */
+
+const MARK_COLOR_PRESETS = ["#d4923a", "#3d8c78", "#8560b8", "#c96a5b", "#4e7eb5"];
+
+function normalizeHexColor(raw, fallback) {
+  const s = String(raw || "").trim();
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : fallback;
+}
+
+function hexToRgba(hex, alpha) {
+  const clean = normalizeHexColor(hex, "#d4923a").slice(1);
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function applyDrillMarkColors(underlineHex, circleHex, save = true) {
+  const uHex = normalizeHexColor(underlineHex, "#d4923a");
+  const cHex = normalizeHexColor(circleHex, "#c96a5b");
+  state.markUnderlineColor = uHex;
+  state.markCircleColor = cHex;
+  if (save) {
+    localStorage.setItem("nh_mark_underline_color", uHex);
+    localStorage.setItem("nh_mark_circle_color", cHex);
+  }
+  const isInk = document.documentElement.getAttribute("data-theme") === "ink";
+  const root = document.documentElement.style;
+  root.setProperty("--mark-underline-color", uHex);
+  root.setProperty("--mark-underline-bg", hexToRgba(uHex, isInk ? 0.24 : 0.17));
+  root.setProperty("--mark-underline-line", hexToRgba(uHex, isInk ? 0.86 : 0.8));
+  root.setProperty("--mark-circle-color", cHex);
+  root.setProperty("--mark-circle-bg", hexToRgba(cHex, isInk ? 0.16 : 0.11));
+  root.setProperty("--mark-circle-line", hexToRgba(cHex, isInk ? 0.88 : 0.82));
+
+  $$("[data-mark-kind='underline']").forEach((btn) => {
+    btn.classList.toggle("active", normalizeHexColor(btn.dataset.markColor, "") === uHex);
+  });
+  $$("[data-mark-kind='circle']").forEach((btn) => {
+    btn.classList.toggle("active", normalizeHexColor(btn.dataset.markColor, "") === cHex);
+  });
+  $$("[data-mark-picker='underline']").forEach((inp) => {
+    if (inp.value.toLowerCase() !== uHex) inp.value = uHex;
+  });
+  $$("[data-mark-picker='circle']").forEach((inp) => {
+    if (inp.value.toLowerCase() !== cHex) inp.value = cHex;
+  });
+}
+
+function getDrillMarksStorageKey() {
+  return `nh_drill_marks_${state.userSpace || "default"}`;
+}
+
+function loadDrillMarks() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(getDrillMarksStorageKey()) || "{}");
+    state.drillMarks = raw && typeof raw === "object" ? raw : {};
+  } catch (_) {
+    state.drillMarks = {};
+  }
+}
+
+function saveDrillMarks() {
+  try {
+    const entries = Object.entries(state.drillMarks || {}).filter(([, arr]) => Array.isArray(arr) && arr.length > 0);
+    if (entries.length > 60) {
+      entries.sort((a, b) => {
+        const ta = Math.max(...a[1].map((m) => m.createdAt || 0));
+        const tb = Math.max(...b[1].map((m) => m.createdAt || 0));
+        return tb - ta;
+      });
+      state.drillMarks = Object.fromEntries(entries.slice(0, 60));
+    } else {
+      state.drillMarks = Object.fromEntries(entries);
+    }
+    localStorage.setItem(getDrillMarksStorageKey(), JSON.stringify(state.drillMarks));
+  } catch (_) {}
+}
+
+function clearDrillMarks(drillId, rerender = true) {
+  if (!drillId || !state.drillMarks) return;
+  delete state.drillMarks[drillId];
+  saveDrillMarks();
+  if (rerender && state.drill.activeId === drillId) {
+    renderActiveDrill();
+  }
+}
+
+function syncDrillAnnotateToggleUI() {
+  const btn = $("#drillAnnotateToggleBtn");
+  if (!btn) return;
+  const on = Boolean(state.drillAnnotateEnabled);
+  btn.classList.toggle("is-on", on);
+  btn.setAttribute("aria-pressed", String(on));
+  btn.textContent = on ? "🖍 标注开" : "🖍 标注关";
+  btn.title = on ? "做题划线 / 圈词已开启（点击关闭防误触）" : "做题划线 / 圈词已关闭（点击开启）";
+}
+
+function isNodeExcludedFromMarkable(node, scopeEl) {
+  let el = node && node.nodeType === 1 ? node : node?.parentElement;
+  while (el && el !== scopeEl) {
+    if (
+      el.matches &&
+      el.matches(".cloze-inline-blank, .para-match-letter, button, select, input, textarea, .rehide-hint, .blind-stem-mask")
+    ) {
+      return true;
+    }
+    el = el.parentElement;
+  }
+  return false;
+}
+
+function collectMarkableTextNodes(scopeEl) {
+  const nodes = [];
+  if (!scopeEl) return nodes;
+  const walker = document.createTreeWalker(scopeEl, NodeFilter.SHOW_TEXT, null);
+  let n = walker.nextNode();
+  while (n) {
+    if (n.nodeValue && !isNodeExcludedFromMarkable(n, scopeEl)) {
+      nodes.push(n);
+    }
+    n = walker.nextNode();
+  }
+  return nodes;
+}
+
+function unwrapMarksInScope(scopeEl) {
+  if (!scopeEl) return;
+  const marks = Array.from(scopeEl.querySelectorAll("mark[data-mark-id]"));
+  marks.forEach((mk) => {
+    const parent = mk.parentNode;
+    if (!parent) return;
+    while (mk.firstChild) {
+      parent.insertBefore(mk.firstChild, mk);
+    }
+    parent.removeChild(mk);
+  });
+  scopeEl.normalize();
+}
+
+function computeRangeOffsetsInScope(range, scopeEl) {
+  const nodes = collectMarkableTextNodes(scopeEl);
+  if (!nodes.length) return null;
+  let totalOffset = 0;
+  let start = -1;
+  let end = -1;
+  for (const tn of nodes) {
+    const len = tn.nodeValue.length;
+    if (tn === range.startContainer) {
+      start = totalOffset + Math.max(0, Math.min(len, range.startOffset));
+    }
+    if (tn === range.endContainer) {
+      end = totalOffset + Math.max(0, Math.min(len, range.endOffset));
+    }
+    if (start === -1 || end === -1) {
+      try {
+        if (range.intersectsNode(tn)) {
+          if (start === -1) start = totalOffset;
+          end = totalOffset + len;
+        }
+      } catch (_) {}
+    }
+    totalOffset += len;
+  }
+  if (start < 0 || end <= start) return null;
+  return { start, end, fullText: nodes.map((n) => n.nodeValue).join("") };
+}
+
+function wrapOffsetSpanInScope(scopeEl, mark) {
+  const nodes = collectMarkableTextNodes(scopeEl);
+  if (!nodes.length) return;
+  const segs = [];
+  let cursor = 0;
+  for (const tn of nodes) {
+    const len = tn.nodeValue.length;
+    const nodeStart = cursor;
+    const nodeEnd = cursor + len;
+    const ovStart = Math.max(mark.start, nodeStart);
+    const ovEnd = Math.min(mark.end, nodeEnd);
+    if (ovEnd > ovStart) {
+      segs.push({ node: tn, from: ovStart - nodeStart, to: ovEnd - nodeStart });
+    }
+    cursor = nodeEnd;
+  }
+  for (let i = segs.length - 1; i >= 0; i -= 1) {
+    const { node, from, to } = segs[i];
+    if (!node.parentNode) continue;
+    let target = node;
+    if (to < target.nodeValue.length) {
+      target.splitText(to);
+    }
+    if (from > 0) {
+      target = target.splitText(from);
+    }
+    const mk = document.createElement("mark");
+    mk.className = mark.kind === "circle" ? "drill-mark-circle" : "drill-mark-underline";
+    mk.dataset.markId = mark.id;
+    mk.dataset.markKind = mark.kind;
+    mk.title = state.drill.submitted
+      ? mark.kind === "circle"
+        ? "点击查词 / 存卡或移除标记"
+        : "点击查看或移除标记"
+      : "点击可取消标记";
+    target.parentNode.insertBefore(mk, target);
+    mk.appendChild(target);
+  }
+}
+
+function applyDrillAnnotationsToScope(drillId, scopeEl) {
+  if (!drillId || !scopeEl) return;
+  const scopeName = scopeEl.dataset.markScope;
+  if (!scopeName) return;
+  unwrapMarksInScope(scopeEl);
+  const all = (state.drillMarks && state.drillMarks[drillId]) || [];
+  const list = all
+    .filter((m) => m.scope === scopeName && m.end > m.start)
+    .slice()
+    .sort((a, b) => b.start - a.start);
+  list.forEach((m) => wrapOffsetSpanInScope(scopeEl, m));
+}
+
+function applyDrillAnnotationsToDom(drillId) {
+  const stage = $("#activeDrillStage");
+  if (!stage || !drillId) return;
+  const scopes = stage.querySelectorAll("[data-mark-scope]");
+  scopes.forEach((el) => applyDrillAnnotationsToScope(drillId, el));
+}
+
+function upsertDrillMark(drillId, newMark) {
+  if (!drillId || !newMark) return null;
+  if (!state.drillMarks || typeof state.drillMarks !== "object") state.drillMarks = {};
+  const list = Array.isArray(state.drillMarks[drillId]) ? state.drillMarks[drillId].slice() : [];
+  const filtered = list.filter(
+    (m) => !(m.scope === newMark.scope && m.start < newMark.end && m.end > newMark.start)
+  );
+  const created = {
+    id: `mk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    scope: newMark.scope,
+    kind: newMark.kind === "circle" ? "circle" : "underline",
+    start: newMark.start,
+    end: newMark.end,
+    text: newMark.text,
+    context: newMark.context || "",
+    createdAt: Date.now(),
+  };
+  filtered.push(created);
+  state.drillMarks[drillId] = filtered;
+  saveDrillMarks();
+  return created;
+}
+
+function removeDrillMarkById(drillId, markId) {
+  if (!drillId || !markId || !state.drillMarks?.[drillId]) return null;
+  const list = state.drillMarks[drillId];
+  const target = list.find((m) => m.id === markId) || null;
+  if (!target) return null;
+  state.drillMarks[drillId] = list.filter((m) => m.id !== markId);
+  saveDrillMarks();
+  const scopeEl = $(`#activeDrillStage [data-mark-scope="${CSS.escape(target.scope)}"]`);
+  if (scopeEl) applyDrillAnnotationsToScope(drillId, scopeEl);
+  const item = state.drill.sets.find((d) => d.id === drillId);
+  if (item) renderDrillCircledTray(item);
+  return target;
+}
+
+function openAnnotatePopoverAt({ text, rect, pendingMark }) {
+  const pop = $("#selectionPopover");
+  if (!pop) return;
+  state.pendingDrillMark = pendingMark;
+  state.activePopoverMarkId = "";
+  const isMobile = window.innerWidth <= 640;
+  pop.classList.add("compact-bar");
+  $("#popLookupBar")?.classList.add("hidden");
+  $("#popAnnotateBar")?.classList.remove("hidden");
+  $("#popRemoveMarkBtn")?.classList.add("hidden");
+  $("#popDetailArea")?.classList.add("hidden");
+
+  if (isMobile) {
+    pop.classList.remove("below");
+    pop.style.left = "";
+    pop.style.top = "";
+  } else {
+    const halfW = Math.min(160, Math.floor(window.innerWidth * 0.44));
+    const centerX = Math.max(halfW + 8, Math.min(window.innerWidth - halfW - 8, rect.left + rect.width / 2));
+    const showBelow = rect.top < 120;
+    pop.classList.toggle("below", showBelow);
+    pop.style.left = `${centerX}px`;
+    const rawTop = showBelow ? rect.bottom : rect.top;
+    const clampedTop = showBelow
+      ? Math.min(window.innerHeight - 90, Math.max(20, rawTop))
+      : Math.max(90, Math.min(window.innerHeight - 24, rawTop));
+    pop.style.top = `${clampedTop}px`;
+  }
+
+  const preview = text.length > 42 ? text.slice(0, 42) + "…" : text;
+  if ($("#popQuickTerm")) $("#popQuickTerm").textContent = preview;
+  pop.classList.remove("hidden");
+}
+
+function tryOpenDrillAnnotatePopover(sel, range) {
+  const toEl = (node) => (node ? (node.nodeType === 1 ? node : node.parentElement) : null);
+  const startEl = toEl(range.startContainer);
+  const endEl = toEl(range.endContainer);
+  if (!startEl || !endEl) return false;
+  if (
+    startEl.closest("#selectionPopover, .modal-card, .drill-opt-btn, .para-match-btn, .word-bank-chip, .cloze-inline-blank, button, select, .blind-stem-mask") ||
+    endEl.closest("#selectionPopover, .modal-card, .drill-opt-btn, .para-match-btn, .word-bank-chip, .cloze-inline-blank, button, select, .blind-stem-mask")
+  ) {
+    return false;
+  }
+  const startScope = startEl.closest("#activeDrillStage [data-mark-scope]");
+  const endScope = endEl.closest("#activeDrillStage [data-mark-scope]");
+  if (!startScope || !endScope || startScope !== endScope) {
+    return false;
+  }
+  const rawSel = sel.toString().replace(/\s+/g, " ").trim();
+  if (rawSel.length < 1 || rawSel.length > 500 || !/[A-Za-z0-9]/.test(rawSel)) {
+    hideSelectionPopover();
+    return false;
+  }
+  const offsets = computeRangeOffsetsInScope(range, startScope);
+  if (!offsets || offsets.end <= offsets.start) return false;
+
+  // Trim leading/trailing whitespace from exact character span
+  let s = offsets.start;
+  let e = offsets.end;
+  while (s < e && /\s/.test(offsets.fullText[s])) s += 1;
+  while (e > s && /\s/.test(offsets.fullText[e - 1])) e -= 1;
+  if (e <= s) return false;
+
+  const exactText = offsets.fullText.slice(s, e).replace(/\s+/g, " ").trim();
+  const rect = range.getBoundingClientRect();
+  if (!rect || (rect.width === 0 && rect.height === 0)) return false;
+
+  const contextSentence = extractSentenceAroundOffset(offsets.fullText, s, e - s);
+  openAnnotatePopoverAt({
+    text: exactText,
+    rect,
+    pendingMark: {
+      drillId: state.drill.activeId,
+      scope: startScope.dataset.markScope,
+      start: s,
+      end: e,
+      text: exactText,
+      context: contextSentence,
+    },
+  });
+  return true;
+}
+
+function renderDrillCircledTray(item) {
+  const tray = $("#drillCircledTray");
+  if (!tray || !item) return;
+  const allMarks = (state.drillMarks && state.drillMarks[item.id]) || [];
+  const circled = allMarks.filter((m) => m.kind === "circle");
+  if (!state.drill.submitted || !circled.length) {
+    tray.classList.add("hidden");
+    tray.innerHTML = "";
+    return;
+  }
+  // Deduplicate circled words (case-insensitive) preserving order
+  const seen = new Set();
+  const uniqueCircled = [];
+  for (const m of circled) {
+    const key = (m.text || "").trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    uniqueCircled.push(m);
+  }
+  const savedList = (state.highlightRecords && state.highlightRecords[`drill:${item.id}`]) || [];
+  const savedSet = new Set(savedList.map((x) => String(x.front || "").trim().toLowerCase()));
+
+  tray.classList.remove("hidden");
+  tray.innerHTML = `
+    <div class="hl-tray-head">
+      <span>⭕ 本篇圈词待查（${uniqueCircled.length}）<span class="hl-tray-sub">点击直接查词 / AI 解析入卡</span></span>
+      <button type="button" class="drill-circled-clear-btn" id="drillClearMarksBtn" title="清除本篇所有划线与圈词">清空本篇标注</button>
+    </div>
+    <div class="hl-tray-chips">
+      ${uniqueCircled
+        .map((m, idx) => {
+          const isSaved = savedSet.has(m.text.trim().toLowerCase());
+          return `<button type="button" class="hl-chip drill-circled-chip ${isSaved ? "is-saved" : ""}" data-cm-idx="${idx}" title="点击查词并可一键存入 SM-2 词卡"><span class="hl-chip-word">${esc(m.text)}</span>${isSaved ? `<span class="hl-chip-zh">✓ 已存卡</span>` : ""}</button>`;
+        })
+        .join("")}
+    </div>`;
+
+  $("#drillClearMarksBtn")?.addEventListener("click", () => {
+    clearDrillMarks(item.id, true);
+    showToast("已清空本篇所有划线与圈词标注");
+  });
+
+  tray.querySelectorAll("[data-cm-idx]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const mark = uniqueCircled[Number(btn.dataset.cmIdx)];
+      if (!mark) return;
+      const rect = btn.getBoundingClientRect();
+      const meta = getHighlightContextMeta($("#drillPassageBox"));
+      openSelectionPopoverAt({
+        text: mark.text,
+        contextSentence: mark.context || "",
+        meta,
+        rect,
+        allowLocalVocab: false,
+        activeMarkId: mark.id,
+      });
+      triggerSelectionLookup("dict");
+    });
+  });
+}
+
+function bindDrillAnnotationControls() {
+  syncDrillAnnotateToggleUI();
+
+  $("#drillAnnotateToggleBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (window.getSelection) window.getSelection().removeAllRanges();
+    state.drillAnnotateEnabled = !state.drillAnnotateEnabled;
+    localStorage.setItem("nh_drill_annotate_enabled", state.drillAnnotateEnabled ? "1" : "0");
+    syncDrillAnnotateToggleUI();
+    hideSelectionPopover();
+    showToast(
+      state.drillAnnotateEnabled ? "🖍 已开启做题划线 / 圈词标注" : "已关闭做题标注（防误触）",
+      2000
+    );
+  });
+
+  const commitPendingMark = (kind) => {
+    const pm = state.pendingDrillMark;
+    if (!pm || !pm.drillId) return;
+    upsertDrillMark(pm.drillId, { ...pm, kind });
+    const scopeEl = $(`#activeDrillStage [data-mark-scope="${CSS.escape(pm.scope)}"]`);
+    if (scopeEl) applyDrillAnnotationsToScope(pm.drillId, scopeEl);
+    hideSelectionPopover();
+    if (window.getSelection) window.getSelection().removeAllRanges();
+    showToast(
+      kind === "circle" ? "⭕ 已圈词留痕（交卷后点击可直接查词入卡）" : "🖍 已划线标记（点击标记可取消）",
+      2000
+    );
+  };
+
+  $("#popMarkUnderlineBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    commitPendingMark("underline");
+  });
+
+  $("#popMarkCircleBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    commitPendingMark("circle");
+  });
+
+  $("#popRemoveMarkBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const mid = state.activePopoverMarkId;
+    const did = state.drill.activeId;
+    if (mid && did) {
+      removeDrillMarkById(did, mid);
+      showToast("已移除该条标注", 1800);
+    }
+    hideSelectionPopover();
+  });
+
+  // Delegated click handler on existing <mark data-mark-id> inside #activeDrillStage
+  $("#activeDrillStage")?.addEventListener("click", (e) => {
+    const mk = e.target.closest("mark[data-mark-id]");
+    if (!mk) return;
+    const selText = window.getSelection ? window.getSelection().toString().trim() : "";
+    if (selText.length > 0) return;
+    const drillId = state.drill.activeId;
+    const markId = mk.dataset.markId;
+    if (!drillId || !markId) return;
+
+    e.stopPropagation();
+    if (!state.drill.submitted) {
+      removeDrillMarkById(drillId, markId);
+      showToast("已取消标记", 1500);
+      return;
+    }
+
+    const mark = (state.drillMarks?.[drillId] || []).find((m) => m.id === markId);
+    if (!mark) return;
+    const rect = mk.getBoundingClientRect();
+    const container = mk.closest("#drillPassageBox, #drillQuestionsList") || $("#drillPassageBox");
+    const meta = getHighlightContextMeta(container);
+    openSelectionPopoverAt({
+      text: mark.text.slice(0, 260),
+      contextSentence: mark.context || "",
+      meta,
+      rect,
+      allowLocalVocab: false,
+      activeMarkId: mark.id,
+    });
+  });
+
+  // Color preset swatches & custom color pickers (unified menu + settings modal)
+  $$("[data-mark-kind][data-mark-color]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.markKind;
+      const hex = btn.dataset.markColor;
+      if (kind === "underline") {
+        applyDrillMarkColors(hex, state.markCircleColor, true);
+        showToast("已更新做题「划线」颜色", 1600);
+      } else {
+        applyDrillMarkColors(state.markUnderlineColor, hex, true);
+        showToast("已更新做题「圈词」颜色", 1600);
+      }
+    });
+  });
+
+  $$("[data-mark-picker]").forEach((inp) => {
+    inp.addEventListener("input", () => {
+      const kind = inp.dataset.markPicker;
+      if (kind === "underline") {
+        applyDrillMarkColors(inp.value, state.markCircleColor, true);
+      } else {
+        applyDrillMarkColors(state.markUnderlineColor, inp.value, true);
+      }
+    });
+  });
 }
 
 window.addEventListener("DOMContentLoaded", init);
