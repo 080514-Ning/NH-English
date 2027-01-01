@@ -113,6 +113,15 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def _static_asset_cache_headers(request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/static/") and path.endswith((".js", ".css")):
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
+
+
 class ProgressPayload(BaseModel):
     step: str
     done: bool = True
@@ -1372,6 +1381,7 @@ async def api_exam_agent_prompt(
             user_space=space,
             source_type=stype,
             source_url=generated.get("source_url", ""),
+            chart_spec=generated.get("chart_spec") if isinstance(generated.get("chart_spec"), dict) else None,
         )
         return {"prompt": saved}
     except Exception as exc:

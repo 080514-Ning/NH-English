@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v44" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v45" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -545,6 +545,7 @@
                 </div>
               </div>
             </div>
+            <div id="drillMistakeBookBox" class="part-archive-card card-surface mistake-book-card hidden" style="margin-top:14px;"></div>
             <div id="drillRecentHistoryBox" class="part-archive-card card-surface hidden" style="margin-top:14px;"></div>
           </div>
 
@@ -676,6 +677,7 @@
                   <span class="badge badge-web-real hidden" id="examPromptWebRealBadge">🌐 联网真题</span>
                   <span class="badge badge-ai-mock hidden" id="examPromptMockBadge">AI 模拟</span>
                 </div>
+                <div id="examPromptChartBox" class="exam-chart-box hidden"></div>
                 <textarea id="examPromptInput" class="input-field" rows="8" placeholder="粘贴或修改题目 / 原文…"></textarea>
                 <p class="hint-note hidden" id="examPromptTip"></p>
               </div>
@@ -1663,7 +1665,7 @@
             href="https://github.com/080514-Ning/NH-English/releases/latest/download/NH_English_Windows_OneClick.zip"
             target="_blank"
             rel="noopener"
-          >确认下载 EXE (29.7MB)</a>
+          >确认下载 EXE (32.6MB)</a>
         </div>
       </div>
     </div>
@@ -1696,8 +1698,32 @@
     </div>
   </div>
 
+  <!-- MODAL 11: Mistake Book Focused Redo -->
+  <div class="modal-backdrop hidden" id="mistakeBookModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <div>
+          <h3 style="margin:0;">🎯 考场错题本 · 定向二刷</h3>
+          <p class="hint-note" style="margin:3px 0 0;">仅抽取你最近一次作答中做错的题目，重新选对即自动攻克移出</p>
+        </div>
+        <button type="button" class="icon-btn close-modal" data-close="mistakeBookModal" aria-label="关闭错题本">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="mistakeModalSummary" class="hint-note" style="margin-bottom:10px;"></div>
+        <div id="mistakeModalList" class="mistake-modal-list"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261230v44"></script>
+  <script src="/static/js/core.js?v=20261230v45"></script>
+  <script src="/static/js/daily.js?v=20261230v45"></script>
+  <script src="/static/js/cards_sync.js?v=20261230v45"></script>
+  <script src="/static/js/exam.js?v=20261230v45"></script>
+  <script src="/static/js/events_footprint.js?v=20261230v45"></script>
+  <script src="/static/js/books.js?v=20261230v45"></script>
+  <script src="/static/js/drill_tools.js?v=20261230v45"></script>
+  <script src="/static/app.js?v=20261230v45"></script>
 </body>
 </html>

@@ -3465,6 +3465,160 @@ html, body {
   color: var(--ink-secondary);
 }
 
+/* ==================== Draft Badge, Mistake Book & IELTS Task 1 SVG Charts ==================== */
+.drill-draft-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--warm-soft);
+  border: 1px solid var(--warm);
+  color: var(--warm);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mistake-book-card {
+  border-left: 3px solid var(--warm);
+}
+
+.mistake-weak-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.mistake-weak-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.mistake-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.mistake-modal-item {
+  padding: 13px 15px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.mistake-modal-item.is-mastered {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mistake-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.mistake-item-context {
+  font-family: var(--serif);
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  border-radius: 7px;
+  background: var(--surface);
+  border-left: 2px solid var(--border-strong);
+}
+
+/* IELTS Academic Task 1 Pure SVG Chart Container */
+.exam-chart-box {
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.exam-chart-title {
+  font-family: var(--serif);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 8px;
+  text-align: center;
+}
+
+.exam-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.exam-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 16px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.exam-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.exam-chart-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.exam-chart-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-chart-table th,
+.exam-chart-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  color: var(--ink);
+}
+
+.exam-chart-table th:first-child,
+.exam-chart-table td:first-child {
+  text-align: left;
+  font-weight: 600;
+}
+
+.exam-chart-table thead th {
+  border-bottom: 1.5px solid var(--border-strong);
+  color: var(--ink-secondary);
+  font-weight: 700;
+}
+
 /* ==================== Dedicated Flashcards Studio & Mobile Sync Modal ==================== */
 .nav-due-dot {
   display: inline-flex;

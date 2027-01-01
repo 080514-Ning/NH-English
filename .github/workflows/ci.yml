@@ -1,0 +1,54 @@
+name: NH English CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Python 3.11 AST compatibility & SVG XML checks
+        run: |
+          python -c "
+          import ast, pathlib, xml.etree.ElementTree as ET
+          py_files = sorted(pathlib.Path('backend').glob('*.py')) + sorted(pathlib.Path('tests').glob('*.py'))
+          for p in py_files:
+              ast.parse(p.read_text(encoding='utf-8'), filename=str(p), feature_version=(3, 11))
+          svg_files = sorted(pathlib.Path('frontend').glob('*.svg'))
+          for s in svg_files:
+              ET.parse(s)
+          print(f'AST OK ({len(py_files)} py) & SVG XML OK ({len(svg_files)} svg)')
+          "
+
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --check frontend/app.js
+          if [ -d frontend/js ]; then
+            for f in frontend/js/*.js; do
+              [ -f "$f" ] && node --check "$f"
+            done
+          fi
+
+      - name: Run backend & API regression unit tests
+        run: python -m unittest discover -s tests -v

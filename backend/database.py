@@ -249,6 +249,10 @@ def init_db() -> None:
     if "extra_json" not in ecd_cols:
         cur.execute("ALTER TABLE exam_custom_drills ADD COLUMN extra_json TEXT DEFAULT '{}'")
 
+    ep_cols = {r["name"] for r in cur.execute("PRAGMA table_info(exam_custom_prompts)").fetchall()}
+    if "chart_json" not in ep_cols:
+        cur.execute("ALTER TABLE exam_custom_prompts ADD COLUMN chart_json TEXT DEFAULT ''")
+
     sp_cols = {r["name"] for r in cur.execute("PRAGMA table_info(study_progress_v2)").fetchall()}
     if "mastered" not in sp_cols:
         cur.execute("ALTER TABLE study_progress_v2 ADD COLUMN mastered INTEGER DEFAULT 0")
@@ -1711,18 +1715,20 @@ def save_custom_exam_prompt(
     user_space: str = "default",
     source_type: str = "ai_mock",
     source_url: str = "",
+    chart_spec: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     space = sanitize_space(user_space)
     stype = source_type if source_type in ("web_real", "ai_mock") else "ai_mock"
+    chart_json = json.dumps(chart_spec, ensure_ascii=False) if isinstance(chart_spec, dict) and chart_spec else ""
     now = datetime.now().isoformat(timespec="seconds")
     conn = get_conn()
     conn.execute(
         """
         INSERT INTO exam_custom_prompts
-            (id, user_space, mode, badge, title, prompt, source_zh, tip, source_type, source_url, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (id, user_space, mode, badge, title, prompt, source_zh, tip, source_type, source_url, chart_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (prompt_id, space, mode, badge, title, prompt, source_zh, tip, stype, source_url, now),
+        (prompt_id, space, mode, badge, title, prompt, source_zh, tip, stype, source_url, chart_json, now),
     )
     conn.commit()
     conn.close()
@@ -1736,6 +1742,7 @@ def save_custom_exam_prompt(
         "tip": tip,
         "source_type": stype,
         "source_url": source_url,
+        "chart_spec": chart_spec if isinstance(chart_spec, dict) else None,
         "is_agent": stype == "ai_mock",
         "created_at": now,
     }
@@ -1754,8 +1761,11 @@ def list_custom_exam_prompts(user_space: str = "default", mode: str | None = Non
     conn.close()
     out: list[dict[str, Any]] = []
     for r in rows:
-        stype = r["source_type"] if "source_type" in r.keys() and r["source_type"] else "ai_mock"
-        surl = r["source_url"] if "source_url" in r.keys() and r["source_url"] else ""
+        keys = set(r.keys())
+        stype = r["source_type"] if "source_type" in keys and r["source_type"] else "ai_mock"
+        surl = r["source_url"] if "source_url" in keys and r["source_url"] else ""
+        raw_chart = r["chart_json"] if "chart_json" in keys else ""
+        parsed_chart = _safe_json_loads(raw_chart, {}) if raw_chart else None
         out.append(
             {
                 "id": r["id"],
@@ -1767,6 +1777,7 @@ def list_custom_exam_prompts(user_space: str = "default", mode: str | None = Non
                 "tip": r["tip"],
                 "source_type": stype,
                 "source_url": surl,
+                "chart_spec": parsed_chart if isinstance(parsed_chart, dict) and parsed_chart else None,
                 "is_agent": stype == "ai_mock",
                 "created_at": r["created_at"],
             }

@@ -1601,18 +1601,38 @@ async def generate_exam_prompt_via_agent(
   "tip": "标注「AI 定制模拟题」+ 审题立意与三段式展开建议（50~90字）"
 }}"""
     else:
-        sub_type = "IELTS Academic Task 1 数据图表/流程描述模拟题（给出清晰具体数值以便纯文本练习）" if length_style == "task1" else "IELTS Academic Task 2 大作文议论文模拟题（Discuss both views / To what extent do you agree / Do advantages outweigh disadvantages / Problem & Solution）"
+        is_task1 = length_style == "task1"
+        sub_type = (
+            "IELTS Academic Task 1 数据图表描述模拟题（必须附带结构化 chart_spec 用于前端渲染折线/柱状/饼图/数据表）"
+            if is_task1
+            else "IELTS Academic Task 2 大作文议论文模拟题（Discuss both views / To what extent do you agree / Do advantages outweigh disadvantages / Problem & Solution）"
+        )
+        chart_schema = (
+            """,
+  "chart_spec": {{
+    "type": "line 或 bar 或 pie 或 table",
+    "title": "简明英文图表标题",
+    "unit": "单位（如 % / h / million / 空字符串）",
+    "labels": ["X轴标签或类别1", "标签2", "标签3", "标签4"],
+    "series": [
+      {{"name": "图例名称1", "values": [12, 24, 35, 48]}},
+      {{"name": "图例名称2", "values": [40, 33, 25, 19]}}
+    ]
+  }}"""
+            if is_task1
+            else ""
+        )
         prompt = f"""你是资深雅思写作命题专家。请根据用户需求原创一道高质量雅思学术写作模拟题（不要冒充剑桥官方原题）。
 题型定位：{sub_type}
 {mock_rule}
 
 严格返回合法 JSON（注意：JSON 字符串值内部严禁出现英文双引号 "，如需引用请用单引号或「」）：
 {{
-  "badge": "AI 定制模拟题 · IELTS {'Task 1' if length_style == 'task1' else 'Task 2'}",
+  "badge": "AI 定制模拟题 · IELTS {'Task 1' if is_task1 else 'Task 2'}",
   "title": "简练英文标题（4~10词）",
   "prompt": "地道、严谨的完整雅思英文模拟题干",
   "source_zh": "",
-  "tip": "标注「AI 定制模拟题」+ 考官视角的审题破题点与扣分避坑提示（50~90字）"
+  "tip": "标注「AI 定制模拟题」+ 考官视角的审题破题点与扣分避坑提示（50~90字）"{chart_schema}
 }}"""
 
     try:
