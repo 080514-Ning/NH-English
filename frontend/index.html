@@ -19,7 +19,7 @@
       document.documentElement.setAttribute("data-palette", p);
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v40" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v41" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -634,6 +634,7 @@
                   <button type="button" class="btn btn-xs btn-subtle drill-lib-secondary" id="drillAddToLibraryBtn" title="加入日常精听精读库（含题目）">＋ 加入精听库</button>
                   <div class="drill-action-primary-group">
                     <button class="btn btn-subtle" id="drillResetBtn">↺ 清空重做</button>
+                    <button type="button" class="btn btn-warm hidden" id="drillAiExplainAllBtn" title="调用当前 AI 模型逐题精析（原文定位 + 错因诊断 + 考点替换）">✦ AI 一键逐题解析</button>
                     <button class="btn btn-primary" id="drillSubmitBtn">✅ 核验答案</button>
                   </div>
                 </div>
@@ -1695,6 +1696,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/app.js?v=20261230v40"></script>
+  <script src="/static/app.js?v=20261230v41"></script>
 </body>
 </html>

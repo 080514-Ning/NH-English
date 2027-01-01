@@ -138,6 +138,7 @@ const state = {
     reqId: 0,
   },
   highlightRecords: {},
+  aiExplainCache: {},
   drillAnnotateEnabled: localStorage.getItem("nh_drill_annotate_enabled") !== "0",
   drillMarks: {},
   pendingDrillMark: null,
@@ -1913,6 +1914,10 @@ function renderListenQuestions() {
     ? `<span class="badge badge-accent" style="margin-left:8px;">✓ ${correctCnt} / ${qs.length}（${Math.round((correctCnt / qs.length) * 100)}%）</span>`
     : "";
   const appendQs = shouldPassageAppendSpokenQuestions(p);
+  const listenAiCtx = `listen:${p.id}`;
+  const listenAiEntry = getAiExplainEntry(listenAiCtx);
+  const listenAiDoneCount = Object.keys(listenAiEntry.byIndex || {}).length;
+  const listenAiAllDone = qs.length > 0 && listenAiDoneCount >= qs.length;
   const qPauseHtml = appendQs
     ? `<div class="speed-group" style="align-items:center;">
          <span class="label-muted" style="font-size:12px;">题间：</span>
@@ -1936,6 +1941,7 @@ function renderListenQuestions() {
       </div>
     </div>
     <div class="listen-q-list">
+      ${submitted ? renderAiSummaryCardHtml(listenAiEntry) : ""}
       ${qs
         .map((q, qi) => {
           const picked = state.listenQAnswers[qi];
@@ -1961,8 +1967,22 @@ function renderListenQuestions() {
             })
             .join("");
 
+          const aiItem = listenAiEntry.byIndex?.[qi];
+          const aiLoading = listenAiEntry.loadingAll || listenAiEntry.loadingSet?.has(qi);
+          const aiBtnHtml = submitted
+            ? `<button type="button" class="ai-q-explain-btn" data-listen-ai-q="${qi}" ${aiLoading ? "disabled" : ""}>${
+                aiLoading ? "⏳ 精析中…" : aiItem ? "↻ 重析本题" : "✦ 精析本题"
+              }</button>`
+            : "";
           const expHtml = submitted
-            ? `<div class="drill-explain-box"><strong>${picked === q.answer ? "✓ 回答正确" : "✗ 正确答案：" + esc((q.options || [])[q.answer] || "")}</strong>${q.explanation ? `<br/>${esc(q.explanation)}` : ""}</div>`
+            ? `<div class="drill-explain-box">
+                 <div class="drill-explain-head">
+                   <strong>${picked === q.answer ? "✓ 回答正确" : "✗ 正确答案：" + esc((q.options || [])[q.answer] || "")}</strong>
+                   ${aiBtnHtml}
+                 </div>
+                 ${q.explanation ? `<div>${esc(q.explanation)}</div>` : ""}
+                 ${renderAiQuestionAnalysisHtml(aiItem, picked !== q.answer)}
+               </div>`
             : "";
 
           return `
@@ -1980,7 +2000,20 @@ function renderListenQuestions() {
     </div>
     <div class="editor-actions" style="margin-top:14px;">
       <button type="button" class="btn btn-subtle" id="listenQResetBtn">↺ 清空重做</button>
-      <button type="button" class="btn btn-primary" id="listenQVerifyBtn" ${submitted ? "disabled" : ""}>${submitted ? "✓ 已核验答案" : "✅ 核验答案"}</button>
+      <div class="drill-action-primary-group">
+        ${
+          submitted
+            ? `<button type="button" class="btn btn-warm" id="listenQAiExplainAllBtn" ${listenAiEntry.loadingAll ? "disabled" : ""}>${
+                listenAiEntry.loadingAll
+                  ? "⏳ AI 正在逐题精析…"
+                  : listenAiAllDone
+                    ? "↻ 重新 AI 逐题解析"
+                    : "✦ AI 一键逐题解析"
+              }</button>`
+            : ""
+        }
+        <button type="button" class="btn btn-primary" id="listenQVerifyBtn" ${submitted ? "disabled" : ""}>${submitted ? "✓ 已核验答案" : "✅ 核验答案"}</button>
+      </div>
     </div>`;
 
   const tgl = $("#listenBlindStemToggle");
@@ -2014,10 +2047,35 @@ function renderListenQuestions() {
       state.listenQAnswers = {};
       state.listenQSubmitted = false;
       state.listenRevealedQStems = new Set();
+      clearAiExplainEntry(listenAiCtx);
       renderListenQuestions();
       showToast("已清空作答，可重新选择");
     });
   }
+  const triggerListenAiExplain = (targetIndices = null) => {
+    const passageText = (p.sentences || []).map((s) => s.text || "").filter(Boolean).join("\n");
+    const isIelts = String(p.category || "").toLowerCase().includes("ielts");
+    requestAiDrillExplain({
+      ctxKey: listenAiCtx,
+      title: p.title || "精听配套考题",
+      exam: isIelts ? "ielts" : "cet6",
+      skill: "listening",
+      drillType: "mcq",
+      passageText,
+      wordBank: [],
+      questions: qs,
+      userAnswers: state.listenQAnswers || {},
+      targetIndices,
+      rerender: renderListenQuestions,
+    });
+  };
+  $("#listenQAiExplainAllBtn")?.addEventListener("click", () => triggerListenAiExplain(null));
+  $$("[data-listen-ai-q]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      triggerListenAiExplain([Number(btn.dataset.listenAiQ)]);
+    });
+  });
   if ($("#listenQVerifyBtn")) {
     $("#listenQVerifyBtn").addEventListener("click", () => {
       const answeredCount = Object.keys(state.listenQAnswers).length;
@@ -2419,6 +2477,8 @@ const HIGHLIGHT_BLOCK_SELECTOR = [
   ".drill-q-stem",
   ".drill-opt-text",
   ".drill-explain-box",
+  ".ai-q-quote",
+  ".ai-q-text",
   ".fix-item",
   ".upgrade-pair-row",
   ".sp-bubble-text",
@@ -4869,6 +4929,21 @@ function renderActiveDrill() {
   }
 
   const qs = item.questions || [];
+  const drillAiCtx = `drill:${item.id}`;
+  const drillAiEntry = getAiExplainEntry(drillAiCtx);
+  const drillAiDoneCount = Object.keys(drillAiEntry.byIndex || {}).length;
+  const drillAiAllDone = qs.length > 0 && drillAiDoneCount >= qs.length;
+  const aiAllBtn = $("#drillAiExplainAllBtn");
+  if (aiAllBtn) {
+    aiAllBtn.classList.toggle("hidden", !state.drill.submitted);
+    aiAllBtn.disabled = Boolean(drillAiEntry.loadingAll);
+    aiAllBtn.textContent = drillAiEntry.loadingAll
+      ? "⏳ AI 正在逐题精析…"
+      : drillAiAllDone
+        ? "↻ 重新 AI 逐题解析"
+        : "✦ AI 一键逐题解析";
+  }
+  const drillSummaryHtml = state.drill.submitted ? renderAiSummaryCardHtml(drillAiEntry) : "";
   let correctCnt = 0;
   if (state.drill.submitted) {
     qs.forEach((q, qi) => {
@@ -4997,17 +5072,25 @@ function renderActiveDrill() {
               const picked = state.drill.answers[qi];
               const opts = q.options && q.options.length ? q.options : wordBank;
               const isOk = picked === q.answer;
+              const aiItem = drillAiEntry.byIndex?.[qi];
+              const aiLoading = drillAiEntry.loadingAll || drillAiEntry.loadingSet?.has(qi);
               return `
                 <div class="cloze-explain-item">
-                  <strong>[${esc(num)}] ${isOk ? "✓ " + esc(opts[q.answer] || "") : "✗ 正确：" + esc(opts[q.answer] || "")}</strong>
-                  ${q.explanation ? ` — ${esc(q.explanation)}` : ""}
+                  <div class="drill-explain-head">
+                    <strong>[${esc(num)}] ${isOk ? "✓ " + esc(opts[q.answer] || "") : "✗ 正确：" + esc(opts[q.answer] || "")}</strong>
+                    <button type="button" class="ai-q-explain-btn" data-drill-ai-q="${qi}" ${aiLoading ? "disabled" : ""}>${
+                      aiLoading ? "⏳ 精析中…" : aiItem ? "↻ 重析本题" : "✦ 精析本题"
+                    }</button>
+                  </div>
+                  ${q.explanation ? `<div>${esc(q.explanation)}</div>` : ""}
+                  ${renderAiQuestionAnalysisHtml(aiItem, !isOk)}
                 </div>`;
             })
             .join("")}
         </div>`
       : "";
 
-    $("#drillQuestionsList").innerHTML = bankHtml + slotsHtml + explainHtml;
+    $("#drillQuestionsList").innerHTML = drillSummaryHtml + bankHtml + slotsHtml + explainHtml;
 
     const advanceToNextEmpty = (fromIdx) => {
       for (let k = fromIdx + 1; k < qs.length; k++) {
@@ -5068,7 +5151,9 @@ function renderActiveDrill() {
     });
   } else if (dtype === "para_matching") {
     const letters = item.para_letters || (qs[0]?.options || []).map((o) => String(o).trim()[0]);
-    $("#drillQuestionsList").innerHTML = qs
+    $("#drillQuestionsList").innerHTML =
+      drillSummaryHtml +
+      qs
       .map((q, qi) => {
         const picked = state.drill.answers[qi];
         const ansLetter = letters[q.answer] || String((q.options || [])[q.answer] || "");
@@ -5084,11 +5169,21 @@ function renderActiveDrill() {
             return `<button type="button" class="${cls}" data-pm-qi="${qi}" data-pm-oi="${oi}">${esc(ltr)}</button>`;
           })
           .join("");
+        const aiItem = drillAiEntry.byIndex?.[qi];
+        const aiLoading = drillAiEntry.loadingAll || drillAiEntry.loadingSet?.has(qi);
         const expHtml = state.drill.submitted
           ? `<div class="drill-explain-box">
-               <strong>${picked === q.answer ? `✓ 匹配正确：[${esc(ansLetter)}] 段` : `✗ 正确段落：[${esc(ansLetter)}] 段`}</strong>
-               <button type="button" class="btn btn-xs btn-subtle jump-para-btn" data-jump-para="${esc(ansLetter)}" style="margin-left:8px;">定位 [${esc(ansLetter)}] 段</button>
-               <br/>${esc(q.explanation || "")}
+               <div class="drill-explain-head">
+                 <div>
+                   <strong>${picked === q.answer ? `✓ 匹配正确：[${esc(ansLetter)}] 段` : `✗ 正确段落：[${esc(ansLetter)}] 段`}</strong>
+                   <button type="button" class="btn btn-xs btn-subtle jump-para-btn" data-jump-para="${esc(ansLetter)}" style="margin-left:8px;">定位 [${esc(ansLetter)}] 段</button>
+                 </div>
+                 <button type="button" class="ai-q-explain-btn" data-drill-ai-q="${qi}" ${aiLoading ? "disabled" : ""}>${
+                   aiLoading ? "⏳ 精析中…" : aiItem ? "↻ 重析本题" : "✦ 精析本题"
+                 }</button>
+               </div>
+               ${q.explanation ? `<div>${esc(q.explanation)}</div>` : ""}
+               ${renderAiQuestionAnalysisHtml(aiItem, picked !== q.answer)}
              </div>`
           : "";
         return `
@@ -5118,7 +5213,9 @@ function renderActiveDrill() {
       });
     });
   } else {
-    $("#drillQuestionsList").innerHTML = qs
+    $("#drillQuestionsList").innerHTML =
+      drillSummaryHtml +
+      qs
       .map((q, qi) => {
         const picked = state.drill.answers[qi];
         const hideStem = isListening && state.drill.blindStemMode && !state.drill.submitted && !state.drill.revealedStems.has(qi);
@@ -5138,8 +5235,19 @@ function renderActiveDrill() {
             return `<button type="button" class="drill-opt-btn ${cls}" data-qi="${qi}" data-oi="${oi}">${esc(opt)}</button>`;
           })
           .join("");
+        const aiItem = drillAiEntry.byIndex?.[qi];
+        const aiLoading = drillAiEntry.loadingAll || drillAiEntry.loadingSet?.has(qi);
         const expHtml = state.drill.submitted
-          ? `<div class="drill-explain-box"><strong>${picked === q.answer ? "✓ 回答正确" : "✗ 正确答案：" + esc((q.options || [])[q.answer] || "")}</strong><br/>${esc(q.explanation || "")}</div>`
+          ? `<div class="drill-explain-box">
+               <div class="drill-explain-head">
+                 <strong>${picked === q.answer ? "✓ 回答正确" : "✗ 正确答案：" + esc((q.options || [])[q.answer] || "")}</strong>
+                 <button type="button" class="ai-q-explain-btn" data-drill-ai-q="${qi}" ${aiLoading ? "disabled" : ""}>${
+                   aiLoading ? "⏳ 精析中…" : aiItem ? "↻ 重析本题" : "✦ 精析本题"
+                 }</button>
+               </div>
+               ${q.explanation ? `<div>${esc(q.explanation)}</div>` : ""}
+               ${renderAiQuestionAnalysisHtml(aiItem, picked !== q.answer)}
+             </div>`
           : "";
         const listenStemBtn = isListening
           ? `<button type="button" class="btn btn-xs btn-subtle drill-q-speak-btn" data-dqs="${qi}" title="单独听本题题干朗读">🔊 听本题题干</button>`
@@ -5191,6 +5299,12 @@ function renderActiveDrill() {
     renderDrillCircledTray(item);
   }
   if (state.drill.submitted) {
+    $$("[data-drill-ai-q]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        triggerActiveDrillAiExplain([Number(btn.dataset.drillAiQ)]);
+      });
+    });
     renderHighlightTray("drill", `drill:${item.id}`);
   } else {
     const drillTray = $("#drillHighlightTray");
@@ -7302,6 +7416,9 @@ function bindEvents() {
     if (item && typeof clearDrillMarks === "function") {
       clearDrillMarks(item.id, false);
     }
+    if (item) {
+      clearAiExplainEntry(`drill:${item.id}`);
+    }
     state.drill.showScript = item ? item.skill !== "listening" : true;
     if (typeof drillTimer !== "undefined" && item) {
       drillTimer.reset({
@@ -7312,6 +7429,9 @@ function bindEvents() {
     }
     renderActiveDrill();
     showToast("已清空作答与标注，计时已重置，可重新刷本套题");
+  });
+  $("#drillAiExplainAllBtn")?.addEventListener("click", () => {
+    triggerActiveDrillAiExplain(null);
   });
   $("#drillSubmitBtn").addEventListener("click", async () => {
     const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
@@ -10130,6 +10250,179 @@ function bindDrillAnnotationControls() {
         applyDrillMarkColors(state.markUnderlineColor, inp.value, true);
       }
     });
+  });
+}
+
+/* ==================== Post-Submit AI Per-Question Deep Analysis ==================== */
+
+function getAiExplainEntry(ctxKey) {
+  if (!state.aiExplainCache || typeof state.aiExplainCache !== "object") {
+    state.aiExplainCache = {};
+  }
+  if (!state.aiExplainCache[ctxKey]) {
+    state.aiExplainCache[ctxKey] = {
+      overall_summary: "",
+      byIndex: {},
+      loadingAll: false,
+      loadingSet: new Set(),
+      model: "",
+    };
+  }
+  return state.aiExplainCache[ctxKey];
+}
+
+function clearAiExplainEntry(ctxKey) {
+  if (state.aiExplainCache && ctxKey) {
+    delete state.aiExplainCache[ctxKey];
+  }
+}
+
+function renderAiSummaryCardHtml(entry) {
+  if (!entry || !entry.overall_summary) return "";
+  return `
+    <div class="ai-drill-summary-card">
+      <div class="ai-drill-summary-head">
+        <span>✦ AI 整套复盘</span>
+        ${entry.model ? `<span class="label-muted" style="font-weight:400;">${esc(entry.model)}</span>` : ""}
+      </div>
+      <div>${esc(entry.overall_summary)}</div>
+    </div>`;
+}
+
+function renderAiQuestionAnalysisHtml(aiItem, isWrong) {
+  if (!aiItem) return "";
+  const rows = [];
+  if (aiItem.evidence_quote) {
+    rows.push(`
+      <div class="ai-q-analysis-row">
+        <span class="ai-q-label">📍 原文定位</span>
+        <div class="ai-q-quote">${esc(aiItem.evidence_quote)}</div>
+      </div>`);
+  }
+  if (aiItem.correct_reason) {
+    rows.push(`
+      <div class="ai-q-analysis-row">
+        <span class="ai-q-label">✓ 正确依据</span>
+        <div class="ai-q-text">${esc(aiItem.correct_reason)}</div>
+      </div>`);
+  }
+  if (aiItem.distractor_diagnosis) {
+    rows.push(`
+      <div class="ai-q-analysis-row ${isWrong ? "is-wrong-diag" : ""}">
+        <span class="ai-q-label">${isWrong ? "⚠ 错因诊断（针对你所选）" : "⚠ 干扰项排雷"}</span>
+        <div class="ai-q-text">${esc(aiItem.distractor_diagnosis)}</div>
+      </div>`);
+  }
+  if (aiItem.key_vocab_paraphrase) {
+    rows.push(`
+      <div class="ai-q-analysis-row">
+        <span class="ai-q-label">🔑 考点替换 / 关键表达</span>
+        <div class="ai-q-text">${esc(aiItem.key_vocab_paraphrase)}</div>
+      </div>`);
+  }
+  if (!rows.length) return "";
+  return `<div class="ai-q-analysis-box">${rows.join("")}</div>`;
+}
+
+async function requestAiDrillExplain({
+  ctxKey,
+  title,
+  exam,
+  skill,
+  drillType,
+  passageText,
+  wordBank,
+  questions,
+  userAnswers,
+  targetIndices = null,
+  rerender,
+}) {
+  const entry = getAiExplainEntry(ctxKey);
+  const isAll = !Array.isArray(targetIndices) || targetIndices.length === 0;
+  if (isAll && entry.loadingAll) return;
+  if (!isAll && targetIndices.every((i) => entry.loadingSet.has(i))) return;
+
+  if (isAll) {
+    entry.loadingAll = true;
+  } else {
+    targetIndices.forEach((i) => entry.loadingSet.add(i));
+  }
+  if (typeof rerender === "function") rerender();
+
+  const normalizedAnswers = {};
+  Object.entries(userAnswers || {}).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && !Number.isNaN(Number(v))) {
+      normalizedAnswers[String(k)] = Number(v);
+    }
+  });
+
+  try {
+    const res = await api("/api/exam-studio/drills/explain", {
+      method: "POST",
+      body: JSON.stringify({
+        title: title || "",
+        exam: exam || "cet6",
+        skill: skill || "reading",
+        drill_type: drillType || "mcq",
+        passage_text: passageText || "",
+        word_bank: wordBank || [],
+        questions: (questions || []).map((q) => ({
+          q: q.q || "",
+          options: q.options || [],
+          answer: Number(q.answer ?? 0),
+          explanation: q.explanation || "",
+        })),
+        user_answers: normalizedAnswers,
+        target_indices: isAll ? null : targetIndices,
+      }),
+    });
+    if (res.overall_summary) {
+      entry.overall_summary = res.overall_summary;
+    }
+    if (res.model) {
+      entry.model = res.model;
+    }
+    (res.items || []).forEach((it) => {
+      if (it && typeof it.index === "number") {
+        entry.byIndex[it.index] = it;
+      }
+    });
+    const cnt = (res.items || []).length;
+    if (cnt === 0) {
+      showToast("AI 暂未返回完整逐题内容，请再点一次重试", 3600);
+    } else {
+      showToast(
+        isAll ? `✦ AI 已完成全部 ${cnt} 题深度精析！` : `✦ 已完成第 ${Number(targetIndices[0]) + 1} 题精析`,
+        2600
+      );
+    }
+  } catch (err) {
+    showToast("AI 逐题解析失败：" + err.message, 5000);
+  } finally {
+    if (isAll) {
+      entry.loadingAll = false;
+    } else {
+      targetIndices.forEach((i) => entry.loadingSet.delete(i));
+    }
+    if (typeof rerender === "function") rerender();
+  }
+}
+
+function triggerActiveDrillAiExplain(targetIndices = null) {
+  const item = state.drill.sets.find((d) => d.id === state.drill.activeId);
+  if (!item || !state.drill.submitted) return;
+  requestAiDrillExplain({
+    ctxKey: `drill:${item.id}`,
+    title: item.title || "",
+    exam: item.exam || "cet6",
+    skill: item.skill || "reading",
+    drillType: item.drill_type || "mcq",
+    passageText: item.passage_text || "",
+    wordBank: item.word_bank || [],
+    questions: item.questions || [],
+    userAnswers: state.drill.answers || {},
+    targetIndices,
+    rerender: renderActiveDrill,
   });
 }
 

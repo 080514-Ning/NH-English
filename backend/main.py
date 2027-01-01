@@ -37,6 +37,7 @@ from .llm_service import (
     deconstruct_sentence,
     discover_and_build_topic_passage,
     evaluate_speaking_mock,
+    explain_drill_questions,
     explain_selected_expression,
     generate_drill_set_via_agent,
     generate_exam_prompt_via_agent,
@@ -329,6 +330,18 @@ class DrillImportToLibraryPayload(BaseModel):
     word_bank: list[str] = Field(default_factory=list)
     para_letters: list[str] = Field(default_factory=list)
     questions: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class DrillExplainPayload(BaseModel):
+    title: str = ""
+    exam: str = Field(default="cet6")
+    skill: str = Field(default="reading")
+    drill_type: str = Field(default="mcq")
+    passage_text: str = Field(..., min_length=10, max_length=16000)
+    word_bank: list[str] = Field(default_factory=list)
+    questions: list[dict[str, Any]] = Field(..., min_length=1, max_length=25)
+    user_answers: dict[str, int] = Field(default_factory=dict)
+    target_indices: list[int] | None = None
 
 
 class CompletionSavePayload(BaseModel):
@@ -1513,6 +1526,35 @@ async def api_exam_agent_drill(
         saved["section_code"] = sec_code
         saved["difficulty_rank"] = generated.get("difficulty_rank") or payload.target_level
         return {"drill": enrich_drill_meta(saved)}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/exam-studio/drills/explain")
+async def api_explain_drill_questions(
+    payload: DrillExplainPayload,
+    x_user_space: str | None = Header(default="default"),
+    x_llm_api_key: str | None = Header(default=None),
+    x_llm_base_url: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Post-submit AI deep explanation for all questions or a single question (with wrong-choice diagnosis)."""
+    space = db.sanitize_space(x_user_space)
+    override = _build_llm_override(x_llm_api_key, x_llm_base_url, x_llm_model)
+    try:
+        return await explain_drill_questions(
+            title=payload.title,
+            exam=payload.exam,
+            skill=payload.skill,
+            drill_type=payload.drill_type,
+            passage_text=payload.passage_text,
+            questions=payload.questions,
+            user_answers=payload.user_answers,
+            word_bank=payload.word_bank,
+            target_indices=payload.target_indices,
+            llm_override=override,
+            user_space=space,
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

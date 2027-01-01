@@ -3218,3 +3218,206 @@ async def transcribe_audio(
             )
         data = resp.json()
         return {"text": str(data.get("text") or "").strip()}
+
+
+def _format_option_label(options: list[Any], idx: int | None) -> str:
+    if idx is None or idx < 0:
+        return "未作答"
+    if 0 <= idx < len(options):
+        return str(options[idx])
+    return f"选项 #{idx + 1}"
+
+
+async def explain_drill_questions(
+    title: str,
+    exam: str,
+    skill: str,
+    drill_type: str,
+    passage_text: str,
+    questions: list[dict[str, Any]],
+    user_answers: dict[str, int] | None = None,
+    word_bank: list[str] | None = None,
+    target_indices: list[int] | None = None,
+    llm_override: dict[str, str] | None = None,
+    user_space: str = "default",
+) -> dict[str, Any]:
+    """Generate structured per-question deep explanations with wrong-choice diagnosis."""
+    client, model, _ = _get_client_and_model(llm_override=llm_override, user_space=user_space)
+    ans_map = user_answers or {}
+    wb = word_bank or []
+    total_q = len(questions)
+    if total_q == 0:
+        return {"overall_summary": "", "items": [], "model": model}
+
+    if target_indices is not None:
+        indices = sorted({int(i) for i in target_indices if 0 <= int(i) < total_q})
+    else:
+        indices = list(range(total_q))
+    if not indices:
+        return {"overall_summary": "", "items": [], "model": model}
+
+    is_single = len(indices) == 1
+    exam_label = "雅思 (IELTS)" if str(exam).lower() == "ielts" else "大学英语六级 (CET-6)"
+    skill_label = "听力" if str(skill).lower() == "listening" else "阅读"
+    dtype_map = {
+        "banked_cloze": "短文选词填空（15选10）",
+        "para_matching": "长篇阅读段落匹配",
+        "mcq": "单项选择题",
+    }
+    dtype_label = dtype_map.get(str(drill_type).lower(), "单项选择题")
+    trimmed_passage = (passage_text or "").strip()[:9500]
+
+    def _build_q_block(batch_indices: list[int]) -> str:
+        lines: list[str] = []
+        for qi in batch_indices:
+            q = questions[qi] if qi < len(questions) else {}
+            opts = q.get("options") or wb or []
+            ans_idx = q.get("answer")
+            picked_raw = ans_map.get(str(qi))
+            if picked_raw is None and qi in ans_map:  # type: ignore[operator]
+                picked_raw = ans_map[qi]  # type: ignore[index]
+            picked_idx = int(picked_raw) if picked_raw is not None else None
+            is_correct = picked_idx is not None and ans_idx is not None and int(picked_idx) == int(ans_idx)
+            status = "答对" if is_correct else ("答错" if picked_idx is not None else "未作答")
+            correct_text = _format_option_label(opts, int(ans_idx) if ans_idx is not None else None)
+            picked_text = _format_option_label(opts, picked_idx)
+            opt_preview = ""
+            if str(drill_type).lower() == "mcq" and opts:
+                opt_preview = "\n    选项：" + " | ".join(str(o) for o in opts[:6])
+            lines.append(
+                f"  - index={qi}（第 {qi + 1} 题，考生{status}）\n"
+                f"    题干：{str(q.get('q') or '')}{opt_preview}\n"
+                f"    正确答案：{correct_text}\n"
+                f"    考生所选：{picked_text}"
+            )
+        return "\n".join(lines)
+
+    async def _run_batch(batch_indices: list[int], need_summary: bool) -> dict[str, Any]:
+        wb_line = f"\n候选词库：{', '.join(wb[:20])}\n" if wb and str(drill_type).lower() == "banked_cloze" else ""
+        if len(batch_indices) == 1 and not need_summary:
+            target_i = batch_indices[0]
+            prompt = f"""你是资深{exam_label}{skill_label}阅卷与教研老师。请结合原文，为下面这 1 道{dtype_label}输出精准、克制、直击考点的精析（简体中文，引用原文定位句保留英文）。
+
+套题标题：{title}
+{wb_line}
+【原文】
+{trimmed_passage}
+
+【待解析题目（含考生实际作答）】
+{_build_q_block(batch_indices)}
+
+严格要求：
+1. 直接输出单个合法 JSON 对象（不要输出额外文字或 markdown）。
+2. JSON 字符串值内部严禁使用英文半角双引号 "，如需引用英文短语或强调词请一律改用单引号 ' 或中文引号「」，避免破坏 JSON 结构。
+{{
+  "index": {target_i},
+  "evidence_quote": "原文中直接支撑本题的英文定位句或核心片段（逐字引用，勿编造）",
+  "correct_reason": "1~2 句说清正确答案为何成立（选词题须点出词性与上下文逻辑；匹配题须点出同义对应）",
+  "distractor_diagnosis": "若考生答错，直击考生所选为何是干扰项；若考生答对，点出最易误选的一个干扰陷阱",
+  "key_vocab_paraphrase": "1~2 组核心同义替换或高频考点搭配"
+}}"""
+            data = await _chat_json(
+                client,
+                model,
+                messages=[
+                    {"role": "system", "content": "You are a precise CET-6/IELTS reading and listening coach. Always return valid JSON."},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.25,
+            )
+            if isinstance(data.get("items"), list) and data["items"]:
+                return {"overall_summary": "", "items": data["items"]}
+            if any(data.get(k) for k in ("evidence_quote", "correct_reason", "distractor_diagnosis", "key_vocab_paraphrase")):
+                return {"overall_summary": "", "items": [{**data, "index": target_i}]}
+            return {"overall_summary": "", "items": []}
+
+        summary_rule = (
+            "\"overall_summary\": \"1~2 句整套作答诊断总结（结合错题分布给出具体提分动作，不要空话套话）\","
+            if need_summary
+            else "\"overall_summary\": \"\","
+        )
+        prompt = f"""你是资深{exam_label}{skill_label}阅卷与教研老师。请结合原文，为以下{dtype_label}题目输出精准、克制、直击考点的逐题精析（简体中文，引用原文定位句保留英文）。
+
+套题标题：{title}
+{wb_line}
+【原文】
+{trimmed_passage}
+
+【待解析题目（含考生实际作答）】
+{_build_q_block(batch_indices)}
+
+严格要求：
+1. 必须严格返回合法 JSON，包含 "overall_summary" 和 "items" 数组，"items" 必须覆盖上述每一个 index。
+2. JSON 字符串值内部严禁使用英文半角双引号 "，如需引用英文短语或强调词请一律改用单引号 ' 或中文引号「」，确保每个字段语义完整。
+3. 每道题的字段必须精炼扎实、拒绝废话：
+   - "index": 整数题号（与输入 index 完全一致）
+   - "evidence_quote": 原文中支撑该题的直接英文定位句或关键短语（尽量逐字引用原文 1 句或核心片段，不要编造）
+   - "correct_reason": 1~2 句说清正确答案为何成立（选词题须点出空缺处的语法词性与上下文逻辑；匹配题须点出段落核心同义对应）
+   - "distractor_diagnosis": 若考生答错，优先直击「考生所选」为何是干扰项（如偷换概念、过度推断、时态/词性不符、未提及）；若考生答对，则点出本题最容易误选的一个干扰陷阱
+   - "key_vocab_paraphrase": 1~2 组核心同义替换或高频考点搭配（如 suppress melatonin ≈ disrupt sleep hormones），简明扼要
+
+输出 JSON 格式：
+{{
+  {summary_rule}
+  "items": [
+    {{
+      "index": {batch_indices[0]},
+      "evidence_quote": "...",
+      "correct_reason": "...",
+      "distractor_diagnosis": "...",
+      "key_vocab_paraphrase": "..."
+    }}
+  ]
+}}"""
+        return await _chat_json(
+            client,
+            model,
+            messages=[
+                {"role": "system", "content": "You are a precise CET-6/IELTS reading and listening coach. Always return valid JSON."},
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.25,
+        )
+
+    # Split large sets (> 6 questions, e.g., 10-question banked_cloze / para_matching) into 2 concurrent batches
+    if len(indices) > 6:
+        mid = (len(indices) + 1) // 2
+        b1, b2 = indices[:mid], indices[mid:]
+        res1, res2 = await asyncio.gather(
+            _run_batch(b1, need_summary=True),
+            _run_batch(b2, need_summary=False),
+        )
+        raw_items = list(res1.get("items") or []) + list(res2.get("items") or [])
+        overall_summary = str(res1.get("overall_summary") or "").strip()
+    else:
+        res = await _run_batch(indices, need_summary=not is_single)
+        raw_items = list(res.get("items") or [])
+        overall_summary = str(res.get("overall_summary") or "").strip()
+
+    by_idx: dict[int, dict[str, Any]] = {}
+    for pos, it in enumerate(raw_items):
+        if not isinstance(it, dict):
+            continue
+        raw_idx = it.get("index")
+        try:
+            idx_val = int(raw_idx) if raw_idx is not None else indices[pos]
+        except Exception:
+            idx_val = indices[pos] if pos < len(indices) else -1
+        if idx_val not in indices:
+            continue
+        by_idx[idx_val] = {
+            "index": idx_val,
+            "evidence_quote": str(it.get("evidence_quote") or "").strip(),
+            "correct_reason": str(it.get("correct_reason") or "").strip(),
+            "distractor_diagnosis": str(it.get("distractor_diagnosis") or "").strip(),
+            "key_vocab_paraphrase": str(it.get("key_vocab_paraphrase") or "").strip(),
+        }
+
+    ordered_items = [by_idx[i] for i in indices if i in by_idx]
+    if not ordered_items:
+        raise RuntimeError("AI 未返回完整的逐题解析内容，请再点一次重试。")
+    return {
+        "overall_summary": overall_summary,
+        "items": ordered_items,
+        "model": model,
+    }
