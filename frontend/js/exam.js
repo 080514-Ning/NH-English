@@ -429,16 +429,101 @@ function getFilteredDrillSets() {
   });
 }
 
+function getDrillGroupSortWeight(name) {
+  const s = String(name || "");
+  if (s.includes("AI 高仿模拟")) return -999999;
+  const mYm = s.match(/(20\d\d)\s*年\s*(\d{1,2})\s*月/);
+  if (mYm) {
+    const yy = Number(mYm[1]);
+    const mm = Number(mYm[2]);
+    const mSet = s.match(/第\s*([123])\s*套/);
+    const setOrder = mSet ? 9 - Number(mSet[1]) : 9;
+    return yy * 10000 + mm * 100 + setOrder;
+  }
+  const mCam = s.match(/剑桥(?:雅思)?\s*(\d{1,2})/);
+  if (mCam) {
+    const book = Number(mCam[1]);
+    const mTest = s.match(/Test\s*([1-4])/i);
+    const tOrder = mTest ? 9 - Number(mTest[1]) : 9;
+    return 1000000 + book * 100 + tOrder;
+  }
+  if (s.includes("剑桥雅思")) return 500000;
+  return 0;
+}
+
+function getDrillSectionOrder(d) {
+  const sec = String(d.section_code || "").toLowerCase();
+  const isListen = d.skill === "listening";
+  if (d.exam === "cet6") {
+    if (isListen) {
+      if (sec.includes("section a")) return 10;
+      if (sec.includes("section b")) return 11;
+      return 12;
+    }
+    if (d.drill_type === "banked_cloze" || sec.includes("section a") || sec.includes("选词")) return 20;
+    if (d.drill_type === "para_matching" || sec.includes("section b") || sec.includes("段落匹配")) return 21;
+    if (sec.includes("passage 2")) return 23;
+    return 22;
+  }
+  if (isListen) {
+    if (sec.includes("part 1")) return 10;
+    if (sec.includes("part 2")) return 11;
+    if (sec.includes("part 3")) return 12;
+    return 13;
+  }
+  if (sec.includes("passage 1")) return 20;
+  if (sec.includes("passage 2")) return 21;
+  return 22;
+}
+
+function isRealPaperGroupName(name) {
+  const s = String(name || "");
+  return /20\d\d\s*年\s*\d{1,2}\s*月/.test(s) || /剑桥雅思\s*\d{1,2}/.test(s);
+}
+
+function pickNextMissingSectionForPaper(groupItems, exam) {
+  const existingSecs = groupItems.map((d) => `${d.skill}|${d.section_code || ""}|${d.drill_type || ""}`.toLowerCase());
+  const candidates =
+    exam === "ielts"
+      ? [
+          "reading|Passage 1 · 事实科普阅读",
+          "reading|Passage 2 · 跨学科研究阅读",
+          "reading|Passage 3 · 深度学术思辨",
+          "listening|Part 3 · 学术师生讨论",
+          "listening|Part 4 · 大学学术讲座",
+        ]
+      : [
+          "reading|Section C · 仔细阅读 Passage 1",
+          "reading|Section C · 仔细阅读 Passage 2",
+          "reading|Section B · 段落匹配（长篇阅读）",
+          "reading|Section A · 短文选词（15选10）",
+          "listening|Section C · 学术讲座",
+        ];
+  const hasSec = (cand) => {
+    const low = cand.toLowerCase();
+    if (low.includes("选词")) return existingSecs.some((s) => s.includes("banked_cloze") || s.includes("选词"));
+    if (low.includes("段落匹配")) return existingSecs.some((s) => s.includes("para_matching") || s.includes("段落匹配"));
+    if (low.includes("passage 1")) return existingSecs.some((s) => s.includes("passage 1"));
+    if (low.includes("passage 2")) return existingSecs.some((s) => s.includes("passage 2"));
+    if (low.includes("passage 3")) return existingSecs.some((s) => s.includes("passage 3"));
+    if (low.includes("part 3")) return existingSecs.some((s) => s.includes("part 3"));
+    if (low.includes("part 4")) return existingSecs.some((s) => s.includes("part 4"));
+    if (low.includes("section c · 学术讲座")) return existingSecs.some((s) => s.startsWith("listening|") && s.includes("section c"));
+    return false;
+  };
+  return candidates.find((c) => !hasSec(c)) || candidates[0];
+}
+
 function renderDrillCatalog() {
   const el = $("#drillSetCatalog");
   if (!el) return;
   const list = getFilteredDrillSets();
   if (!list.length) {
-    el.innerHTML = `<div class="hint-note">当前筛选（技能 / 难度）下暂无套题，可切换筛选条件或点击右侧「🤖 AI 高仿模拟卷」按指定 Section 与难度立刻生成！</div>`;
+    el.innerHTML = `<div class="hint-note">当前筛选（技能 / 难度）下暂无套题，可切换筛选条件或点击右侧「🌐 搜真题入库 / ✨ AI 高仿模拟」按指定 Section 与难度立刻获取！</div>`;
     return;
   }
 
-  // Group drills cleanly by year_group so multi-section papers stay clearly organized
+  // Group drills cleanly by year/paper (e.g. 2025年12月 · 六级第1套 / 剑桥雅思18 · Test 2)
   const groups = [];
   const groupMap = new Map();
   list.forEach((d) => {
@@ -450,14 +535,27 @@ function renderDrillCatalog() {
     }
     groupMap.get(key).items.push(d);
   });
+  groups.sort((a, b) => getDrillGroupSortWeight(b.name) - getDrillGroupSortWeight(a.name));
+  groups.forEach((g) => {
+    g.items.sort((a, b) => getDrillSectionOrder(a) - getDrillSectionOrder(b));
+  });
 
   el.innerHTML = groups
     .map(
-      (g) => `
+      (g) => {
+        const canFetchMore = isRealPaperGroupName(g.name);
+        return `
       <div class="drill-group-block">
         <div class="drill-group-head">
           <span>📅 ${esc(g.name)}</span>
-          <span class="label-muted">${g.items.length} 篇</span>
+          <span class="drill-group-head-right">
+            ${
+              canFetchMore
+                ? `<button type="button" class="drill-group-fetch-btn" data-paper-group="${esc(g.name)}" title="按本套真题年份卷别，一键预填搜索其他未做题型">＋ 搜本卷其他题型</button>`
+                : ""
+            }
+            <span class="label-muted">${g.items.length} 篇</span>
+          </span>
         </div>
         ${g.items
           .map((d) => {
@@ -510,13 +608,40 @@ function renderDrillCatalog() {
               </button>`;
           })
           .join("")}
-      </div>`
+      </div>`;
+      }
     )
     .join("");
 
   $$(".drill-card-item").forEach((b) => {
     b.addEventListener("click", () => {
       selectDrillSet(b.dataset.drillId, true);
+    });
+  });
+
+  $$(".drill-group-fetch-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const paperName = btn.dataset.paperGroup || "";
+      const grp = groupMap.get(paperName);
+      const exam = state.drill.examFilter || "cet6";
+      state.drill.sourceMode = "web_real";
+      syncDrillSourceModeUI();
+      renderDrillQuickChips();
+      const secSel = $("#drillAgentSection");
+      const nextSec = pickNextMissingSectionForPaper(grp ? grp.items : [], exam);
+      if (secSel && nextSec) {
+        const hasOpt = Array.from(secSel.options).some((o) => o.value === nextSec);
+        if (hasOpt) secSel.value = nextSec;
+      }
+      const topicEl = $("#drillAgentTopicInput");
+      if (topicEl) {
+        topicEl.value = paperName.replace(/\s*·\s*/g, " ");
+        topicEl.focus();
+        topicEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      const secLabel = secSel?.selectedOptions?.[0]?.textContent || "其他题型";
+      showToast(`📌 已锁定「${paperName}」，已预选：${secLabel}，点「🌐 搜真题入库」即可获取`);
     });
   });
 }

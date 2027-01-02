@@ -3163,6 +3163,33 @@ html, body {
   border-color: var(--mark-circle-color);
 }
 
+.drill-mark-underline .drill-mark-circle {
+  text-decoration: inherit;
+}
+
+.drill-group-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.drill-group-fetch-btn {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.drill-group-fetch-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
 /* Color Customization Swatches in Unified Menu & Settings Modal */
 .mark-color-row {
   display: flex;

@@ -5,11 +5,18 @@ import json
 import re
 import secrets
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .config import DB_PATH, DEFAULT_SETTINGS
 from .difficulty_utils import compute_difficulty_profile
+
+CN_TZ = timezone(timedelta(hours=8))
+
+
+def _now_cn() -> datetime:
+    """Unified Asia/Shanghai (UTC+8) naive wall clock across local Windows & UTC cloud servers."""
+    return datetime.now(CN_TZ).replace(tzinfo=None)
 
 
 def sanitize_space(raw: str | None) -> str:
@@ -1136,7 +1143,7 @@ def add_card(
     space = sanitize_space(user_space)
     conn = get_conn()
     cur = conn.cursor()
-    now = datetime.now().isoformat(timespec="seconds")
+    now = _now_cn().isoformat(timespec="seconds")
     existing = cur.execute(
         "SELECT * FROM cards WHERE user_space = ? AND LOWER(TRIM(front)) = LOWER(TRIM(?))",
         (space, front),
@@ -1163,11 +1170,11 @@ def list_cards(user_space: str = "default", due_only: bool = False, tag: str | N
     space = sanitize_space(user_space)
     conn = get_conn()
     cur = conn.cursor()
-    now = datetime.now().isoformat(timespec="seconds")
+    now = _now_cn().isoformat(timespec="seconds")
     query = "SELECT * FROM cards WHERE user_space = ?"
     params: list[Any] = [space]
     if due_only:
-        query += " AND next_review <= ?"
+        query += " AND (next_review <= ? OR (repetitions = 0 AND (last_reviewed IS NULL OR last_reviewed = '')))"
         params.append(now)
     if tag and tag != "all":
         query += " AND tag = ?"
@@ -1193,11 +1200,12 @@ def review_card_sm2(card_id: int, quality: int, user_space: str = "default") -> 
     reps = int(row["repetitions"])
     interval = int(row["interval_days"])
 
+    now_dt = _now_cn()
     if quality < 3:
         reps = 0
         interval = 0
         ef = max(1.3, ef - 0.15)
-        next_dt = datetime.now() + timedelta(minutes=10)
+        next_dt = now_dt + timedelta(minutes=10)
     else:
         if reps == 0:
             interval = 1 if quality <= 4 else 3
@@ -1208,9 +1216,9 @@ def review_card_sm2(card_id: int, quality: int, user_space: str = "default") -> 
             interval = max(1, round(interval * factor))
         reps += 1
         ef = max(1.3, ef + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)))
-        next_dt = datetime.now() + timedelta(days=interval)
+        next_dt = now_dt + timedelta(days=interval)
 
-    now_iso = datetime.now().isoformat(timespec="seconds")
+    now_iso = now_dt.isoformat(timespec="seconds")
     next_iso = next_dt.isoformat(timespec="seconds")
     cur.execute(
         """
@@ -1221,7 +1229,7 @@ def review_card_sm2(card_id: int, quality: int, user_space: str = "default") -> 
         (round(ef, 3), interval, reps, next_iso, now_iso, card_id, space),
     )
 
-    today = datetime.now().strftime("%Y-%m-%d")
+    today = now_dt.strftime("%Y-%m-%d")
     cur.execute("INSERT OR IGNORE INTO daily_rhythm_v2 (user_space, date_str) VALUES (?, ?)", (space, today))
     cur.execute(
         "UPDATE daily_rhythm_v2 SET cards_reviewed = cards_reviewed + 1 WHERE user_space = ? AND date_str = ?",
@@ -1486,8 +1494,9 @@ def get_stats(user_space: str = "default") -> dict[str, Any]:
     space = sanitize_space(user_space)
     conn = get_conn()
     cur = conn.cursor()
-    now = datetime.now().isoformat(timespec="seconds")
-    today = datetime.now().strftime("%Y-%m-%d")
+    now_dt = _now_cn()
+    now = now_dt.isoformat(timespec="seconds")
+    today = now_dt.strftime("%Y-%m-%d")
     total_passages = cur.execute(
         "SELECT COUNT(*) FROM passages WHERE is_custom = 0 OR user_space = ?", (space,)
     ).fetchone()[0]
@@ -1497,7 +1506,8 @@ def get_stats(user_space: str = "default") -> dict[str, Any]:
     ).fetchone()[0]
     total_cards = cur.execute("SELECT COUNT(*) FROM cards WHERE user_space = ?", (space,)).fetchone()[0]
     due_cards = cur.execute(
-        "SELECT COUNT(*) FROM cards WHERE user_space = ? AND next_review <= ?", (space, now)
+        "SELECT COUNT(*) FROM cards WHERE user_space = ? AND (next_review <= ? OR (repetitions = 0 AND (last_reviewed IS NULL OR last_reviewed = '')))",
+        (space, now),
     ).fetchone()[0]
     total_writings = cur.execute(
         "SELECT COUNT(*) FROM writing_submissions WHERE user_space = ?", (space,)
@@ -1530,7 +1540,7 @@ def get_stats(user_space: str = "default") -> dict[str, Any]:
 
 def save_today_note(note: str, user_space: str = "default") -> dict[str, str]:
     space = sanitize_space(user_space)
-    today = datetime.now().strftime("%Y-%m-%d")
+    today = _now_cn().strftime("%Y-%m-%d")
     conn = get_conn()
     cur = conn.cursor()
     cur.execute("INSERT OR IGNORE INTO daily_rhythm_v2 (user_space, date_str) VALUES (?, ?)", (space, today))

@@ -509,12 +509,14 @@ async def api_discover_topic_passage(
             llm_override=override,
         )
         new_id = f"ai_{uuid.uuid4().hex[:8]}"
+        t_low = (payload.target_level or "").lower()
+        inferred_cat = "cet6" if ("cet" in t_low or "六级" in t_low) else ("ielts" if ("ielts" in t_low or "雅思" in t_low) else "academic")
         saved = db.insert_custom_passage(
             {
                 "id": new_id,
                 "title": generated["title"],
                 "subtitle": generated.get("subtitle", payload.topic),
-                "category": "academic",
+                "category": inferred_cat,
                 "discipline": payload.discipline,
                 "discipline_label": payload.discipline_label,
                 "difficulty": generated.get("difficulty", payload.target_level),
@@ -553,6 +555,17 @@ async def api_import_passage(
             user_space=space,
         )
         new_id = f"custom_{uuid.uuid4().hex[:8]}"
+        from .difficulty_utils import compute_difficulty_profile
+
+        prof = compute_difficulty_profile(
+            sentences=parsed["sentences"],
+            vocab=parsed.get("vocab", []),
+            category=payload.category or "custom",
+            difficulty_str="",
+            passage_id=new_id,
+            source_note=parsed.get("source_note", ""),
+            subtitle=parsed.get("subtitle", payload.discipline_label),
+        )
         saved = db.insert_custom_passage(
             {
                 "id": new_id,
@@ -561,7 +574,7 @@ async def api_import_passage(
                 "category": payload.category,
                 "discipline": payload.discipline,
                 "discipline_label": payload.discipline_label,
-                "difficulty": "Custom · Academic",
+                "difficulty": f"{prof['cefr']} · {prof['label']}",
                 "sentences": parsed["sentences"],
                 "vocab": parsed.get("vocab", []),
                 "writing_prompt": parsed.get(

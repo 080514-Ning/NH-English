@@ -110,6 +110,87 @@ class TestDatabaseAndSync(unittest.TestCase):
         self.assertEqual(len(listed), 1)
         self.assertEqual(listed[0]["chart_spec"]["title"], "Energy Mix by Region")
 
+    def test_unreviewed_card_always_due_and_reviewed_card_scheduled(self) -> None:
+        card = db.add_card(front="resilience", back="韧性", user_space="sp_tz")
+        # Simulate CST->UTC 8h forward clock skew on a brand-new unreviewed card
+        conn = db.get_conn()
+        conn.execute(
+            "UPDATE cards SET next_review = '2099-01-01T12:00:00' WHERE id = ?",
+            (card["id"],),
+        )
+        conn.commit()
+        conn.close()
+
+        self.assertEqual(db.get_stats(user_space="sp_tz")["due_cards"], 1)
+        self.assertEqual(len(db.list_cards(user_space="sp_tz", due_only=True)), 1)
+
+        db.review_card_sm2(card["id"], quality=5, user_space="sp_tz")
+        self.assertEqual(db.get_stats(user_space="sp_tz")["due_cards"], 0)
+        self.assertEqual(len(db.list_cards(user_space="sp_tz", due_only=True)), 0)
+
+    def test_custom_passage_difficulty_and_web_drill_grouping(self) -> None:
+        from backend.difficulty_utils import compute_difficulty_profile
+        from backend.exam_drill_bank import enrich_drill_meta
+
+        easy_sents = [
+            {"text": "Tom gets up at seven every morning."},
+            {"text": "He eats bread and drinks a cup of warm milk."},
+            {"text": "Then he walks to the bus stop near his home."},
+        ]
+        hard_sents = [
+            {
+                "text": (
+                    "Notwithstanding substantial algorithmic advancements in contemporary transformer architectures, "
+                    "epistemic hallucination remains an intractable vulnerability whereby probabilistic token generation "
+                    "fabricates plausible yet empirically unsubstantiated citations."
+                )
+            },
+            {
+                "text": (
+                    "Consequently, interdisciplinary verification frameworks must reconcile statistical calibration "
+                    "with domain-specific provenance auditing before clinical deployment."
+                )
+            },
+        ]
+        easy_prof = compute_difficulty_profile(
+            easy_sents, [], category="custom", difficulty_str="Custom · Academic", passage_id="custom_demo1"
+        )
+        hard_prof = compute_difficulty_profile(
+            hard_sents, [], category="academic", difficulty_str="C1+ · Academic", passage_id="ai_demo2"
+        )
+        self.assertLessEqual(easy_prof["rank"], 2)
+        self.assertGreaterEqual(hard_prof["rank"], 4)
+
+        cet6_web = enrich_drill_meta(
+            {
+                "id": "webdrill_1234",
+                "exam": "cet6",
+                "skill": "reading",
+                "source_type": "web_real",
+                "year_group": "🌐 联网真题 · 2025年12月六级",
+                "badge": "🌐 联网真题 · 第1套 Passage 2",
+                "title": "2025年12月第1套 Passage 2（Demo）",
+                "passage_text": "Sample text words here.",
+                "questions": [],
+            }
+        )
+        self.assertEqual(cet6_web["year_group"], "2025年12月 · 六级第1套")
+
+        ielts_web = enrich_drill_meta(
+            {
+                "id": "webdrill_5678",
+                "exam": "ielts",
+                "skill": "reading",
+                "source_type": "web_real",
+                "year_group": "🌐 联网真题 · IELTS Academic",
+                "badge": "🌐 联网真题 · Passage 2",
+                "title": "Cambridge IELTS 18 Test 2 Passage 2",
+                "passage_text": "Sample IELTS text.",
+                "questions": [],
+            }
+        )
+        self.assertEqual(ielts_web["year_group"], "剑桥雅思18 · Test 2")
+
 
 if __name__ == "__main__":
     unittest.main()

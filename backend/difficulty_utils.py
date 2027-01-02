@@ -59,6 +59,58 @@ MATERIAL_META = {
 }
 
 
+_CLAUSE_MARKERS = re.compile(
+    r"\b(although|though|whereas|while|because|since|unless|until|whether|which|whose|whom|whereby|wherein|"
+    r"nevertheless|nonetheless|consequently|furthermore|moreover|however|therefore|despite|notwithstanding)\b",
+    re.I,
+)
+
+
+def _count_syllables(word: str) -> int:
+    w = re.sub(r"[^a-z]", "", word.lower())
+    if not w:
+        return 0
+    if len(w) <= 3:
+        return 1
+    w = re.sub(r"(?:[^laeiouy]es|ed|[^laeiouy]e)$", "", w)
+    w = re.sub(r"^y", "", w)
+    groups = re.findall(r"[aeiouy]{1,2}", w)
+    return max(1, len(groups))
+
+
+def _grade_by_text_metrics(
+    avg_sent_len: float,
+    adv_ratio: float,
+    fk_grade: float,
+    complex_word_ratio: float,
+    clause_density: float,
+) -> int:
+    """
+    Calibrated 1..5 CEFR/exam difficulty scorer purely from objective English text complexity:
+    - Lv.1 (B1+): simple short sentences, low Latinate/polysyllabic ratio (FK < 8.0)
+    - Lv.2 (B2):  clear everyday news/short essays (FK 8.0 - 10.4)
+    - Lv.3 (B2+): CET-6 reading / structured commentary (FK 10.5 - 12.6)
+    - Lv.4 (C1):  IELTS 7.0 academic reading / dense multi-clause prose (FK 12.7 - 15.0)
+    - Lv.5 (C1+): IELTS 7.5+ / Nature-level academic prose (FK >= 15.1)
+    """
+    composite = (
+        fk_grade * 0.55
+        + (avg_sent_len * 0.30)
+        + (adv_ratio * 0.18)
+        + (complex_word_ratio * 0.15)
+        + (clause_density * 1.4)
+    )
+    if composite >= 22.8 or (fk_grade >= 15.2 and adv_ratio >= 34):
+        return 5
+    if composite >= 18.2 or (fk_grade >= 12.8 and adv_ratio >= 26):
+        return 4
+    if composite >= 14.0 or (fk_grade >= 10.4 and avg_sent_len >= 16.5):
+        return 3
+    if composite >= 10.2 or avg_sent_len >= 13.0:
+        return 2
+    return 1
+
+
 def infer_material_type(
     passage_id: str = "",
     category: str = "ielts",
@@ -68,7 +120,7 @@ def infer_material_type(
     sentences: list[dict[str, Any]] | None = None,
 ) -> str:
     pid = (passage_id or "").lower()
-    d_low = (difficulty_str or "").lower()
+    d_low = (difficulty_str or "").lower().strip()
     hay = f"{source_note or ''} {subtitle or ''} {difficulty_str or ''}".lower()
 
     if (
@@ -91,7 +143,12 @@ def infer_material_type(
         if speaker_lines >= 2:
             return "listening"
 
-    if category == "academic" or "academic" in d_low or "顶刊" in hay or "nature" in d_low:
+    # Ignore legacy hardcoded placeholder "Custom · Academic" on user-imported passages
+    is_custom_imported = pid.startswith("custom_") or category == "custom" or d_low == "custom · academic"
+    if is_custom_imported:
+        return "reading"
+
+    if category == "academic" or "顶刊" in hay or "nature" in d_low:
         return "academic"
     return "reading"
 
@@ -107,19 +164,30 @@ def compute_difficulty_profile(
 ) -> dict[str, Any]:
     all_words: list[str] = []
     sent_lengths: list[int] = []
+    clause_hits = 0
     for s in sentences:
+        raw_s = s.get("text", "")
         # Strip leading speaker labels like "W:" / "Tutor:" when measuring sentence length
-        clean_s = re.sub(r"^\s*[A-Za-z][A-Za-z0-9 ._-]{0,14}\s*[:：]\s*", "", s.get("text", ""))
+        clean_s = re.sub(r"^\s*[A-Za-z][A-Za-z0-9 ._-]{0,14}\s*[:：]\s*", "", raw_s)
         words = re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)?", clean_s)
         if words:
             all_words.extend(words)
             sent_lengths.append(len(words))
+            clause_hits += len(_CLAUSE_MARKERS.findall(clean_s)) + clean_s.count(";") + clean_s.count("—")
 
     word_count = len(all_words)
-    avg_sent_len = round(sum(sent_lengths) / max(1, len(sent_lengths)), 1)
+    sent_count = max(1, len(sent_lengths))
+    avg_sent_len = round(sum(sent_lengths) / sent_count, 1)
     # Academic/advanced lexical density proxy: proportion of words >= 8 chars
     long_words = [w for w in all_words if len(w.replace("-", "")) >= 8]
     adv_ratio = round(100.0 * len(long_words) / max(1, word_count))
+
+    syllables_list = [_count_syllables(w) for w in all_words]
+    avg_syllables = sum(syllables_list) / max(1, word_count)
+    complex_words = sum(1 for syl in syllables_list if syl >= 3)
+    complex_word_ratio = round(100.0 * complex_words / max(1, word_count), 1)
+    fk_grade = max(1.0, round(0.39 * avg_sent_len + 11.8 * avg_syllables - 15.59, 1))
+    clause_density = round(clause_hits / sent_count, 2)
 
     mat_type = infer_material_type(
         passage_id=passage_id,
@@ -132,9 +200,15 @@ def compute_difficulty_profile(
     mat_meta = MATERIAL_META[mat_type]
 
     # Calibrated 1..5 difficulty gradient accounting for listening-register vs written-reading-register!
-    # Written reading passages naturally have higher listening difficulty than spoken scripts.
-    d_lower = (difficulty_str or "").lower()
+    d_lower = (difficulty_str or "").lower().strip()
+    pid_lower = (passage_id or "").lower()
     score = avg_sent_len * 0.65 + adv_ratio * 0.85
+    is_custom_or_ai = (
+        pid_lower.startswith("custom_")
+        or pid_lower.startswith("ai_")
+        or category == "custom"
+        or d_lower == "custom · academic"
+    )
 
     if mat_type == "listening":
         if "lv.1" in d_lower or "part 1" in d_lower:
@@ -149,6 +223,11 @@ def compute_difficulty_profile(
             rank = 2
         else:
             rank = 1
+    elif is_custom_or_ai:
+        # User-imported & AI-discovered passages are always graded objectively by real text complexity
+        rank = _grade_by_text_metrics(avg_sent_len, adv_ratio, fk_grade, complex_word_ratio, clause_density)
+        if rank >= 4 and mat_type == "reading" and adv_ratio >= 34:
+            mat_meta = MATERIAL_META["academic"]
     elif mat_type == "academic" or "7.5" in d_lower or "c1+" in d_lower or "nature" in d_lower:
         rank = 5
     elif category == "ielts":
@@ -166,17 +245,7 @@ def compute_difficulty_profile(
         else:
             rank = 2
     else:
-        # Custom imported passages purely by text statistics
-        if score >= 47:
-            rank = 5
-        elif score >= 39:
-            rank = 4
-        elif score >= 32:
-            rank = 3
-        elif score >= 24:
-            rank = 2
-        else:
-            rank = 1
+        rank = _grade_by_text_metrics(avg_sent_len, adv_ratio, fk_grade, complex_word_ratio, clause_density)
 
     meta = LEVEL_META[rank]
     vocab_preview = [v.get("term", "") for v in vocab[:3] if v.get("term")]

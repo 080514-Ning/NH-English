@@ -74,7 +74,7 @@ def parse_cet6_candidate_slugs(hint: str) -> list[tuple[str, str, str, str]]:
     elif re.search(r"(0?6\s*月|六月|[\-\.]0?6\b)", s):
         month = "06"
 
-    m_set = re.search(r"(?:第|卷|套)\s*([123一二三])", s)
+    m_set = re.search(r"(?:第|卷|套|set|paper)\s*([123一二三])", s, flags=re.I)
     if m_set:
         set_no = _SET_MAP.get(m_set.group(1), "")
 
@@ -501,7 +501,7 @@ async def fetch_cet6_real_reading_drill(
         paper = await _fetch_paper_sections(slug)
         if not paper:
             continue
-        year_group = f"🌐 联网真题 · {yy}年{int(mm)}月六级"
+        year_group = f"{yy}年{int(mm)}月 · 六级第{st}套"
         if target == "sec_a":
             parsed = _extract_section_a_banked_cloze(paper["part3"], paper["ans_map"])
             if not parsed:

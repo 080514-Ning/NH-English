@@ -439,15 +439,19 @@ function collectMarkableTextNodes(scopeEl) {
 
 function unwrapMarksInScope(scopeEl) {
   if (!scopeEl) return;
-  const marks = Array.from(scopeEl.querySelectorAll("mark[data-mark-id]"));
-  marks.forEach((mk) => {
+  let mk = scopeEl.querySelector("mark[data-mark-id]");
+  while (mk) {
     const parent = mk.parentNode;
-    if (!parent) return;
-    while (mk.firstChild) {
-      parent.insertBefore(mk.firstChild, mk);
+    if (parent) {
+      while (mk.firstChild) {
+        parent.insertBefore(mk.firstChild, mk);
+      }
+      parent.removeChild(mk);
+    } else {
+      break;
     }
-    parent.removeChild(mk);
-  });
+    mk = scopeEl.querySelector("mark[data-mark-id]");
+  }
   scopeEl.normalize();
 }
 
@@ -525,11 +529,19 @@ function applyDrillAnnotationsToScope(drillId, scopeEl) {
   if (!scopeName) return;
   unwrapMarksInScope(scopeEl);
   const all = (state.drillMarks && state.drillMarks[drillId]) || [];
-  const list = all
-    .filter((m) => m.scope === scopeName && m.end > m.start)
+  const list = all.filter((m) => m.scope === scopeName && m.end > m.start);
+  // Render underline layer first, then nest circle layer on top so circling a word
+  // and underlining its sentence coexist cleanly without overwriting each other.
+  const underlines = list
+    .filter((m) => m.kind !== "circle")
     .slice()
     .sort((a, b) => b.start - a.start);
-  list.forEach((m) => wrapOffsetSpanInScope(scopeEl, m));
+  const circles = list
+    .filter((m) => m.kind === "circle")
+    .slice()
+    .sort((a, b) => b.start - a.start);
+  underlines.forEach((m) => wrapOffsetSpanInScope(scopeEl, m));
+  circles.forEach((m) => wrapOffsetSpanInScope(scopeEl, m));
 }
 
 function applyDrillAnnotationsToDom(drillId) {
@@ -543,13 +555,16 @@ function upsertDrillMark(drillId, newMark) {
   if (!drillId || !newMark) return null;
   if (!state.drillMarks || typeof state.drillMarks !== "object") state.drillMarks = {};
   const list = Array.isArray(state.drillMarks[drillId]) ? state.drillMarks[drillId].slice() : [];
-  const filtered = list.filter(
-    (m) => !(m.scope === newMark.scope && m.start < newMark.end && m.end > newMark.start)
-  );
+  const kind = newMark.kind === "circle" ? "circle" : "underline";
+  // Only replace overlapping marks of the SAME kind (underline vs circle stay independent layers)
+  const filtered = list.filter((m) => {
+    const mKind = m.kind === "circle" ? "circle" : "underline";
+    return !(m.scope === newMark.scope && mKind === kind && m.start < newMark.end && m.end > newMark.start);
+  });
   const created = {
     id: `mk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     scope: newMark.scope,
-    kind: newMark.kind === "circle" ? "circle" : "underline",
+    kind,
     start: newMark.start,
     end: newMark.end,
     text: newMark.text,

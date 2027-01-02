@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from .cet6_reading_ab_builtin import CET6_BUILTIN_AB_SETS
@@ -12,10 +13,56 @@ DIFFICULTY_LABELS = {
     5: "Lv.5 · 顶峰冲刺",
 }
 
+_CN_NUM_MAP = {"一": "1", "二": "2", "三": "3", "四": "4", "1": "1", "2": "2", "3": "3", "4": "4"}
+
+
+def _normalize_drill_year_group(d: dict[str, Any]) -> str:
+    """
+    Normalize web_real (and legacy) drills into exact exam-year + paper-set folders
+    (e.g., '2025年12月 · 六级第1套', '剑桥雅思18 · Test 2') so all sections of the
+    same exam paper stay grouped cleanly together.
+    """
+    raw = str(d.get("year_group") or "").strip()
+    stype = str(d.get("source_type") or "").strip().lower()
+    did = str(d.get("id") or "")
+    is_web_real = stype == "web_real" or did.startswith("webdrill_") or did.startswith("webreal_") or raw.startswith("🌐")
+    if not is_web_real:
+        return raw or "专项套卷"
+
+    exam = str(d.get("exam") or "cet6").lower()
+    hay = " ".join(
+        str(d.get(k) or "") for k in ("year_group", "badge", "title", "source_note")
+    )
+
+    if exam == "cet6":
+        m_ym = re.search(r"(20(?:1[3-9]|2[0-6]))\s*年\s*(0?6|12)\s*月", hay)
+        m_set = re.search(r"(?:第|卷|套|set|paper)\s*([123一二三])", hay, flags=re.I)
+        if m_ym:
+            yy, mm = m_ym.group(1), int(m_ym.group(2))
+            if m_set:
+                st = _CN_NUM_MAP.get(m_set.group(1), m_set.group(1))
+                return f"{yy}年{mm}月 · 六级第{st}套"
+            return f"{yy}年{mm}月 · 六级"
+    else:
+        m_cam = re.search(r"(?:剑桥(?:雅思)?|cambridge(?:\s+ielts)?)\s*(\d{1,2})", hay, flags=re.I)
+        m_test = re.search(r"test\s*([1-4])", hay, flags=re.I)
+        if m_cam:
+            book = m_cam.group(1)
+            if m_test:
+                return f"剑桥雅思{book} · Test {m_test.group(1)}"
+            return f"剑桥雅思{book}"
+        m_yr = re.search(r"\b(20(?:1[5-9]|2[0-6]))\b", hay)
+        if m_yr:
+            return f"{m_yr.group(1)}年 · IELTS 真题"
+
+    cleaned = re.sub(r"^🌐\s*联网真题\s*[·•\-—]\s*", "", raw).strip()
+    return cleaned or ("六级联网真题" if exam == "cet6" else "IELTS 联网真题")
+
 
 def enrich_drill_meta(item: dict[str, Any]) -> dict[str, Any]:
     """Ensure every built-in or AI-generated drill carries full exam-section, difficulty, word count & timing metadata."""
     d = dict(item)
+    d["year_group"] = _normalize_drill_year_group(d)
     text = (d.get("passage_text") or "").strip()
     words = len([w for w in text.split() if w])
     d["word_count"] = words

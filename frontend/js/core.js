@@ -988,6 +988,7 @@ function updateApiInlineHint() {
 function updateTopStats(stats) {
   if (!stats) return;
   const due = Number(stats.due_cards || 0);
+  const totalCards = Number(stats.total_cards ?? due);
   const compCnt = Number(stats.completion_count || 0);
   const masteredCnt = Number(stats.mastered_passages || 0);
   $("#statDue").textContent = `待复习 ${due} 卡`;
@@ -1001,10 +1002,15 @@ function updateTopStats(stats) {
   const badge = $("#navCardsBadge");
   if (badge) {
     badge.textContent = String(due);
+    badge.title = `今日待复习 ${due} 张（词库共 ${totalCards} 张）`;
     badge.classList.toggle("hidden", due <= 0);
   }
+  const dueTabBtn = $('#cardFilterSwitch [data-due="true"]');
+  const allTabBtn = $('#cardFilterSwitch [data-due="false"]');
+  if (dueTabBtn) dueTabBtn.textContent = `今日到期 ${due}`;
+  if (allTabBtn) allTabBtn.textContent = `全部卡片 ${totalCards}`;
   if ($("#umStatsSummary")) {
-    $("#umStatsSummary").textContent = `已读透 ${masteredCnt} 篇 · 完成记录 ${compCnt} 条 · 待复习 ${due} 卡`;
+    $("#umStatsSummary").textContent = `已读透 ${masteredCnt} 篇 · 完成记录 ${compCnt} 条 · 待复习 ${due} / ${totalCards} 卡`;
   }
 }
 

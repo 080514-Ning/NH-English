@@ -2991,7 +2991,7 @@ async def generate_drill_set_via_agent(
         real_json_schema = f"""{{
   "found_real": true,
   "source_url": "检索到的真实真题网页 URL",
-  "year_group": "🌐 联网真题 · 具体年份或剑桥册数（如：🌐 联网真题 · 2024年12月六级 / 🌐 联网真题 · 剑桥雅思18）",
+  "year_group": "具体年份与套别或剑桥册数与Test（如：2024年12月 · 六级第1套 / 剑桥雅思18 · Test 2）",
   "section_code": "{sec_label}",
   "badge": "🌐 联网真题 · {sec_label}",
   "title": "英文主标题（中文副标题）",
