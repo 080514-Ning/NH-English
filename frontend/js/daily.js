@@ -346,7 +346,12 @@ function syncPassageAudioBar() {
 
 function stopAudio() {
   state.ttsReqId += 1;
+  state.activeSegmentStart = null;
   state.activeSegmentStopAt = null;
+  if (state.listenLoopTimerId) {
+    clearTimeout(state.listenLoopTimerId);
+    state.listenLoopTimerId = null;
+  }
   if (state.ttsAbortController) {
     try {
       state.ttsAbortController.abort();
@@ -605,6 +610,8 @@ function playPassageSegment(bundle, idx) {
   const card = $(`#listen-card-${idx}`);
   if (card) card.classList.add("playing");
 
+  state.lastListenSentenceIdx = idx;
+  state.activeSegmentStart = Math.max(0, seg.start - 0.02);
   state.activeSegmentStopAt = seg.end;
   const startSeek = () => {
     try {
@@ -618,13 +625,20 @@ function playPassageSegment(bundle, idx) {
     pAudio.addEventListener("loadedmetadata", startSeek, { once: true });
     pAudio.load();
   }
-  setAudioStatus(`播放第 ${idx + 1} 句（${state.rate}x）`);
+  setAudioStatus(
+    state.listenLoopEnabled
+      ? `🔁 循环播放第 ${idx + 1} 句（${state.rate}x）`
+      : `播放第 ${idx + 1} 句（${state.rate}x）`
+  );
 }
 
 async function speakText(text, highlightIdx = null, options = {}) {
   const cleanText = String(text || "").trim();
   if (!cleanText) return;
   stopAudio();
+  if (highlightIdx !== null) {
+    state.lastListenSentenceIdx = highlightIdx;
+  }
   const reqId = state.ttsReqId;
   const voiceToUse = options.voice || state.voice;
   const rateToUse = options.rate || state.rate;
@@ -688,6 +702,15 @@ async function speakText(text, highlightIdx = null, options = {}) {
     setAudioStatus(`播放中（${accentLabel} · ${rateToUse}x）`);
     audio.onended = () => {
       if (reqId !== state.ttsReqId) return;
+      if (state.listenLoopEnabled && highlightIdx !== null && state.activeStep === "listen" && !state.examStudioOpen && !state.cardsStudioOpen && !state.booksViewOpen) {
+        setAudioStatus(`🔁 单句循环中 · 第 ${highlightIdx + 1} 句`);
+        state.listenLoopTimerId = setTimeout(() => {
+          if (reqId !== state.ttsReqId || !state.listenLoopEnabled) return;
+          audio.currentTime = 0;
+          audio.play().catch(() => {});
+        }, 450);
+        return;
+      }
       setAudioStatus("");
       $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
     };
@@ -900,7 +923,7 @@ function renderListenQuestions() {
   const qs = Array.isArray(p.questions) ? p.questions : [];
   if (!qs.length) {
     box.classList.add("hidden");
-    box.innerHTML = "";
+    box.replaceChildren();
     return;
   }
   box.classList.remove("hidden");
@@ -1593,7 +1616,7 @@ function renderHighlightTray(trayKey, contextKey) {
   trays.forEach((tray) => {
     if (!items.length) {
       tray.classList.add("hidden");
-      tray.innerHTML = "";
+      tray.replaceChildren();
       return;
     }
     tray.classList.remove("hidden");
@@ -1639,7 +1662,7 @@ function hideSelectionPopover() {
   $("#popLemmaTag")?.classList.add("hidden");
   if ($("#popCognatesArea")) {
     $("#popCognatesArea").classList.add("hidden");
-    $("#popCognatesArea").innerHTML = "";
+    $("#popCognatesArea").replaceChildren();
   }
   $("#popDetailArea")?.classList.add("hidden");
   $("#popDictBtn")?.classList.remove("active");
@@ -1925,7 +1948,7 @@ function openSelectionPopoverAt({ text, contextSentence, meta, rect, allowLocalV
     $("#popLemmaTag").classList.add("hidden");
   }
   if ($("#popCognatesArea")) {
-    $("#popCognatesArea").innerHTML = "";
+    $("#popCognatesArea").replaceChildren();
     $("#popCognatesArea").classList.add("hidden");
   }
   if ($("#popPhoneticText")) $("#popPhoneticText").textContent = "";
@@ -1975,7 +1998,7 @@ async function triggerSelectionLookup(mode) {
     $("#popLemmaTag").classList.add("hidden");
   }
   if ($("#popCognatesArea")) {
-    $("#popCognatesArea").innerHTML = "";
+    $("#popCognatesArea").replaceChildren();
     $("#popCognatesArea").classList.add("hidden");
   }
   $("#popPhoneticText").textContent = "";
@@ -2093,7 +2116,7 @@ async function triggerSelectionLookup(mode) {
           });
         });
       } else {
-        cogArea.innerHTML = "";
+        cogArea.replaceChildren();
         cogArea.classList.add("hidden");
       }
     }
@@ -2641,7 +2664,7 @@ function renderGradingResult(feedback) {
 
 function renderSubmissionHistory(subs) {
   const el = $("#submissionHistory");
-  if (!subs.length) { el.innerHTML = ""; return; }
+  if (!subs.length) { el.replaceChildren(); return; }
   el.innerHTML = `
     <div class="section-divider"><h3>本篇历史练习记录</h3><span class="label-muted">${subs.length} 条</span></div>
     ${subs

@@ -2,6 +2,20 @@
    NH English — Paper & Ink Editorial Stylesheet (Desktop & Mobile Native Feel)
    ========================================================================== */
 
+:root {
+  color-scheme: light dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]),
+[data-theme="ink"] {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]),
+[data-theme="paper"] {
+  color-scheme: light;
+}
+
 :root,
 [data-theme="paper"] {
   --bg: #f5f1e8;
@@ -41,6 +55,7 @@
 }
 
 [data-theme="ink"] {
+  color-scheme: dark;
   --bg: #161513;
   --bg-soft: #24221e;
   --surface: #201e1b;
@@ -337,7 +352,7 @@ html, body {
 
 .brand-sub {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-muted);
   white-space: nowrap;
 }
@@ -377,7 +392,7 @@ html, body {
   font-size: 13.5px;
   font-family: var(--sans);
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
@@ -450,7 +465,7 @@ html, body {
 .workspace {
   display: grid;
   grid-template-columns: 330px 1fr;
-  min-height: calc(100vh - 62px);
+  min-height: calc(100dvh - 62px);
   transition: grid-template-columns 0.24s ease;
 }
 
@@ -463,7 +478,7 @@ html, body {
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 60px);
+  height: calc(100dvh - 60px);
   position: sticky;
   top: 60px;
   overflow: hidden;
@@ -540,7 +555,7 @@ html, body {
   border-radius: 10px;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
 }
 
 .passage-item:hover { background: var(--surface-alt); }
@@ -555,7 +570,7 @@ html, body {
 }
 
 .badge {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 7px;
   border-radius: 5px;
   background: var(--surface-alt);
@@ -616,7 +631,7 @@ html, body {
   color: var(--accent);
 }
 .word-bank-active-hint {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink-muted);
 }
 .word-bank-grid {
@@ -826,7 +841,7 @@ html, body {
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.14s ease, opacity 0.14s ease, box-shadow 0.14s ease;
 }
 .para-match-btn:hover {
   border-color: var(--accent);
@@ -888,7 +903,7 @@ html, body {
 .passage-item-title { font-family: var(--serif); font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.35; }
 .passage-item-sub { font-size: 12px; color: var(--ink-muted); margin-top: 3px; }
 .vocab-preview-row { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 4px; }
-.vocab-mini-tag { font-family: var(--serif); font-size: 11px; color: var(--ink-secondary); background: var(--surface-alt); padding: 1px 6px; border-radius: 4px; }
+.vocab-mini-tag { font-family: var(--serif); font-size: 12px; color: var(--ink-secondary); background: var(--surface-alt); padding: 1px 6px; border-radius: 4px; }
 
 /* Evening Rhythm Note */
 .rhythm-box { border-top: 1px solid var(--border); padding: 11px 13px; background: var(--surface); }
@@ -997,7 +1012,7 @@ html, body {
   background: var(--surface);
   color: var(--ink-secondary);
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
 }
 
 .step-btn:hover { border-color: var(--border-strong); }
@@ -1183,14 +1198,14 @@ html, body {
   border: 1px solid var(--border);
   background: var(--bg-soft);
   color: var(--ink-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 6px;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pop-remove-mark-btn:hover {
@@ -1455,8 +1470,8 @@ html, body {
 .fc-meaning { font-size: 15.5px; color: var(--ink); text-align: center; white-space: pre-line; line-height: 1.68; overflow-wrap: anywhere; }
 .fc-context { margin-top: 10px; font-family: var(--serif); font-style: italic; font-size: 14.5px; color: var(--ink-secondary); text-align: center; overflow-wrap: anywhere; }
 .sm2-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; max-width: 580px; margin-top: 14px; }
-.sm2-btn { padding: 12px 8px; border-radius: 11px; border: 1.5px solid var(--border); background: var(--surface); color: var(--ink); cursor: pointer; font-size: 13.5px; display: flex; flex-direction: column; align-items: center; gap: 3px; transition: all 0.16s ease; }
-.sm2-btn small { font-size: 11.5px; color: var(--ink-muted); }
+.sm2-btn { padding: 12px 8px; border-radius: 11px; border: 1.5px solid var(--border); background: var(--surface); color: var(--ink); cursor: pointer; font-size: 13.5px; display: flex; flex-direction: column; align-items: center; gap: 3px; transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease, opacity 0.16s ease, box-shadow 0.16s ease; }
+.sm2-btn small { font-size: 12px; color: var(--ink-muted); }
 .sm2-btn.sm2-hard { border-color: rgba(166, 59, 76, 0.36); }
 .sm2-btn.sm2-hard strong { color: var(--danger); }
 .sm2-btn.sm2-hard:hover { border-color: var(--danger); background: rgba(166, 59, 76, 0.09); }
@@ -2041,7 +2056,7 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  transition: all 0.18s ease;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
   white-space: nowrap;
 }
 
@@ -2070,7 +2085,7 @@ html, body {
   cursor: pointer;
   font-size: 12.5px;
   font-weight: 600;
-  transition: all 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease, opacity 0.16s ease, box-shadow 0.16s ease;
 }
 
 .stat-pill-btn:hover {
@@ -2132,7 +2147,7 @@ html, body {
 }
 
 .um-label {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink-muted);
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -2193,7 +2208,7 @@ html, body {
 }
 
 .um-pill-ok {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--accent);
   background: var(--accent-soft);
   padding: 2px 8px;
@@ -2268,7 +2283,7 @@ html, body {
   background: var(--bg);
   border: 1.5px solid var(--border);
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
 }
 
 .goal-card:hover {
@@ -2431,7 +2446,7 @@ html, body {
   border: 1px solid var(--border-strong);
   background: var(--surface);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .ctx-tip-close {
@@ -2456,7 +2471,7 @@ html, body {
   border-radius: 999px;
   background: var(--accent);
   color: #fff;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -2504,7 +2519,7 @@ html, body {
   color: var(--accent);
   border-radius: 7px;
   padding: 3px 8px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
@@ -2538,7 +2553,7 @@ html, body {
   border-radius: 999px;
   background: var(--border-strong);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
 }
 
 .tour-dot.active {
@@ -2568,7 +2583,7 @@ html, body {
   background: var(--surface);
   color: var(--ink);
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease, opacity 0.16s ease, box-shadow 0.16s ease;
 }
 
 .quick-action-btn:hover {
@@ -2616,7 +2631,7 @@ html, body {
 
 @media (min-width: 1060px) {
   .desktop-split-grid .split-pane {
-    max-height: calc(100vh - 210px);
+    max-height: calc(100dvh - 210px);
     overflow-y: auto;
     --scrollbar-thumb: var(--border-strong);
     --scrollbar-track: transparent;
@@ -2631,14 +2646,14 @@ html, body {
     align-items: stretch;
   }
   .desktop-split-grid.drill-stage-split .split-pane {
-    height: calc(100vh - 150px);
-    max-height: calc(100vh - 150px);
+    height: calc(100dvh - 150px);
+    max-height: calc(100dvh - 150px);
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 20px 24px;
   }
   .desktop-split-grid .split-col {
-    max-height: calc(100vh - 305px);
+    max-height: calc(100dvh - 305px);
     overflow-y: auto;
     --scrollbar-thumb: var(--border-strong);
     --scrollbar-track: transparent;
@@ -2686,7 +2701,7 @@ html, body {
   background: var(--surface);
   color: var(--ink);
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
 }
 
 .drill-exam-bigtab:hover {
@@ -2752,7 +2767,7 @@ html, body {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink-muted);
   margin-top: 2px;
 }
@@ -2770,7 +2785,7 @@ html, body {
   border: 1.5px solid var(--border);
   background: var(--bg);
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease, opacity 0.16s ease, box-shadow 0.16s ease;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -2812,7 +2827,7 @@ html, body {
   color: var(--ink-secondary);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;
   white-space: nowrap;
@@ -2869,7 +2884,7 @@ html, body {
 }
 
 .drill-focus-source {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink-secondary);
   padding: 2px 7px;
@@ -2943,7 +2958,7 @@ html, body {
 .study-timer-pill.is-stealth .timer-digits {
   letter-spacing: 0.02em;
   font-variant-numeric: normal;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink-muted);
 }
 
@@ -2980,7 +2995,7 @@ html, body {
 }
 
 .timer-mode-tag {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
   opacity: 0.78;
   padding-left: 2px;
@@ -2997,13 +3012,13 @@ html, body {
   border: 1px solid var(--border);
   background: transparent;
   color: var(--ink-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
 }
 
 .timer-preset-btn:hover {
@@ -3027,7 +3042,7 @@ html, body {
   border-radius: 999px;
   background: transparent;
   color: inherit;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   opacity: 0.8;
   transition: background 0.15s ease, opacity 0.15s ease;
@@ -3056,7 +3071,7 @@ html, body {
   border: 1px solid var(--border);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.01em;
 }
@@ -3068,7 +3083,7 @@ html, body {
   gap: 4px;
   padding: 2px 9px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -3114,7 +3129,7 @@ html, body {
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
 }
 
 .drill-annotate-toggle:hover {
@@ -3177,7 +3192,7 @@ html, body {
   border: 1px solid var(--border);
   background: transparent;
   color: var(--accent);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   padding: 2px 8px;
   border-radius: 999px;
@@ -3299,7 +3314,7 @@ html, body {
   border: none;
   background: transparent;
   color: var(--ink-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
   padding: 2px 6px;
   border-radius: 6px;
@@ -3352,11 +3367,11 @@ html, body {
   border: 1px solid var(--border-strong);
   background: var(--bg-soft);
   color: var(--accent);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
 }
 
 .ai-q-explain-btn:hover:not(:disabled) {
@@ -3390,7 +3405,7 @@ html, body {
 }
 
 .ai-q-label {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--accent);
 }
@@ -3427,7 +3442,7 @@ html, body {
   background: var(--bg-soft);
   border: 1px solid var(--border);
   color: var(--ink-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -3467,7 +3482,7 @@ html, body {
   border: 1px solid var(--border);
   background: var(--bg-soft);
   color: var(--ink);
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
@@ -3484,7 +3499,7 @@ html, body {
 }
 
 .pop-cognate-pos {
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--ink-muted);
 }
 
@@ -3501,7 +3516,7 @@ html, body {
   background: var(--warm-soft);
   border: 1px solid var(--warm);
   color: var(--warm);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -3525,7 +3540,7 @@ html, body {
   border-radius: 999px;
   background: var(--bg-soft);
   border: 1px solid var(--border);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink-secondary);
 }
 
@@ -3657,7 +3672,7 @@ html, body {
   border-radius: 999px;
   background: var(--warm);
   color: #fff;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
   margin-left: 4px;
@@ -3710,7 +3725,7 @@ html, body {
   border: 1px solid var(--border-strong);
   background: var(--bg-soft);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink);
 }
 
@@ -3772,7 +3787,7 @@ html, body {
   margin-top: 8px;
   word-break: break-all;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .mobile-qr-stage {
@@ -3829,7 +3844,7 @@ html, body {
   .nav-due-dot {
     min-width: 15px;
     height: 15px;
-    font-size: 10px;
+    font-size: 12px;
     padding: 0 3px;
     margin-left: 2px;
   }
@@ -3954,7 +3969,7 @@ html, body {
   font-size: calc(var(--reader-font-size, 17px) - 2.5px);
   line-height: 1.55;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
 }
 
 .drill-opt-btn:hover {
@@ -4047,7 +4062,7 @@ html, body {
     position: fixed;
     left: -100%;
     top: 0;
-    height: 100vh;
+    height: 100dvh;
     width: min(86vw, 330px);
     z-index: 50;
     opacity: 1 !important;
@@ -4098,12 +4113,12 @@ html, body {
   }
   .center-nav-pill::-webkit-scrollbar { display: none; }
   .center-nav-pill .btn-icon { display: none; }
-  .nav-pill-item { padding: 5px 5px; font-size: 11px; gap: 0; flex-shrink: 0; }
-  .topbar-actions, .right-min-actions { gap: 3px; flex-shrink: 0; }
+  .nav-pill-item { padding: 5px 3px; font-size: 11px; gap: 0; flex-shrink: 0; }
+  .topbar-actions, .right-min-actions { gap: 2px; flex-shrink: 0; }
   .topbar-actions .btn { padding: 5px 7px; font-size: 12px; }
-  .icon-btn { width: 28px; height: 28px; font-size: 13px; border-radius: 7px; }
+  .icon-btn { width: 26px; height: 26px; font-size: 12.5px; border-radius: 7px; }
   .help-menu-btn { font-size: 14px; }
-  .brand-mark { width: 26px; height: 26px; font-size: 11px; border-radius: 7px; }
+  .brand-mark { width: 26px; height: 26px; font-size: 12px; border-radius: 7px; }
   .welcome-card { width: min(94vw, 660px); max-width: 660px; padding: 20px 16px 16px; }
   .welcome-title { font-size: 19px; }
   .goal-card { padding: 11px 12px; gap: 10px; }
@@ -4180,7 +4195,7 @@ html, body {
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   user-select: none;
   -webkit-user-select: none;
@@ -4246,7 +4261,7 @@ html, body {
 }
 .hl-tray-sub {
   font-weight: 400;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink-muted);
   margin-left: 6px;
 }
@@ -4292,7 +4307,7 @@ html, body {
   color: var(--accent);
 }
 .hl-chip-zh {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4313,11 +4328,11 @@ html, body {
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--ink-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   text-align: center;
-  transition: all 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.14s ease, opacity 0.14s ease, box-shadow 0.14s ease;
 }
 .mat-pill:hover {
   border-color: var(--accent);
@@ -4396,7 +4411,7 @@ html, body {
 }
 .font-slider-edge {
   font-family: var(--serif);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--ink-muted);
   user-select: none;
@@ -4436,7 +4451,7 @@ html, body {
   width: auto;
 }
 .font-slider-val {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--accent);
   min-width: 30px;
@@ -4764,7 +4779,7 @@ html, body {
   }
 }
 .shadow-mini-label {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--accent);
   margin-bottom: 4px;
@@ -5042,7 +5057,7 @@ body.book-reading-immersive .workspace {
   flex-direction: column;
   background: var(--bg);
   color: var(--ink);
-  height: 100vh;
+  height: 100dvh;
   height: 100dvh;
   overflow: hidden;
 }
@@ -5055,7 +5070,7 @@ body.book-reading-immersive .workspace {
   justify-content: space-between;
   gap: 12px;
   padding: 0 20px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink-muted);
   user-select: none;
   -webkit-user-select: none;
@@ -5285,7 +5300,7 @@ body.book-reading-immersive .workspace {
 }
 
 .book-hud-chname {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -5445,7 +5460,7 @@ body.book-reading-immersive .workspace {
   border: 1px solid transparent;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -5592,5 +5607,165 @@ body.book-reading-immersive .workspace {
   }
   .book-appear-row {
     flex-wrap: wrap;
+  }
+}
+
+/* ==========================================================================
+   Modern Web Polish, Paper Gap Strip, Speaking Audio Replay & A11y Hygiene
+   ========================================================================== */
+
+html {
+  scrollbar-gutter: stable;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Long repeating list rendering acceleration */
+.passage-item,
+.lib-card-row,
+.completion-row,
+.book-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
+
+/* Paper reading gap-dot completion strip inside drill catalog groups */
+.paper-gap-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 2px 8px;
+}
+
+.paper-gap-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.paper-gap-dot .gap-sym {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.paper-gap-dot.is-done {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.paper-gap-dot.is-ready {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.paper-gap-dot.is-ready:hover,
+.paper-gap-dot.is-done:hover {
+  border-color: var(--accent);
+}
+
+.paper-gap-dot.is-missing {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: transparent;
+  color: var(--ink-muted);
+}
+
+.paper-gap-dot.is-missing:hover {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Daily Listening single-sentence loop active pill + desktop shortcut hint */
+#listenLoopToggle.active-loop {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.listen-kbd-hint {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  font-size: 12px;
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.listen-kbd-hint kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-alt);
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 900px) {
+  .listen-kbd-hint,
+  .cards-kbd-hint {
+    display: none !important;
+  }
+}
+
+/* IELTS Speaking self-recording inline playback bar */
+.sp-audio-replay-box {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.sp-audio-tag {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.sp-inline-audio {
+  height: 30px;
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

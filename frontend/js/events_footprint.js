@@ -206,12 +206,32 @@ function bindEvents() {
       ensurePassageAudioBundle({ autoplayFull: false });
     });
   }
+  if ($("#listenLoopToggle")) {
+    $("#listenLoopToggle").addEventListener("click", () => {
+      state.listenLoopEnabled = !state.listenLoopEnabled;
+      const btn = $("#listenLoopToggle");
+      btn.classList.toggle("active-loop", state.listenLoopEnabled);
+      btn.setAttribute("aria-pressed", state.listenLoopEnabled ? "true" : "false");
+      btn.textContent = state.listenLoopEnabled ? "🔁 单句循环：开" : "🔁 单句循环";
+      if (!state.listenLoopEnabled && state.listenLoopTimerId) {
+        clearTimeout(state.listenLoopTimerId);
+        state.listenLoopTimerId = null;
+      }
+      showToast(state.listenLoopEnabled ? "🔁 已开启单句循环复读（点击任意单句即可循环）" : "已关闭单句循环复读");
+    });
+  }
   const pAudioEl = $("#passageAudio");
   if (pAudioEl) {
     pAudioEl.addEventListener("timeupdate", () => {
       const t = pAudioEl.currentTime;
       if (state.activeSegmentStopAt !== null && t >= state.activeSegmentStopAt - 0.03) {
+        if (state.listenLoopEnabled && state.activeSegmentStart !== null) {
+          pAudioEl.currentTime = state.activeSegmentStart;
+          if (pAudioEl.paused) pAudioEl.play().catch(() => {});
+          return;
+        }
         pAudioEl.pause();
+        state.activeSegmentStart = null;
         state.activeSegmentStopAt = null;
         $$(".listen-card.playing").forEach((el) => el.classList.remove("playing"));
         return;
@@ -689,20 +709,108 @@ function bindEvents() {
     });
   }
   document.addEventListener("keydown", (e) => {
-    if (!state.cardsStudioOpen) return;
-    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
-    if (!state.cards.length) return;
-    const card = state.cards[state.activeCardIdx];
-    if (e.code === "Space") {
-      e.preventDefault();
-      state.cardFlipped = !state.cardFlipped;
-      renderFlashcardStage();
-    } else if (e.key === "r" || e.key === "R") {
-      e.preventDefault();
-      speakText(card.front);
-    } else if (state.cardFlipped && ["1", "2", "3"].includes(e.key)) {
-      const map = { 1: 1, 2: 3, 3: 5 };
-      submitCardReview(card.id, map[e.key]);
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "Escape") {
+      const openModals = Array.from($$(".modal-backdrop:not(.hidden)"));
+      if (openModals.length) {
+        openModals[openModals.length - 1].classList.add("hidden");
+        return;
+      }
+      return;
+    }
+    const activeEl = document.activeElement;
+    if (
+      activeEl &&
+      (["INPUT", "TEXTAREA", "SELECT"].includes(activeEl.tagName) || activeEl.isContentEditable)
+    ) {
+      return;
+    }
+    if (document.querySelector(".modal-backdrop:not(.hidden)")) return;
+
+    // 1. Cards Studio shortcuts: Space flip, A/R speak, 1/2/3 SM-2 rating
+    if (state.cardsStudioOpen) {
+      if (!state.cards.length) return;
+      const card = state.cards[state.activeCardIdx];
+      if (!card) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        state.cardFlipped = !state.cardFlipped;
+        renderFlashcardStage();
+      } else if (e.key === "r" || e.key === "R" || e.key === "a" || e.key === "A") {
+        e.preventDefault();
+        speakText(card.front);
+      } else if (state.cardFlipped && ["1", "2", "3"].includes(e.key)) {
+        e.preventDefault();
+        const map = { 1: 1, 2: 3, 3: 5 };
+        submitCardReview(card.id, map[e.key]);
+      }
+      return;
+    }
+
+    // 2. Daily Listen shortcuts: Space play/pause, Left/Right +-3s, R replay current sentence, L toggle loop
+    if (!state.examStudioOpen && !state.booksViewOpen && state.activeStep === "listen") {
+      const pAudio = $("#passageAudio");
+      const gAudio = $("#globalAudio");
+      const liveAudio =
+        pAudio && !pAudio.classList.contains("hidden") && pAudio.src
+          ? pAudio
+          : gAudio && gAudio.src
+            ? gAudio
+            : null;
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (liveAudio) {
+          if (liveAudio.paused) liveAudio.play().catch(() => {});
+          else liveAudio.pause();
+        } else {
+          $("#playFullBtn")?.click();
+        }
+      } else if (e.key === "ArrowLeft" && liveAudio && Number.isFinite(liveAudio.currentTime)) {
+        e.preventDefault();
+        liveAudio.currentTime = Math.max(0, liveAudio.currentTime - 3);
+      } else if (e.key === "ArrowRight" && liveAudio && Number.isFinite(liveAudio.currentTime)) {
+        e.preventDefault();
+        const dur = Number.isFinite(liveAudio.duration) ? liveAudio.duration : liveAudio.currentTime + 3;
+        liveAudio.currentTime = Math.min(dur, liveAudio.currentTime + 3);
+      } else if (e.key === "r" || e.key === "R") {
+        e.preventDefault();
+        const idx = state.lastListenSentenceIdx || 0;
+        const p = state.currentPassage;
+        if (!p || !p.sentences?.[idx]) return;
+        const bundle = state.passageAudioCache[getCurrentPassageAudioKey()];
+        if (bundle && bundle.segments?.[idx]) {
+          playPassageSegment(bundle, idx);
+        } else {
+          speakText(p.sentences[idx].text, idx);
+        }
+      } else if (e.key === "l" || e.key === "L") {
+        e.preventDefault();
+        $("#listenLoopToggle")?.click();
+      }
+      return;
+    }
+
+    // 3. Exam Listening Drill shortcuts: Space play/pause, Left/Right +-3s
+    if (state.examStudioOpen && state.examMode === "exam_drill" && state.drill.activeId) {
+      const drill = state.drill.sets.find((d) => d.id === state.drill.activeId);
+      if (!drill || drill.skill !== "listening") return;
+      const dAudio = $("#drillAudioPlayer");
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (dAudio && !dAudio.classList.contains("hidden") && dAudio.src) {
+          if (dAudio.paused) dAudio.play().catch(() => {});
+          else dAudio.pause();
+        } else {
+          $("#drillPlayAudioBtn")?.click();
+        }
+      } else if (e.key === "ArrowLeft" && dAudio && dAudio.src && Number.isFinite(dAudio.currentTime)) {
+        e.preventDefault();
+        dAudio.currentTime = Math.max(0, dAudio.currentTime - 3);
+      } else if (e.key === "ArrowRight" && dAudio && dAudio.src && Number.isFinite(dAudio.currentTime)) {
+        e.preventDefault();
+        const dur = Number.isFinite(dAudio.duration) ? dAudio.duration : dAudio.currentTime + 3;
+        dAudio.currentTime = Math.min(dur, dAudio.currentTime + 3);
+      }
     }
   });
 
@@ -850,7 +958,7 @@ function bindEvents() {
   });
 
   $("#sendSpeakingTurnBtn").addEventListener("click", async () => {
-    stopSpeakingRecording();
+    await stopSpeakingRecordingAsync();
     const sp = state.speaking;
     if (!sp.active) {
       showToast("请先点击上方「开启模拟考场」");

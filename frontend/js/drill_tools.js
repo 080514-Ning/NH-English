@@ -534,12 +534,10 @@ function applyDrillAnnotationsToScope(drillId, scopeEl) {
   // and underlining its sentence coexist cleanly without overwriting each other.
   const underlines = list
     .filter((m) => m.kind !== "circle")
-    .slice()
-    .sort((a, b) => b.start - a.start);
+    .toSorted((a, b) => b.start - a.start);
   const circles = list
     .filter((m) => m.kind === "circle")
-    .slice()
-    .sort((a, b) => b.start - a.start);
+    .toSorted((a, b) => b.start - a.start);
   underlines.forEach((m) => wrapOffsetSpanInScope(scopeEl, m));
   circles.forEach((m) => wrapOffsetSpanInScope(scopeEl, m));
 }
@@ -683,7 +681,7 @@ function renderDrillCircledTray(item) {
   const circled = allMarks.filter((m) => m.kind === "circle");
   if (!state.drill.submitted || !circled.length) {
     tray.classList.add("hidden");
-    tray.innerHTML = "";
+    tray.replaceChildren();
     return;
   }
   // Deduplicate circled words (case-insensitive) preserving order
@@ -1217,7 +1215,7 @@ function renderDrillMistakeBook(allDrillCompletions) {
   state.drill.mistakeBook = mistakes;
   if (!mistakes.length) {
     box.classList.add("hidden");
-    box.innerHTML = "";
+    box.replaceChildren();
     return;
   }
   const weakChips = Object.entries(weakCounts)
@@ -1352,7 +1350,7 @@ function renderExamPromptChart(spec) {
   if (!box) return;
   if (!spec || typeof spec !== "object" || !Array.isArray(spec.labels) || !spec.labels.length || !Array.isArray(spec.series) || !spec.series.length) {
     box.classList.add("hidden");
-    box.innerHTML = "";
+    box.replaceChildren();
     return;
   }
 
@@ -1368,7 +1366,7 @@ function renderExamPromptChart(spec) {
     }));
   if (!series.length) {
     box.classList.add("hidden");
-    box.innerHTML = "";
+    box.replaceChildren();
     return;
   }
 

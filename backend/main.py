@@ -1984,6 +1984,21 @@ def serve_mobile_cards():
     )
 
 
+@app.get("/sw.js")
+def serve_service_worker():
+    sw_path = FRONTEND_DIR / "sw.js"
+    if not sw_path.exists():
+        raise HTTPException(status_code=404, detail="Service worker not found")
+    return FileResponse(
+        str(sw_path),
+        media_type="application/javascript",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Service-Worker-Allowed": "/",
+        },
+    )
+
+
 if __name__ == "__main__":
     import uvicorn
 

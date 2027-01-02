@@ -55,6 +55,17 @@ class TestApiSmoke(unittest.TestCase):
         self.assertEqual(r_js.status_code, 200)
         self.assertIn("no-cache", r_js.headers.get("cache-control", "").lower())
 
+        r_sw = self.client.get("/sw.js")
+        self.assertEqual(r_sw.status_code, 200)
+        self.assertEqual(r_sw.headers.get("service-worker-allowed"), "/")
+        self.assertIn("no-cache", r_sw.headers.get("cache-control", "").lower())
+
+        conn = db.get_conn()
+        idxs = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
+        conn.close()
+        self.assertIn("idx_cards_space_review", idxs)
+        self.assertIn("idx_completions_space_mod_id", idxs)
+
         r_comp = self.client.post(
             "/api/completions",
             headers={"X-User-Space": "nh_ci"},

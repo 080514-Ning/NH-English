@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#3d2459" />
+  <meta name="color-scheme" content="light dark" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="NH 随身词卡" />
@@ -13,12 +14,19 @@
   <title>NH English · 随身离线刷卡</title>
   <script>
     (function () {
-      var t = localStorage.getItem("nh_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "ink" : "paper");
-      document.documentElement.setAttribute("data-theme", t === "ink" ? "ink" : "paper");
+      try {
+        var stored = localStorage.getItem("nh_theme");
+        var t = stored || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "ink" : "paper");
+        var isDark = t === "ink";
+        document.documentElement.setAttribute("data-theme", isDark ? "ink" : "paper");
+        var metaCs = document.querySelector('meta[name="color-scheme"]');
+        if (metaCs) metaCs.content = stored ? (isDark ? "dark" : "light") : "light dark";
+      } catch (e) {}
     })();
   </script>
   <style>
     :root {
+      color-scheme: light dark;
       --bg: #f6f4ef;
       --surface: #ffffff;
       --surface-alt: #f0ece3;
@@ -33,7 +41,11 @@
       --serif: Georgia, "Times New Roman", "Songti SC", serif;
       --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
     }
+    [data-theme="paper"] {
+      color-scheme: light;
+    }
     [data-theme="ink"] {
+      color-scheme: dark;
       --bg: #141319;
       --surface: #1e1c26;
       --surface-alt: #282534;
@@ -631,7 +643,12 @@
       const cur = document.documentElement.getAttribute("data-theme") === "ink" ? "paper" : "ink";
       document.documentElement.setAttribute("data-theme", cur);
       localStorage.setItem("nh_theme", cur);
+      const metaCs = document.querySelector('meta[name="color-scheme"]');
+      if (metaCs) metaCs.content = cur === "ink" ? "dark" : "light";
     };
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
     $("#openCodeBtn").onclick = () => {
       $("#codeInput").value = syncCode;
       $("#codeModal").classList.remove("hidden");

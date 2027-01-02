@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#3d2459" />
+  <meta name="color-scheme" content="light dark" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="NH English" />
@@ -13,13 +14,19 @@
   <title>NH English · 六级 / 雅思 / 学术英语</title>
   <script>
     (function(){
-      var t = localStorage.getItem("nh_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "ink" : "paper");
-      var p = localStorage.getItem("nh_palette") || "forest";
-      document.documentElement.setAttribute("data-theme", t === "ink" ? "ink" : "paper");
-      document.documentElement.setAttribute("data-palette", p);
+      try {
+        var stored = localStorage.getItem("nh_theme");
+        var t = stored || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "ink" : "paper");
+        var p = localStorage.getItem("nh_palette") || "forest";
+        var isDark = t === "ink";
+        document.documentElement.setAttribute("data-theme", isDark ? "ink" : "paper");
+        document.documentElement.setAttribute("data-palette", p);
+        var metaCs = document.querySelector('meta[name="color-scheme"]');
+        if (metaCs) metaCs.content = stored ? (isDark ? "dark" : "light") : "light dark";
+      } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261230v46" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230v47" />
 </head>
 <body>
   <!-- Top Quiet Header: 3 Parallel Core Modules (Reading / Exam / Cards) + AI Discover -->
@@ -289,6 +296,7 @@
               <input type="checkbox" id="shadowAiScoreToggle" checked />
               <span>🎙 跟读 AI 简评</span>
             </label>
+            <button type="button" class="btn btn-xs btn-subtle" id="listenLoopToggle" aria-pressed="false" title="开启后单句播放完毕将自动循环复读（快捷键 L）">🔁 单句循环</button>
             <button class="btn btn-xs btn-subtle hidden" id="resetBlindBtn">↺ 恢复盲听</button>
             <button class="btn btn-xs btn-subtle hidden" id="checkClozeBtn">核对挖空</button>
             <div id="listenFontSliderWrap" class="font-slider-inline hidden" title="调整精听原文与释义字号">
@@ -300,6 +308,9 @@
           </div>
           <audio id="globalAudio" class="hidden"></audio>
           <div class="audio-status hidden" id="audioStatus" role="status" aria-live="polite"></div>
+          <div class="listen-kbd-hint hide-md">
+            快捷键：<kbd>Space</kbd> 播放/暂停 · <kbd>←</kbd>/<kbd>→</kbd> ±3秒 · <kbd>R</kbd> 重听本句 · <kbd>L</kbd> 单句循环
+          </div>
         </div>
 
         <div id="listenSentenceList" class="sentence-stack"></div>
@@ -396,7 +407,7 @@
       <!-- DEDICATED VIEW: Standalone Flashcard Review & Mobile Sync Center -->
       <section class="cards-studio-view hidden" id="cardsStudioView">
         <div class="exam-studio-head exam-studio-head-min cards-studio-head">
-          <h2 class="hero-title">🗂 卡片复习与随身词库</h2>
+          <h2 class="hero-title">卡片复习与随身词库</h2>
           <div class="cards-head-actions">
             <button class="btn btn-primary" id="openMobileSyncBtn">📱 同步扫码</button>
             <button class="btn btn-subtle" id="openNewCardBtn">＋ 建卡</button>
@@ -439,7 +450,7 @@
               </div>
             </details>
             <div class="cards-kbd-hint hide-md">
-              快捷键：<kbd>Space</kbd> 翻面 · <kbd>R</kbd> 朗读 · <kbd>1</kbd> 困难 / <kbd>2</kbd> 模糊 / <kbd>3</kbd> 轻松
+              快捷键：<kbd>Space</kbd> 翻面 · <kbd>A</kbd>/<kbd>R</kbd> 朗读 · <kbd>1</kbd> 困难 / <kbd>2</kbd> 模糊 / <kbd>3</kbd> 轻松
             </div>
           </div>
 
@@ -1048,7 +1059,7 @@
   <div class="modal-backdrop hidden" id="importModal">
     <div class="modal-card modal-lg">
       <div class="modal-head">
-        <h3>✦ AI 话题自动寻源 &amp; 素材导入</h3>
+        <h3>AI 话题自动寻源 &amp; 素材导入</h3>
         <button class="icon-btn close-modal" data-close="importModal">✕</button>
       </div>
       <div class="modal-body">
@@ -1393,7 +1404,7 @@
             <p><strong>对应提分：</strong>背完就忘、写作时想不起高级词。只复习你亲手在精读划词、原著阅读和写作批改中挑出的高价值表达，带原句语境按 <strong>SM-2 遗忘曲线</strong> 调度，支持手机端 <code>/m</code> 离线刷卡与书房口令跨端双向同步。</p>
           </div>
           <div class="guide-item">
-            <h4>📖 英文原著书馆 → 沉浸长篇阅读与语感内化</h4>
+            <h4>英文原著书馆 → 沉浸长篇阅读与语感内化</h4>
             <p><strong>对应提分：</strong>突破长篇英文阅读耐心与地道语感瓶颈。支持检索 Standard Ebooks / Open Access 公版名著或上传本地 <code>.epub / .txt</code>，按章懒加载与末尾 10% 静默预拉；手机与电脑均支持上下滑动 / 左右翻页双模式，正文直接无缝划词入 SM-2 词卡。</p>
           </div>
         </section>
@@ -1471,7 +1482,7 @@
   <div class="modal-backdrop hidden" id="spaceModal">
     <div class="modal-card modal-sm">
       <div class="modal-head">
-        <h3>👤 我的书房号（独立隔离 &amp; 跨端同步）</h3>
+        <h3>我的书房号（独立隔离 &amp; 跨端同步）</h3>
         <button class="icon-btn close-modal" data-close="spaceModal">✕</button>
       </div>
       <div class="modal-body">
@@ -1549,7 +1560,7 @@
   <div class="modal-backdrop hidden" id="mobileSyncModal">
     <div class="modal-card modal-lg">
       <div class="modal-head">
-        <h3>📱 跨端全量同步 · 同书房号双向合并</h3>
+        <h3>跨端全量同步 · 同书房号双向合并</h3>
         <button class="icon-btn close-modal" data-close="mobileSyncModal">✕</button>
       </div>
       <div class="modal-body">
@@ -1628,7 +1639,7 @@
   <div class="modal-backdrop hidden" id="localExeModal">
     <div class="modal-card modal-md">
       <div class="modal-head">
-        <h3>💻 下载 Windows 本地免安装版 (EXE)</h3>
+        <h3>下载 Windows 本地免安装版 (EXE)</h3>
         <button type="button" class="icon-btn close-modal" data-close="localExeModal" aria-label="关闭下载说明">✕</button>
       </div>
       <div class="modal-body">
@@ -1676,7 +1687,7 @@
     <div class="modal-card modal-lg">
       <div class="modal-head">
         <div>
-          <h3 style="margin:0;">📜 学习完成记录与重做足迹</h3>
+          <h3 style="margin:0;">学习完成记录与重做足迹</h3>
           <p class="hint-note" style="margin:3px 0 0;">随时回顾已读透的文章与完成过的刷题/写译记录，并可一键重温或清空重做</p>
         </div>
         <button type="button" class="icon-btn close-modal" data-close="completionHistoryModal" aria-label="关闭完成记录">✕</button>
@@ -1703,7 +1714,7 @@
     <div class="modal-card modal-lg">
       <div class="modal-head">
         <div>
-          <h3 style="margin:0;">🎯 考场错题本 · 定向二刷</h3>
+          <h3 style="margin:0;">考场错题本 · 定向二刷</h3>
           <p class="hint-note" style="margin:3px 0 0;">仅抽取你最近一次作答中做错的题目，重新选对即自动攻克移出</p>
         </div>
         <button type="button" class="icon-btn close-modal" data-close="mistakeBookModal" aria-label="关闭错题本">✕</button>
@@ -1717,13 +1728,13 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/static/js/core.js?v=20261230v46"></script>
-  <script src="/static/js/daily.js?v=20261230v46"></script>
-  <script src="/static/js/cards_sync.js?v=20261230v46"></script>
-  <script src="/static/js/exam.js?v=20261230v46"></script>
-  <script src="/static/js/events_footprint.js?v=20261230v46"></script>
-  <script src="/static/js/books.js?v=20261230v46"></script>
-  <script src="/static/js/drill_tools.js?v=20261230v46"></script>
-  <script src="/static/app.js?v=20261230v46"></script>
+  <script src="/static/js/core.js?v=20261230v47"></script>
+  <script src="/static/js/daily.js?v=20261230v47"></script>
+  <script src="/static/js/cards_sync.js?v=20261230v47"></script>
+  <script src="/static/js/exam.js?v=20261230v47"></script>
+  <script src="/static/js/events_footprint.js?v=20261230v47"></script>
+  <script src="/static/js/books.js?v=20261230v47"></script>
+  <script src="/static/js/drill_tools.js?v=20261230v47"></script>
+  <script src="/static/app.js?v=20261230v47"></script>
 </body>
 </html>

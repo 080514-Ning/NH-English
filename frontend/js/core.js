@@ -124,7 +124,11 @@ const state = {
   voice: "en-GB-LibbyNeural",
   passageAudioCache: {},
   activePassageBundleKey: "",
+  activeSegmentStart: null,
   activeSegmentStopAt: null,
+  listenLoopEnabled: false,
+  lastListenSentenceIdx: 0,
+  listenLoopTimerId: null,
   listenRevealedQStems: new Set(),
   listenQAnswers: {},
   listenQSubmitted: false,
@@ -454,6 +458,14 @@ function applyReaderFontSize(px, save = false) {
 /* ==================== Bootstrap & Layout ==================== */
 
 async function init() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+  window.addEventListener("storage", (e) => {
+    if (e.key === "nh_theme" && (e.newValue === "ink" || e.newValue === "paper")) {
+      applyTheme(e.newValue, false);
+    }
+  });
   try {
     updateSpaceUi();
     applyReaderFontSize(state.readerFontSize, false);
@@ -544,7 +556,11 @@ function setMobileDrawer(open) {
 function applyTheme(theme, persist = true) {
   const t = theme === "ink" ? "ink" : "paper";
   document.documentElement.setAttribute("data-theme", t);
-  localStorage.setItem("nh_theme", t);
+  const metaCs = document.querySelector('meta[name="color-scheme"]');
+  if (metaCs) metaCs.content = t === "ink" ? "dark" : "light";
+  try {
+    localStorage.setItem("nh_theme", t);
+  } catch (_) {}
   if (typeof applyDrillMarkColors === "function") {
     applyDrillMarkColors(state.markUnderlineColor, state.markCircleColor, false);
   }

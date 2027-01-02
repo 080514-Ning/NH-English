@@ -332,6 +332,20 @@ def init_db() -> None:
         """
     )
 
+    # Composite indexes for fast multi-space queries as library/cards/history grow
+    for idx_sql in (
+        "CREATE INDEX IF NOT EXISTS idx_cards_space_review ON cards (user_space, next_review)",
+        "CREATE INDEX IF NOT EXISTS idx_cards_space_tag ON cards (user_space, tag)",
+        "CREATE INDEX IF NOT EXISTS idx_passages_space_custom ON passages (user_space, is_custom)",
+        "CREATE INDEX IF NOT EXISTS idx_progress_space_mastered ON study_progress_v2 (user_space, mastered)",
+        "CREATE INDEX IF NOT EXISTS idx_completions_space_mod_id ON completion_records (user_space, module, id DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_exam_prac_space_mode_id ON exam_practice_records (user_space, mode, id DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_custom_drills_space_exam ON exam_custom_drills (user_space, exam)",
+        "CREATE INDEX IF NOT EXISTS idx_custom_prompts_space_mode ON exam_custom_prompts (user_space, mode)",
+        "CREATE INDEX IF NOT EXISTS idx_user_books_space_upd ON user_books (user_space, updated_at DESC)",
+    ):
+        cur.execute(idx_sql)
+
     for key, value in DEFAULT_SETTINGS.items():
         cur.execute(
             "INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)",

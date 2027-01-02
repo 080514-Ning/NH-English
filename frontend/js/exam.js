@@ -514,6 +514,39 @@ function pickNextMissingSectionForPaper(groupItems, exam) {
   return candidates.find((c) => !hasSec(c)) || candidates[0];
 }
 
+function getPaperReadingSlots(exam) {
+  if (exam === "ielts") {
+    return [
+      { key: "p1", label: "P1", section: "Passage 1 · 事实科普阅读", level: 2, match: (d) => d.skill === "reading" && /passage\s*1/i.test(d.section_code || "") },
+      { key: "p2", label: "P2", section: "Passage 2 · 跨学科研究阅读", level: 3, match: (d) => d.skill === "reading" && /passage\s*2/i.test(d.section_code || "") },
+      { key: "p3", label: "P3", section: "Passage 3 · 深度学术思辨", level: 4, match: (d) => d.skill === "reading" && /passage\s*3/i.test(d.section_code || "") },
+    ];
+  }
+  return [
+    { key: "sec_a", label: "选词", section: "Section A · 短文选词（15选10）", level: 3, match: (d) => d.skill === "reading" && (d.drill_type === "banked_cloze" || /section\s*a|选词/i.test(d.section_code || "")) },
+    { key: "sec_b", label: "匹配", section: "Section B · 段落匹配（长篇阅读）", level: 3, match: (d) => d.skill === "reading" && (d.drill_type === "para_matching" || /section\s*b|段落匹配/i.test(d.section_code || "")) },
+    { key: "p1", label: "P1", section: "Section C · 仔细阅读 Passage 1", level: 3, match: (d) => d.skill === "reading" && /passage\s*1/i.test(d.section_code || "") },
+    { key: "p2", label: "P2", section: "Section C · 仔细阅读 Passage 2", level: 4, match: (d) => d.skill === "reading" && /passage\s*2/i.test(d.section_code || "") },
+  ];
+}
+
+function renderPaperGapStripHtml(groupName, groupItems, exam) {
+  if (!isRealPaperGroupName(groupName)) return "";
+  const slots = getPaperReadingSlots(exam);
+  const allExamItems = state.drill.sets.filter((d) => d.exam === exam && (d.year_group || "专项套卷") === groupName);
+  const pills = slots
+    .map((slot) => {
+      const hit = allExamItems.find((d) => slot.match(d)) || groupItems.find((d) => slot.match(d));
+      if (hit) {
+        const isDone = Boolean(state.drill.historyById?.[hit.id]);
+        return `<button type="button" class="paper-gap-dot ${isDone ? "is-done" : "is-ready"}" data-gap-open="${esc(hit.id)}" title="${isDone ? "已完成，点击直接打开再刷" : "已收录，点击直接开刷"}"><span class="gap-sym">${isDone ? "✓" : "●"}</span>${esc(slot.label)}</button>`;
+      }
+      return `<button type="button" class="paper-gap-dot is-missing" data-gap-paper="${esc(groupName)}" data-gap-sec="${esc(slot.section)}" data-gap-lvl="${slot.level}" title="本卷尚未收录「${esc(slot.section)}」，点击一键联网搜真题入库"><span class="gap-sym">○</span>${esc(slot.label)}</button>`;
+    })
+    .join("");
+  return `<div class="paper-gap-strip" aria-label="本卷阅读题型完整度">${pills}</div>`;
+}
+
 function renderDrillCatalog() {
   const el = $("#drillSetCatalog");
   if (!el) return;
@@ -540,10 +573,12 @@ function renderDrillCatalog() {
     g.items.sort((a, b) => getDrillSectionOrder(a) - getDrillSectionOrder(b));
   });
 
+  const activeExam = state.drill.examFilter || "cet6";
   el.innerHTML = groups
     .map(
       (g) => {
         const canFetchMore = isRealPaperGroupName(g.name);
+        const gapStripHtml = renderPaperGapStripHtml(g.name, g.items, activeExam);
         return `
       <div class="drill-group-block">
         <div class="drill-group-head">
@@ -557,6 +592,7 @@ function renderDrillCatalog() {
             <span class="label-muted">${g.items.length} 篇</span>
           </span>
         </div>
+        ${gapStripHtml}
         ${g.items
           .map((d) => {
             const rank = d.difficulty_rank || 3;
@@ -642,6 +678,30 @@ function renderDrillCatalog() {
       }
       const secLabel = secSel?.selectedOptions?.[0]?.textContent || "其他题型";
       showToast(`📌 已锁定「${paperName}」，已预选：${secLabel}，点「🌐 搜真题入库」即可获取`);
+    });
+  });
+
+  $$(".paper-gap-dot[data-gap-open]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      selectDrillSet(btn.dataset.gapOpen, true);
+    });
+  });
+
+  $$(".paper-gap-dot[data-gap-sec]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const paperName = btn.dataset.gapPaper || "";
+      const sec = btn.dataset.gapSec || "";
+      const lvl = Number(btn.dataset.gapLvl || 3);
+      const exam = state.drill.examFilter || "cet6";
+      state.drill.sourceMode = "web_real";
+      syncDrillSourceModeUI();
+      if ($("#drillAgentTopicInput")) {
+        $("#drillAgentTopicInput").value = paperName.replace(/\s*·\s*/g, " ");
+      }
+      if ($("#drillAgentLevel")) $("#drillAgentLevel").value = String(lvl);
+      triggerDrillAgent(btn, exam, "reading", sec, lvl);
     });
   });
 }
@@ -1063,7 +1123,7 @@ function renderActiveDrill() {
     if (showHlHint) {
       hlBar.innerHTML = `<span>✓ 已交卷 · 原文与解析可划词入卡</span>`;
     } else {
-      hlBar.innerHTML = "";
+      hlBar.replaceChildren();
     }
   }
 
@@ -1453,7 +1513,7 @@ function renderActiveDrill() {
     const drillTray = $("#drillHighlightTray");
     if (drillTray) {
       drillTray.classList.add("hidden");
-      drillTray.innerHTML = "";
+      drillTray.replaceChildren();
     }
   }
 }
@@ -1811,7 +1871,7 @@ async function loadDrillRecentHistory() {
     const recs = allRecs.slice(0, 16);
     if (!recs.length) {
       box.classList.add("hidden");
-      box.innerHTML = "";
+      box.replaceChildren();
       return;
     }
     box.classList.remove("hidden");
@@ -2018,7 +2078,7 @@ function renderExamHistoryArchive(recs) {
 
 async function loadExamHistory() {
   if (state.examMode === "exam_drill") {
-    $("#examHistoryList").innerHTML = "";
+    $("#examHistoryList").replaceChildren();
     await loadDrillRecentHistory();
     return;
   }
@@ -2105,7 +2165,14 @@ function renderSpeakingFeed() {
             <span>${metaStr}</span>
           </div>
           <div class="sp-bubble-text">${esc(item.text)}</div>
-          ${item.audioUrl ? `<audio controls src="${item.audioUrl}" style="height:30px;margin-top:8px;width:100%;max-width:300px;"></audio>` : ""}
+          ${
+            item.audioUrl
+              ? `<div class="sp-audio-replay-box">
+                  <span class="sp-audio-tag">🎙 我的录音回放</span>
+                  <audio controls preload="metadata" src="${item.audioUrl}" class="sp-inline-audio"></audio>
+                 </div>`
+              : ""
+          }
         </div>`;
     })
     .join("");
@@ -2164,9 +2231,14 @@ function stopSpeakingRecording() {
     sp.recognition = null;
   }
   if (sp.mediaRecorder && sp.mediaRecorder.state !== "inactive") {
+    const deferred = Promise.withResolvers();
+    sp._stopPromise = deferred.promise;
+    sp._resolveStop = deferred.resolve;
     try {
       sp.mediaRecorder.stop();
-    } catch (_) {}
+    } catch (_) {
+      sp._resolveStop?.();
+    }
   }
 
   $("#speakingMicBtn").classList.remove("btn-recording");
@@ -2176,6 +2248,19 @@ function stopSpeakingRecording() {
   $("#speakingInterimLine").textContent = "";
   if (!sp.asrFallbackMode) {
     setSpeakingAsrStatus("");
+  }
+}
+
+async function stopSpeakingRecordingAsync() {
+  const sp = state.speaking;
+  stopSpeakingRecording();
+  if (sp._stopPromise) {
+    await Promise.race([
+      sp._stopPromise,
+      new Promise((resolve) => setTimeout(resolve, 650)),
+    ]);
+    sp._stopPromise = null;
+    sp._resolveStop = null;
   }
 }
 
@@ -2230,11 +2315,15 @@ async function startSpeakingRecording() {
       };
       mr.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        if (!sp.audioChunks.length) return;
+        if (!sp.audioChunks.length) {
+          if (sp._resolveStop) sp._resolveStop();
+          return;
+        }
         const blob = new Blob(sp.audioChunks, { type: sp.audioMimeType || "audio/webm" });
         sp.lastAudioUrl = URL.createObjectURL(blob);
         $("#speakingSelfAudio").src = sp.lastAudioUrl;
         $("#speakingSelfAudioWrap").classList.remove("hidden");
+        if (sp._resolveStop) sp._resolveStop();
 
         // Automatically transcribe via /api/asr when in fallback mode or if Web Speech yielded nothing
         if ((sp.asrFallbackMode || !sp.turnNativeGotText) && blob.size > 256) {
@@ -2398,17 +2487,31 @@ function renderSpeakingReport(report, titleOverride = "") {
     )
     .join("");
 
+  const candAudioUrls = (state.speaking.history || [])
+    .filter((h) => h.role === "candidate")
+    .map((h) => h.audioUrl || "");
   const upgradesHtml = (report.turn_upgrades || [])
     .map(
-      (u, idx) => `
+      (u, idx) => {
+        const turnAudio = candAudioUrls[idx] || "";
+        return `
       <div class="fix-item">
         <div style="margin-bottom:4px;"><span class="label-muted">原话：</span><span class="fix-orig">${esc(u.original)}</span></div>
+        ${
+          turnAudio
+            ? `<div class="sp-audio-replay-box" style="margin:6px 0 8px;">
+                <span class="sp-audio-tag">🎙 回听我的原声</span>
+                <audio controls preload="metadata" src="${turnAudio}" class="sp-inline-audio"></audio>
+               </div>`
+            : ""
+        }
         <div class="hint-note" style="margin-bottom:5px;">考官诊断：${esc(u.issue)}</div>
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
           <div><span class="label-muted">Band 7.5+ 地道口语：</span><span class="fix-new" style="font-family:var(--serif);">${esc(u.improved)}</span></div>
-          <button class="btn btn-xs btn-subtle sp-upgrade-speak-btn" data-uidx="${idx}">🔊 跟读</button>
+          <button class="btn btn-xs btn-subtle sp-upgrade-speak-btn" data-uidx="${idx}">🔊 跟读示范</button>
         </div>
-      </div>`
+      </div>`;
+      }
     )
     .join("");
 

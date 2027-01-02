@@ -36,7 +36,7 @@ function renderBooksShelf() {
   if (!list.length) {
     emptyEl.classList.remove("hidden");
     gridEl.classList.add("hidden");
-    gridEl.innerHTML = "";
+    gridEl.replaceChildren();
     return;
   }
 
@@ -130,7 +130,7 @@ async function searchOpenBooks(query) {
       }
       if (boxEl) {
         boxEl.classList.add("hidden");
-        boxEl.innerHTML = "";
+        boxEl.replaceChildren();
       }
       return;
     }
@@ -841,6 +841,7 @@ function bindBookLibraryEvents() {
   $("#bookSearchInput")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
+      if (e.isComposing || e.keyCode === 229) return;
       searchOpenBooks($("#bookSearchInput")?.value || "");
     }
   });
