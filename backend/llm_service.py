@@ -1967,7 +1967,7 @@ async def discover_and_build_topic_passage(
 
 
 def split_english_sentences(text: str) -> list[str]:
-    """Split multi-paragraph or dialogue English text cleanly without breaking abbreviations or decimals."""
+    """Split multi-paragraph or dialogue English text cleanly without breaking abbreviations, decimals, or closing quotes."""
     raw = str(text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if not raw:
         return []
@@ -1980,7 +1980,11 @@ def split_english_sentences(text: str) -> list[str]:
         if not compact:
             continue
         protected = abbrev_re.sub(r"\1<DOT>", compact)
-        parts = re.split(r"(?<=[.!?])(?:[\"'\u201d\u2019)\]])?\s+(?=[A-Za-z0-9\"'\u201c\u2018(\[])", protected)
+        # Preserve closing quotes/brackets inside lookbehind so re.split never swallows punctuation
+        parts = re.split(
+            r"(?:(?<=[.!?][\"'\u201d\u2019)\]])|(?<=[.!?]))\s+(?=[A-Za-z0-9\"'\u201c\u2018(\[\u4e00-\u9fff\u2014])",
+            protected,
+        )
         for p in parts:
             restored = p.replace("<DOT>", ".").strip()
             if restored:
@@ -2244,10 +2248,11 @@ async def _ai_enrich_sentences_and_meta(
     user_space: str = "default",
 ) -> tuple[dict[str, Any] | None, str]:
     """
-    Chunked parallel AI parser for imported articles & exam drills:
-    - Splits sentences into 6-sentence batches so DeepSeek / public APIs return fast & never hit
-      max_tokens truncation or 45s timeout on 10~24 sentence articles.
-    - Guarantees exact 1-to-1 sentence alignment with verbatim original English text.
+    Chunked parallel AI parser for imported articles & exam drills (no 24-sentence cutoff):
+    - Splits sentences into 5-sentence batches with bounded concurrency (Semaphore(4)) and omits tight
+      max_tokens caps so thinking/reasoning models (tju-llm / deepseek-reasoner) never truncate JSON.
+    - Aligns results by 1-based idx first, then runs an automatic recovery pass on any missing or
+      incomplete sentences so every single sentence in the article is thoroughly deconstructed.
     - Returns (enriched_dict, warning_str).
     """
     try:
@@ -2257,22 +2262,20 @@ async def _ai_enrich_sentences_and_meta(
     except RuntimeError as exc:
         return None, str(exc)
 
-    chunk_size = 6
-    chunks: list[tuple[int, list[str]]] = [
-        (i, sentences_raw[i : i + chunk_size]) for i in range(0, len(sentences_raw), chunk_size)
-    ]
+    sem = asyncio.Semaphore(4)
 
-    async def parse_sentence_chunk(start_idx: int, chunk: list[str]) -> list[dict[str, Any]]:
-        joined = "\n".join(f"{start_idx + k + 1}. {s}" for k, s in enumerate(chunk))
-        prompt = f"""你是英语精读导师（领域：{discipline_label}）。请严格为下方 {len(chunk)} 句英文逐句补充精读拆解，顺序和数量必须与原句完全一致（共 {len(chunk)} 项）。
+    async def parse_sentence_indices(indices: list[int]) -> dict[int, dict[str, Any]]:
+        joined = "\n".join(f"{idx + 1}. {sentences_raw[idx]}" for idx in indices)
+        idx_list_str = ", ".join(str(idx + 1) for idx in indices)
+        prompt = f"""你是英语精读导师（领域：{discipline_label}）。请严格为下方 {len(indices)} 句英文逐句补充精读拆解，必须覆盖全部编号 [{idx_list_str}]，严禁遗漏或合并任何一句。
 原文句子：
 {joined}
 
-严格返回合法 JSON（字符串值内部不要使用英文双引号 "）：
+严格返回合法 JSON（字符串值内部严禁使用英文双引号 "，如需引用请用单引号或「」）：
 {{
   "sentences": [
     {{
-      "idx": {start_idx + 1},
+      "idx": {indices[0] + 1},
       "zh": "自然准确的整句中文翻译",
       "core": "主干提取（主谓宾核心）",
       "grammar": "句法与从句/修饰结构简析",
@@ -2282,34 +2285,59 @@ async def _ai_enrich_sentences_and_meta(
   ]
 }}"""
         last_err: Exception | None = None
-        for attempt in range(2):
-            try:
-                parsed = await _chat_json(
-                    client,
-                    model,
-                    messages=[{"role": "user", "content": prompt}],
-                    temperature=0.25,
-                    max_tokens=2600,
-                )
-                items = parsed.get("sentences")
-                if isinstance(items, list) and items:
-                    return items
-            except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
-                last_err = _format_llm_network_error(exc, base_url)
-                if attempt == 0:
-                    await asyncio.sleep(0.5)
-                    continue
-                raise last_err from exc
-            except Exception as exc:
-                last_err = exc
-                if attempt == 0:
-                    await asyncio.sleep(0.4)
-                    continue
-                raise
+        async with sem:
+            for attempt in range(2):
+                try:
+                    parsed = await _chat_json(
+                        client,
+                        model,
+                        messages=[{"role": "user", "content": prompt}],
+                        temperature=0.25,
+                        max_tokens=None,
+                    )
+                    items = parsed.get("sentences")
+                    if isinstance(items, list) and items:
+                        mapped: dict[int, dict[str, Any]] = {}
+                        valid_idx_set = set(indices)
+                        unmatched: list[dict[str, Any]] = []
+                        for item in items:
+                            if not isinstance(item, dict):
+                                continue
+                            raw_idx = item.get("idx")
+                            try:
+                                num_idx = int(raw_idx) - 1 if raw_idx is not None else -1
+                            except (TypeError, ValueError):
+                                num_idx = -1
+                            if num_idx in valid_idx_set and num_idx not in mapped:
+                                mapped[num_idx] = item
+                            else:
+                                unmatched.append(item)
+                        for idx in indices:
+                            if idx not in mapped and unmatched:
+                                mapped[idx] = unmatched.pop(0)
+                        if mapped:
+                            return mapped
+                except (APIConnectionError, APITimeoutError, httpx.TimeoutException) as exc:
+                    last_err = _format_llm_network_error(exc, base_url)
+                    if attempt == 0:
+                        await asyncio.sleep(0.5)
+                        continue
+                    raise last_err from exc
+                except Exception as exc:
+                    last_err = exc
+                    if attempt == 0:
+                        await asyncio.sleep(0.4)
+                        continue
+                    raise
         raise last_err or RuntimeError("AI 未返回有效的句子拆解 JSON")
 
     async def parse_meta_and_vocab() -> dict[str, Any]:
-        preview_joined = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(sentences_raw[:24]))
+        if len(sentences_raw) <= 28:
+            preview_joined = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(sentences_raw))
+        else:
+            head = [f"{i + 1}. {s}" for i, s in enumerate(sentences_raw[:18])]
+            tail = [f"{i + 1}. {sentences_raw[i]}" for i in range(len(sentences_raw) - 8, len(sentences_raw))]
+            preview_joined = "\n".join(head + ["...（中间段落略）..."] + tail)
         q_block = ""
         q_schema = ""
         if questions:
@@ -2321,7 +2349,7 @@ async def _ai_enrich_sentences_and_meta(
 英文全文：
 {preview_joined}
 {q_block}
-严格返回合法 JSON（字符串值内部不要使用英文双引号 "）：
+严格返回合法 JSON（字符串值内部严禁使用英文双引号 "，如需引用请用单引号或「」）：
 {{
   "subtitle": "简短中文摘要标题（10~18字）",
 {q_schema}  "vocab": [
@@ -2339,48 +2367,98 @@ async def _ai_enrich_sentences_and_meta(
   "writing_hint": "可尝试复用的 3~4 个本文表达",
   "sample_rewrite": "2~3 句地道学术参考示范"
 }}"""
-        return await _chat_json(
-            client,
-            model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.3,
-            max_tokens=1800,
-        )
+        async with sem:
+            return await _chat_json(
+                client,
+                model,
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.3,
+                max_tokens=None,
+            )
 
-    tasks = [parse_sentence_chunk(st, ch) for st, ch in chunks] + [parse_meta_and_vocab()]
+    chunk_size = 5
+    index_chunks: list[list[int]] = [
+        list(range(i, min(i + chunk_size, len(sentences_raw))))
+        for i in range(0, len(sentences_raw), chunk_size)
+    ]
+
+    tasks = [parse_sentence_indices(ch) for ch in index_chunks] + [parse_meta_and_vocab()]
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
     chunk_results = results[:-1]
     meta_res = results[-1]
 
-    merged_sentences: list[dict[str, Any]] = []
-    parsed_count = 0
+    ai_by_idx: dict[int, dict[str, Any]] = {}
     chunk_errors: list[str] = []
 
-    for (start_idx, chunk), res in zip(chunks, chunk_results):
+    for res in chunk_results:
         if isinstance(res, Exception):
             chunk_errors.append(str(res))
-            ai_list: list[dict[str, Any]] = []
-        else:
-            ai_list = res
+        elif isinstance(res, dict):
+            ai_by_idx.update(res)
 
-        for k, orig_text in enumerate(chunk):
-            ai_s = ai_list[k] if k < len(ai_list) and isinstance(ai_list[k], dict) else {}
-            zh_val = str(ai_s.get("zh") or "").strip()
-            if zh_val and not is_placeholder_field(zh_val):
-                parsed_count += 1
-            raw_cloze = ai_s.get("cloze_words")
-            cloze = [str(w).strip() for w in raw_cloze if str(w).strip()][:3] if isinstance(raw_cloze, list) else []
-            merged_sentences.append(
-                build_basic_sentence_item(
-                    orig_text=orig_text,
-                    zh=zh_val,
-                    core=str(ai_s.get("core") or "").strip(),
-                    grammar=str(ai_s.get("grammar") or "").strip(),
-                    linking=str(ai_s.get("linking") or "").strip(),
-                    cloze_words=cloze,
-                )
+    def _is_sentence_complete(ai_s: dict[str, Any] | None) -> bool:
+        if not isinstance(ai_s, dict):
+            return False
+        zh_v = str(ai_s.get("zh") or "").strip()
+        core_v = str(ai_s.get("core") or "").strip()
+        gram_v = str(ai_s.get("grammar") or "").strip()
+        return bool(zh_v and not is_placeholder_field(zh_v) and (core_v or gram_v))
+
+    # Targeted recovery pass for any sentences missed or truncated in Pass 1
+    missing_indices = [i for i in range(len(sentences_raw)) if not _is_sentence_complete(ai_by_idx.get(i))]
+    if missing_indices and (ai_by_idx or len(missing_indices) <= 12):
+        recovery_chunks = [missing_indices[i : i + 3] for i in range(0, len(missing_indices), 3)]
+        rec_results = await asyncio.gather(
+            *[parse_sentence_indices(rc) for rc in recovery_chunks],
+            return_exceptions=True,
+        )
+        for res in rec_results:
+            if isinstance(res, Exception):
+                chunk_errors.append(str(res))
+            elif isinstance(res, dict):
+                for k_idx, val in res.items():
+                    if _is_sentence_complete(val) or k_idx not in ai_by_idx:
+                        ai_by_idx[k_idx] = val
+
+    # If any sentences still lack Chinese translation after recovery, fill zh via free fallback so nothing is blank
+    still_no_zh = [
+        i
+        for i in range(len(sentences_raw))
+        if not str((ai_by_idx.get(i) or {}).get("zh") or "").strip()
+        or is_placeholder_field(str((ai_by_idx.get(i) or {}).get("zh") or ""))
+    ]
+    fallback_zhs: dict[int, str] = {}
+    if still_no_zh and ai_by_idx:
+        try:
+            trans = await translate_sentences_free_fallback([sentences_raw[i] for i in still_no_zh])
+            for pos, orig_i in enumerate(still_no_zh):
+                if pos < len(trans) and trans[pos]:
+                    fallback_zhs[orig_i] = trans[pos]
+        except Exception:
+            pass
+
+    merged_sentences: list[dict[str, Any]] = []
+    parsed_count = 0
+    for idx, orig_text in enumerate(sentences_raw):
+        ai_s = ai_by_idx.get(idx) or {}
+        zh_val = str(ai_s.get("zh") or "").strip()
+        if zh_val and not is_placeholder_field(zh_val):
+            parsed_count += 1
+        elif idx in fallback_zhs:
+            zh_val = fallback_zhs[idx]
+        raw_cloze = ai_s.get("cloze_words")
+        cloze = [str(w).strip() for w in raw_cloze if str(w).strip()][:3] if isinstance(raw_cloze, list) else []
+        merged_sentences.append(
+            build_basic_sentence_item(
+                orig_text=orig_text,
+                zh=zh_val,
+                core=str(ai_s.get("core") or "").strip(),
+                grammar=str(ai_s.get("grammar") or "").strip(),
+                linking=str(ai_s.get("linking") or "").strip(),
+                cloze_words=cloze,
             )
+        )
 
     if parsed_count == 0:
         err_msg = chunk_errors[0] if chunk_errors else (str(meta_res) if isinstance(meta_res, Exception) else "AI 解析返回为空")
@@ -2388,8 +2466,8 @@ async def _ai_enrich_sentences_and_meta(
 
     meta_dict = meta_res if isinstance(meta_res, dict) else {}
     warning = ""
-    if chunk_errors:
-        warning = f"部分句子解析波动（已成功解析 {parsed_count}/{len(sentences_raw)} 句），缺漏句可单句点击「AI 深度拆解」补齐。"
+    if parsed_count < len(sentences_raw):
+        warning = f"部分句子解析波动（AI 已完整拆解 {parsed_count}/{len(sentences_raw)} 句，其余已用基础拆解兜底），缺漏句可单句点击「AI 深度拆解」补齐。"
 
     return (
         {
@@ -2414,11 +2492,12 @@ async def parse_custom_text(
     user_space: str = "default",
 ) -> dict[str, Any]:
     all_sents = split_english_sentences(raw_text)
-    sentences_raw = all_sents[:24]
+    max_sents = 200
+    sentences_raw = all_sents[:max_sents]
     if not sentences_raw:
         raise ValueError("请输入至少一句英文文本。")
 
-    truncated_note = f"（原文共 {len(all_sents)} 句，已导入前 24 句）" if len(all_sents) > 24 else ""
+    truncated_note = f"（原文超长共 {len(all_sents)} 句，已导入前 {max_sents} 句）" if len(all_sents) > max_sents else ""
     ai_warning = ""
 
     if use_ai:
@@ -2469,7 +2548,7 @@ async def reparse_existing_passage(
     llm_override: dict[str, str] | None = None,
     user_space: str = "default",
 ) -> dict[str, Any]:
-    """Run full-passage chunked AI parsing on an already imported/offline passage."""
+    """Run full-passage chunked AI parsing on an already imported/offline passage (all sentences)."""
     sentences_raw = [str(s.get("text") or "").strip() for s in (passage.get("sentences") or []) if str(s.get("text") or "").strip()]
     if not sentences_raw:
         raise ValueError("该文章暂无可解析的英文句子。")
@@ -2480,7 +2559,7 @@ async def reparse_existing_passage(
     questions = list(passage.get("questions") or [])
 
     enriched, warn = await _ai_enrich_sentences_and_meta(
-        sentences_raw=sentences_raw[:24],
+        sentences_raw=sentences_raw[:200],
         discipline_label=discipline_label,
         vocab_level=vocab_level,
         questions=questions if questions else None,
@@ -2625,7 +2704,7 @@ async def build_passage_from_drill(
         drill_type=dtype,
         questions=raw_questions,
         word_bank=word_bank,
-        max_sentences=20,
+        max_sentences=200,
     )
     if not sentences_raw:
         raise ValueError("该套题原文为空，无法导入精听库。")

@@ -92,6 +92,67 @@ class TestLlmHelpers(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_split_sentences_preserves_quotes_and_brackets(self) -> None:
+        text = 'He said "hello." She smiled (quietly.) Then Dr. Lee arrived.'
+        sents = ls.split_english_sentences(text)
+        self.assertEqual(len(sents), 3)
+        self.assertEqual(sents[0], 'He said "hello."')
+        self.assertEqual(sents[1], "She smiled (quietly.)")
+        self.assertEqual(sents[2], "Then Dr. Lee arrived.")
+
+    def test_parse_custom_text_no_24_cap_and_recovers_missing_sentences(self) -> None:
+        async def _run() -> None:
+            dropped_once = {"done": False}
+
+            async def fake_chat_json(client, model, messages, temperature=0.25, max_tokens=None):
+                prompt = messages[-1]["content"]
+                # Verify we never impose tight max_tokens on sentence chunks
+                self.assertIsNone(max_tokens)
+                if '"subtitle"' in prompt:
+                    return {
+                        "subtitle": "长篇导入测试",
+                        "vocab": [],
+                        "writing_prompt": "Summarize the main idea.",
+                        "writing_hint": "Use concise verbs.",
+                        "sample_rewrite": "This passage illustrates resilience.",
+                    }
+                nums = [int(m) for m in re.findall(r"^(\d+)\.\s+", prompt, flags=re.M)]
+                # Simulate Pass 1 dropping the last 2 sentences of the first 5-sentence chunk
+                if not dropped_once["done"] and len(nums) == 5 and nums[0] == 1:
+                    dropped_once["done"] = True
+                    nums = nums[:3]
+                return {
+                    "sentences": [
+                        {
+                            "idx": n,
+                            "zh": f"第{n}句中文译文",
+                            "core": f"Core {n}",
+                            "grammar": f"Grammar {n}",
+                            "linking": f"Link {n}",
+                            "cloze_words": ["sentence"],
+                        }
+                        for n in nums
+                    ]
+                }
+
+            raw_32 = " ".join(f"This is sample sentence number {i} for testing." for i in range(1, 33))
+            with patch.object(ls, "_get_client_and_model", return_value=(None, "mock-llm", "http://mock")), \
+                 patch.object(ls, "_chat_json", side_effect=fake_chat_json):
+                res = await ls.parse_custom_text(
+                    title="Long Essay",
+                    raw_text=raw_32,
+                    discipline_label="通用学术与社科",
+                    use_ai=True,
+                )
+                self.assertTrue(res["ai_parsed"])
+                self.assertEqual(res["ai_warning"], "")
+                self.assertEqual(len(res["sentences"]), 32)
+                for i, s in enumerate(res["sentences"], 1):
+                    self.assertEqual(s["zh"], f"第{i}句中文译文")
+                    self.assertEqual(s["core"], f"Core {i}")
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()
